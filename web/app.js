@@ -1264,11 +1264,38 @@ const toggleWish = (id, n) => { const w = wish(), on = w.some(x => x.id === id);
 const skinCard = (m, id, price, extra = '') => { const s = m[id] || { n: 'Unknown skin' }, w = s.s && wish().some(x => x.id === s.s); return `<div class="skin${w ? ' wished' : ''}" style="--c:${s.c || 'var(--gray)'}"${s.s ? ` data-act="skin" data-id="${s.s}" role="button" tabindex="0" title="See upgrades and animations"` : ''}>${s.i ? `<img src="${esc(s.i)}" alt="" loading="lazy">` : ''}<b>${w ? '<i class="star">★</i> ' : ''}${esc(s.n)}</b><span class="mono">${price != null ? price.toLocaleString() + ' VP' : ''}${extra}</span>${price && vpFmt ? `<span class="cash mono">${esc(vpFmt(price))}</span>` : ''}</div>`; };
 // Riot Client login switcher: saved "Stay signed in" logins, swapped by the app (see system.rs).
 let riotSaved = [];
-const riotLoad = () => isApp ? api('/riot/accounts').then(v => (riotSaved = v)).catch(() => riotSaved) : Promise.resolve([]);
-const riotSwitch = id => { toast(`Switching the Riot Client to ${id}… it restarts`); return api('/riot/switch', id).then(() => { shopLast = null; setTimeout(() => location.hash.startsWith('#/shop') && route(true), 15000); }).catch(e => toast(e.message, { bad: true })); };
-const riotPanel = live => `<div class="panel pad vpform" id="riotForm" hidden><div class="row-flex"><span class="label">Riot Client logins</span>
-    ${live ? `<button class="btn pri" data-act="riot-save">Save login of ${esc(live)}</button>` : ''}<span class="hint">Sign in with "Stay signed in" ticked, then save. Switching closes Valorant and the Riot Client. Saved on this PC only, no passwords.</span></div>
-  ${riotSaved.length ? `<div class="row-flex" style="margin-top:10px">${riotSaved.map(n => `<span class="row-flex" style="gap:4px"><button class="btn${n.toLowerCase() === (live || '').toLowerCase() ? ' pri' : ''}" data-act="riot-switch" data-n="${esc(n)}"${n.toLowerCase() === (live || '').toLowerCase() ? ' disabled' : ''}>${esc(n)}</button><button class="ib" data-act="riot-forget" data-n="${esc(n)}" title="Forget ${esc(n)}" aria-label="Forget ${esc(n)}">${icon('x')}</button></span>`).join('')}</div>` : ''}</div>`;
+const riotLoad = () => isApp ? api('/riot/accounts').then(v => ((riotSaved = v), riotPaint(), v)).catch(() => riotSaved) : Promise.resolve([]);
+const riotSwitch = id => { toast(`Switching the Riot Client to ${id}… it restarts`); $('#riotPop').hidePopover?.(); return api('/riot/switch', id).then(() => { shopLast = null; setTimeout(() => location.hash.startsWith('#/shop') && route(true), 15000); }).catch(e => toast(e.message, { bad: true })); };
+// Account card data from HenrikDev: card picture, level, rank (cached 6h).
+const riotInfo = n => fetchC('vinfo:' + n.toLowerCase(), async () => {
+  const [a, t] = n.split('#').map(encodeURIComponent), h = { Authorization: key('valorant') }, acc = (await get(`${HEN}/v1/account/${a}/${t}`, h)).data || {};
+  const mmr = await get(`${HEN}/v2/mmr/${acc.region || S.valRegion}/${a}/${t}`, h).catch(() => ({}));
+  return { img: acc.card?.small, lvl: acc.account_level, rank: mmr.data?.current_data?.currenttierpatched || 'Unranked', rr: mmr.data?.current_data?.ranking_in_tier };
+}, 21600).catch(() => ({}));
+const riotOn = () => riotSeen && Date.now() - riotSeenAt < 6e4 ? riotSeen : ''; // valMe comes every 5-15s while the Riot Client runs
+const riotName = n => S.riotNick?.[n.toLowerCase()] || n.split('#')[0];
+const same = (a, b) => (a || '').toLowerCase() === (b || '').toLowerCase();
+// Sidebar: who is signed in, and a popover with a card per saved login.
+async function riotPaint() {
+  const btn = $('#riotMe'), pop = $('#riotPop'), on = riotOn(); if (!btn) return;
+  btn.hidden = !isApp || !(on || riotSaved.length);
+  if (btn.hidden) return;
+  const me = on && await riotInfo(on);
+  btn.innerHTML = `${me?.img ? `<img src="${esc(me.img)}" alt="">` : `<span class="riot-av">${icon('person')}</span>`}<span class="riot-t"><b>${esc(on ? riotName(on) : 'Riot Client')}</b><small>${on ? 'signed in' : 'not running'}</small></span>`;
+  btn.title = on ? `Riot Client: ${on}. Click to switch account.` : 'Switch Riot account';
+  if (!pop.matches(':popover-open')) return; // cards fill when opened
+  const list = [...riotSaved, ...(on && !riotSaved.some(n => same(n, on)) ? [on] : [])], info = await Promise.all(list.map(riotInfo));
+  pop.innerHTML = `<div class="riot-h"><b>Riot accounts</b><span class="hint">Switching closes Valorant and restarts the Riot Client.</span></div>
+    ${list.map((n, i) => { const x = info[i], cur = same(n, on), saved = riotSaved.some(s => same(s, n));
+      return `<div class="riot-card${cur ? ' on' : ''}">${x.img ? `<img src="${esc(x.img)}" alt="">` : `<span class="riot-av">${icon('person')}</span>`}
+        <div class="riot-i"><input class="riot-nick" data-nick="${esc(n)}" value="${esc(S.riotNick?.[n.toLowerCase()] || '')}" placeholder="${esc(n.split('#')[0])}" aria-label="Nickname for ${esc(n)}" title="Nickname: click to edit">
+          <small class="dim">${esc(n)}${x.lvl ? ` · level ${x.lvl}` : ''}</small><small>${rankImg(x.rank || '')}${esc(x.rank || '—')}${x.rr != null && x.rank !== 'Unranked' ? ` · ${x.rr} RR` : ''}</small></div>
+        <div class="riot-b">${cur ? (saved ? '<span class="tag">signed in</span>' : `<button class="btn pri" data-act="riot-save" title="Sign in with Stay signed in ticked first">Save login</button>`) : `<button class="btn pri" data-act="riot-switch" data-n="${esc(n)}">Switch</button>`}
+          ${saved ? `<button class="ib" data-act="riot-forget" data-n="${esc(n)}" title="Forget saved login" aria-label="Forget ${esc(n)}">${icon('x')}</button>` : ''}</div></div>`; }).join('') || '<div class="hint">Sign in to the Riot Client with "Stay signed in" ticked, then save the login here.</div>'}
+    <div class="hint" style="margin-top:6px">Logins are saved on this PC only, no passwords. Re-save if Riot signs an account out.</div>`;
+}
+document.addEventListener('toggle', e => e.target.id === 'riotPop' && e.newState === 'open' && riotPaint(), true);
+document.addEventListener('change', e => { const n = e.target.dataset?.nick; if (n == null) return; S.riotNick = { ...S.riotNick, [n.toLowerCase()]: e.target.value.trim() }; saveS(); riotPaint(); });
 let shopLast; // last store answer for 60s: tab switches and wishlist stars don't re-ask Riot
 async function shopPage(ctx, pick, sub = '') {
   head('Valorant shop', [['Library'], ['Valorant shop']], 'var(--valorant)');
@@ -1285,13 +1312,13 @@ async function shopPage(ctx, pick, sub = '') {
   const cfg = vpCfg(acc), rates = await fx(); vpFmt = moneyFmt(cfg, rates);
   if (!ctx.alive()) return;
   const sym = CUR[cfg.cur] || cfg.cur + ' ';
-  const priceBtn = `<button class="btn" data-act="riot-logins" title="Switch the account signed in to the Riot Client">${icon('person')} Switch account</button><button class="btn" data-act="vp-price" data-acc="${esc(acc)}" title="Real-money price of VP for this account">${sym}${cfg.price} / ${cfg.vp.toLocaleString()} VP</button>`;
+  const priceBtn = `<button class="btn" popovertarget="riotPop" title="Switch the account signed in to the Riot Client">${icon('person')} Switch account</button><button class="btn" data-act="vp-price" data-acc="${esc(acc)}" title="Real-money price of VP for this account">${sym}${cfg.price} / ${cfg.vp.toLocaleString()} VP</button>`;
   const priceForm = `<div class="panel pad vpform" id="vpForm" hidden><div class="row-flex">
       <span class="label">Pack price for ${esc(acc)}</span><select class="in" id="vpCur">${Object.keys(CUR).map(c => `<option ${c === cfg.cur ? 'selected' : ''}>${c}</option>`).join('')}</select>
       <input class="in mono" id="vpP" type="number" step="0.01" min="0.01" value="${cfg.price}" style="width:110px"><span class="dim">for</span><input class="in mono" id="vpN" type="number" step="1" min="1" value="${cfg.vp}" style="width:100px"><span class="dim">VP</span>
       <button class="btn pri" data-act="vp-save" data-acc="${esc(acc)}">Save</button></div>
     <div class="row-flex" style="margin-top:10px"><span class="hint">Presets:</span>${VP_PRESETS.map(([n, c, p, v]) => `<button class="btn" data-act="vp-preset" data-c="${c}" data-p="${p}" data-v="${v}">${n} · ${CUR[c]}${p} / ${v} VP</button>`).join('')}
-      <span class="hint">Use the price your Riot client shows. Turkey prices apply to Turkey-registered accounts only.${rates.day ? ` Exchange rates: ECB, ${esc(rates.day)}.` : ''}</span></div></div>${riotPanel(!d.err && d.account)}`;
+      <span class="hint">Use the price your Riot client shows. Turkey prices apply to Turkey-registered accounts only.${rates.day ? ` Exchange rates: ECB, ${esc(rates.day)}.` : ''}</span></div></div>`;
   const tabs = accs.length > 1 ? `<div class="seg accs">${accs.map(n => `<button class="${n.toLowerCase() === acc.toLowerCase() ? 'on' : ''}" data-href="#/shop/${encodeURIComponent(n)}${sub && '/' + sub}" title="${esc(n)}">${esc(n.split('#')[0])}${n.toLowerCase() === d.account?.toLowerCase() ? ' · live' : ''}</button>`).join('')}</div>` : '';
   const base = '#/shop/' + encodeURIComponent(acc);
   const views = `<div class="seg" style="margin-bottom:16px">${[['', 'Shop'], ['collection', 'Collection'], ['prices', 'Price list'], ['stats', 'Stats']].map(([v, t]) => `<button class="${v === sub ? 'on' : ''}" data-href="${base}${v && '/' + v}">${t}</button>`).join('')}</div>`;
@@ -1608,15 +1635,16 @@ window.gsi = d => {
 const VMAPS = { Ascent: 'Ascent', Bonsai: 'Split', Triad: 'Haven', Duality: 'Bind', Port: 'Icebox', Foxtrot: 'Breeze', Canyon: 'Fracture', Pitt: 'Pearl', Jam: 'Lotus', Juliett: 'Sunset', Infinity: 'Abyss', Rook: 'Corrode', Range: 'The Range' };
 const findKey = (o, k) => o && typeof o === 'object' ? (k in o ? o[k] : Object.values(o).reduce((r, v) => r ?? findKey(v, k), undefined)) : undefined;
 // PC app: the account signed in to the Riot Client (sent every poll) is added and made active once per sign-in.
-let riotSeen = '';
+let riotSeen = '', riotSeenAt = 0;
 let shopDone = '', shopTry = 0;
 window.valMe = (name, region) => {
   // Signed in to the Riot Client is enough: save today's shop (resets 00:00 UTC), retrying at most every 10 min.
   if (region && region !== S.valRegion) { S.valRegion = region; saveS(); } // the running game knows the real region
   const day = name + new Date().toISOString().slice(0, 10);
   if (name && shopDone !== day && Date.now() - shopTry > 6e5) { shopTry = Date.now(); api('/valshop', S.valRegion).then(d => { saveShop(d); shopDone = day; }).catch(() => {}); }
-  if (!name?.includes('#') || name === riotSeen) return;
-  riotSeen = name;
+  const was = riotOn(); riotSeenAt = Date.now();
+  if (!name?.includes('#') || name === riotSeen) return void (was || riotPaint());
+  riotSeen = name; riotPaint();
   if (name.toLowerCase() === S.valName.toLowerCase()) return;
   S.valAccs = [...valAccs(), name]; S.valName = name; if (region) S.valRegion = region; saveS();
   toast('Valorant: tracking ' + name); route(true);
@@ -1721,7 +1749,7 @@ function palRender() {
   const q = $('#palIn').value.trim(), ql = q.toLowerCase();
   const items = [...flatNav.map(([t, h]) => ({ t: 'Go to ' + t, h, k: 'page' })), { t: 'Crosshair studio', h: '#/tools/crosshair', k: 'tool' }, { t: 'Sensitivity converter', h: '#/tools/sens', k: 'tool' }, { t: 'Music auto-pause', h: '#/tools/music', k: 'tool' },
     { t: 'Refresh all data', fn: () => refreshAll(false), k: 'action' },
-    ...riotSaved.map(n => ({ t: 'Riot Client: switch to ' + n, fn: () => riotSwitch(n), k: 'account' })),
+    ...riotSaved.filter(n => !same(n, riotOn())).map(n => ({ t: 'Riot Client: switch to ' + (S.riotNick?.[n.toLowerCase()] ? `${S.riotNick[n.toLowerCase()]} (${n})` : n), fn: () => riotSwitch(n), k: 'account' })),
     ...(isApp ? Object.keys(GAMES).map(g => ({ t: 'Launch ' + GAMES[g].name, fn: () => launchGame(g), k: 'game' })) : []),
     ...valAccs().filter(n => n !== S.valName).map(n => ({ t: 'Switch Valorant account: ' + n, fn: () => { S.valName = n; saveS(); toast('Valorant: ' + n); location.hash.startsWith('#/valorant') ? route(true) : go('#/valorant'); }, k: 'account' })), ...(isApp ? [{ t: 'Check for updates', fn: () => (go('#/settings'), setTimeout(() => updateCheck(false), 50)), k: 'action' }] : []),
     ...(JSON.parse(localStorage.getItem('atXhLib') || '[]')).map(x => ({ t: 'Copy crosshair: ' + x.name, fn: () => copy(x.code, 'Crosshair code copied'), k: x.game }))].filter(i => i.t.toLowerCase().includes(ql));
@@ -1785,10 +1813,9 @@ document.addEventListener('click', async e => {
       case 'compare': return compare(b.dataset.g, b.dataset.id, b);
       case 'skin': return skinView(b.dataset.id);
       case 'launch': return launchGame(b.dataset.g);
-      case 'riot-logins': return ($('#riotForm').hidden = !$('#riotForm').hidden);
-      case 'riot-save': return api('/riot/save').then(id => { toast('Saved login of ' + id); route(true); }).catch(e => toast(e.message, { bad: true }));
+      case 'riot-save': return api('/riot/save').then(id => { toast('Saved login of ' + id); riotLoad(); if (location.hash.startsWith('#/shop')) route(true); }).catch(e => toast(e.message, { bad: true }));
       case 'riot-switch': return riotSwitch(b.dataset.n);
-      case 'riot-forget': return api('/riot/forget', b.dataset.n).then(() => route(true)).catch(e => toast(e.message, { bad: true }));
+      case 'riot-forget': return api('/riot/forget', b.dataset.n).then(riotLoad).catch(e => toast(e.message, { bad: true }));
       case 'vp-price': return ($('#vpForm').hidden = !$('#vpForm').hidden);
       case 'vp-preset': $('#vpCur').value = b.dataset.c; $('#vpP').value = b.dataset.p; $('#vpN').value = b.dataset.v; return;
       case 'vp-save': { const p = +$('#vpP').value, v = +$('#vpN').value; if (!(p > 0 && v > 0)) return toast('Enter a price and a VP amount above 0', { bad: true });
@@ -1852,5 +1879,6 @@ setTimeout(() => { const b = $('#boot'); b?.classList.add('out'); setTimeout(() 
 setInterval(dlLive, 30000); // also while hidden: the game is usually in front
 dlLive();
 if (isApp && S.autoUpdate) setTimeout(() => updateCheck(true), 3000);
-riotLoad(); // Ctrl+K switch items
+riotLoad(); // sidebar + Ctrl+K switch items
+setInterval(() => isApp && !riotOn() && riotSeen && riotPaint(), 3e4); // shows "not running" once the client closes
 window.addEventListener('storage', startLoop);

@@ -61,7 +61,8 @@ fn main() {
 
     let window = WindowBuilder::new()
         .with_title("All Tracker")
-        .with_inner_size(tao::dpi::LogicalSize::new(430.0, 900.0))
+        .with_inner_size(tao::dpi::LogicalSize::new(1180.0, 780.0))
+        .with_min_inner_size(tao::dpi::LogicalSize::new(380.0, 600.0))
         .build(&event_loop)
         .unwrap();
 

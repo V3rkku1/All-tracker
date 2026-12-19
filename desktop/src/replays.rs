@@ -1,4 +1,4 @@
-// Replay manager: lists .dem files of CS2 and Deadlock, plays, reveals and deletes them.
+// Replay manager: lists .dem files of CS2 and Deadlock; play, reveal, rename, delete.
 // Valorant keeps no replay files on disk, so it is not here.
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf, process::Command, time::UNIX_EPOCH};
@@ -31,10 +31,15 @@ pub fn list() -> Value {
     Value::Array(out)
 }
 
+/// Bare *.dem file name: no separators, no "..", so it can't leave the replay dir.
+fn safe(name: &str) -> bool {
+    name.len() > 4 && name.ends_with(".dem") && !name.contains(['/', '\\', ':']) && !name.contains("..")
+}
+
 /// Maps {game, dir, name} to a real file. Only bare *.dem names in known dirs: no path traversal.
 fn resolve(v: &Value) -> Option<(PathBuf, String, u32)> {
     let (game, sub, name) = (v["game"].as_str()?, v["dir"].as_str()?, v["name"].as_str()?);
-    if !SUBDIRS.contains(&sub) || !name.ends_with(".dem") || name.contains(['/', '\\']) || name.contains("..") {
+    if !SUBDIRS.contains(&sub) || !safe(name) {
         return None;
     }
     let (_, rel, app) = GAMES.iter().find(|g| g.0 == game)?;
@@ -51,6 +56,14 @@ pub fn act(action: &str, body: &str) -> Result<(), &'static str> {
         "play" => spawn(opener(&format!("steam://run/{app}//+playdemo {}", arg.replace(' ', "%20")))),
         "show" => spawn(reveal(&path)),
         "delete" => fs::remove_file(&path).map_err(|_| "delete failed"),
+        "rename" => {
+            let to = v["to"].as_str().map(|t| if t.ends_with(".dem") { t.to_string() } else { format!("{t}.dem") }).ok_or("bad request")?;
+            let dest = path.with_file_name(&to);
+            if !safe(&to) || dest.exists() {
+                return Err("invalid or taken name");
+            }
+            fs::rename(&path, dest).map_err(|_| "rename failed")
+        }
         _ => Err("unknown action"),
     }
 }
@@ -83,4 +96,12 @@ fn reveal(path: &std::path::Path) -> Command {
     }
     #[cfg(not(windows))]
     opener(&path.parent().unwrap_or(path).display().to_string())
+}
+
+#[test]
+fn safe_names() {
+    assert!(safe("clutch ace.dem"));
+    for bad in ["../x.dem", "a/b.dem", "a\\b.dem", "C:x.dem", ".dem", "x.txt", "a..dem"] {
+        assert!(!safe(bad), "{bad}");
+    }
 }

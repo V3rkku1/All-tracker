@@ -34,7 +34,6 @@ h1{font-size:34px;font-weight:700;letter-spacing:-.02em;margin:0}
 .row:last-child{border:0}
 .pill{width:6px;align-self:stretch;border-radius:3px;background:var(--sub)}
 .row.W .pill{background:var(--green)}.row.L .pill{background:var(--red)}
-.act{background:#2c2c2e;border:0;border-radius:50%;width:34px;height:34px;font-size:15px;cursor:pointer;margin-left:4px}
 .row .main{flex:1;min-width:0}.row .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row .s{font-size:14px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .r{text-align:right;font-variant-numeric:tabular-nums}
 .spark{display:flex;gap:3px;align-items:flex-end;height:42px}
@@ -55,6 +54,39 @@ dialog p{color:var(--sub);font-size:13px;margin:0 0 8px}dialog a{color:var(--blu
 .toast.show{transform:translate(-50%,0)}
 #liveCard{border:1px solid var(--accent)}
 .live{font-size:12px;color:var(--green)}.live::before{content:"● "}
+
+/* Replay manager */
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.search{flex:1;min-width:160px;background:var(--card);border:0;color:var(--txt);border-radius:12px;padding:10px 14px;font:inherit;font-size:15px;backdrop-filter:blur(30px)}
+.seg{display:flex;background:var(--card);border-radius:10px;padding:2px;backdrop-filter:blur(30px)}
+.seg button{background:none;border:0;color:var(--txt);font:600 13px inherit;padding:7px 14px;border-radius:8px;cursor:pointer}
+.seg button.on{background:#636366}
+.rep{display:grid;grid-template-columns:6px 1fr 154px;gap:14px;align-items:center;padding:10px 16px;border-bottom:.5px solid var(--sep)}
+.rep:last-child{border:0}.rep:hover{background:rgba(255,255,255,.04)}
+.rep .pill{height:30px;width:6px;border-radius:3px}
+.rep .c-size,.rep .c-date{display:none;color:var(--sub);font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rep.head{font-size:12px;color:var(--sub);text-transform:uppercase;font-weight:600;padding:10px 16px}
+.rep.head span{cursor:pointer;user-select:none}.rep.head span.on{color:var(--txt)}
+.rep .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rep .s{font-size:13px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rep input{width:100%;background:#2c2c2e;border:1px solid var(--accent);color:var(--txt);border-radius:8px;padding:6px 8px;font:inherit}
+.acts{display:flex;gap:6px;opacity:.85}.rep:hover .acts{opacity:1}
+.act{background:#2c2c2e;border:0;border-radius:9px;width:34px;height:34px;font-size:15px;cursor:pointer;color:var(--txt)}
+.act:hover{background:#3a3a3c}.act.play{background:var(--accent);color:#000}
+.act.del:hover{background:var(--red)}
+
+/* Desktop (PC app window): sidebar instead of tab bar, wider content */
+@media (min-width:820px){
+  body{padding:0 0 0 230px;background-attachment:fixed}
+  nav{top:0;right:auto;width:230px;flex-direction:column;justify-content:flex-start;gap:4px;padding:72px 12px 12px;border-top:0;border-right:.5px solid var(--sep)}
+  nav button{flex:none;max-width:none;flex-direction:row;gap:12px;font-size:15px;padding:10px 12px;border-radius:10px}
+  nav button b{font-size:20px}nav button.on{background:rgba(255,255,255,.08)}
+  nav button:hover{background:rgba(255,255,255,.05)}
+  .wrap{max-width:1100px;padding:28px 36px}
+  .grid{grid-template-columns:repeat(4,1fr)}.tile{aspect-ratio:auto;min-height:104px}
+  .rep{grid-template-columns:6px 1fr 90px 180px 154px}
+  .rep .c-size,.rep .c-date{display:block}.rep .s .m{display:none}
+}
 </style>
 </head>
 <body>
@@ -250,20 +282,57 @@ dlLive();
 // Replay manager: PC app only (its local API reads the game folders). Header blocks other websites.
 const api = (path, body) => fetch('/api/replays' + path, { method: body ? 'POST' : 'GET', headers: { 'X-AT': '1' }, body: body && JSON.stringify(body) })
   .then(async r => { if (!r.ok) throw new Error(await r.text()); return body ? r.text() : r.json(); });
-let reps = [];
+let reps = [], rf = { q: '', game: 'all', sort: 'modified', desc: true }, editing = null;
+const GN = { cs2: 'CS2', deadlock: 'Deadlock' };
 async function replays(quiet) {
   try { reps = await api(''); } catch (e) { if (!quiet) view.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; return; }
-  if (game !== 'replays') return;
-  const gb = reps.reduce((s, r) => s + r.size, 0) / 1e9;
-  view.innerHTML = `<div class="grid"><div class="tile"><div class="k">Replays</div><div class="v">${reps.length}</div></div><div class="tile"><div class="k">On disk</div><div class="v">${gb.toFixed(1)}<small>GB</small></div></div></div>
-    <div class="card list">${reps.map((r, i) => `<div class="row"><div class="pill" style="background:var(--${r.game})"></div><div class="main"><div class="t">${esc(r.name.replace(/\.dem$/, ''))}</div>
-      <div class="s">${r.game === 'cs2' ? 'CS2' : 'Deadlock'} · ${(r.size / 1e6).toFixed(0)} MB · ${ago(r.modified * 1000)}</div></div>
-      <button class="act" data-a="play" data-i="${i}" title="Play">▶︎</button><button class="act" data-a="show" data-i="${i}" title="Show in folder">📂</button><button class="act" data-a="delete" data-i="${i}" title="Delete">🗑</button></div>`).join('')
-      || '<div class="empty">No .dem files found in CS2 or Deadlock folders</div>'}</div>`;
+  if (game !== 'replays' || editing !== null || (quiet && document.activeElement?.id === 'rq')) return; // don't clobber rename box or search while typing
+  const gb = a => (a.reduce((s, r) => s + r.size, 0) / 1e9).toFixed(1);
+  const per = g => reps.filter(r => r.game === g);
+  view.innerHTML = `<div class="grid">
+      <div class="tile"><div class="k">Replays</div><div class="v">${reps.length}</div></div>
+      <div class="tile"><div class="k">On disk</div><div class="v">${gb(reps)}<small>GB</small></div></div>
+      <div class="tile"><div class="k">CS2</div><div class="v">${per('cs2').length}<small> · ${gb(per('cs2'))} GB</small></div></div>
+      <div class="tile"><div class="k">Deadlock</div><div class="v">${per('deadlock').length}<small> · ${gb(per('deadlock'))} GB</small></div></div></div>
+    <div class="toolbar"><input class="search" id="rq" type="search" placeholder="Search replays" value="${esc(rf.q)}">
+      <div class="seg" id="rg">${['all', 'cs2', 'deadlock'].map(g => `<button data-g="${g}" class="${rf.game === g ? 'on' : ''}">${GN[g] || 'All'}</button>`).join('')}</div></div>
+    <div class="card list" id="rl"></div>`;
+  $('#rq').oninput = e => { rf.q = e.target.value; repList(); };
+  $('#rg').onclick = e => { const g = e.target.dataset.g; if (!g) return; rf.game = g; $('#rg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.g === g)); repList(); };
+  repList();
+}
+function repList() {
+  const q = rf.q.toLowerCase(), k = rf.sort, dir = rf.desc ? -1 : 1;
+  const rows = reps.map((r, i) => ({ ...r, i })).filter(r => (rf.game === 'all' || r.game === rf.game) && r.name.toLowerCase().includes(q))
+    .sort((a, b) => (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 : 0) * dir);
+  const h = (key, label) => `<span data-sort="${key}" class="${k === key ? 'on' : ''}">${label}${k === key ? (rf.desc ? ' ↓' : ' ↑') : ''}</span>`;
+  const date = t => new Date(t * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  $('#rl').innerHTML = `<div class="rep head"><span></span>${h('name', 'Name')}<span class="c-size">${h('size', 'Size')}</span><span class="c-date">${h('modified', 'Date')}</span><span></span></div>` +
+    (rows.map(r => `<div class="rep" data-i="${r.i}"><div class="pill" style="background:var(--${r.game})"></div>
+      <div style="min-width:0">${editing === r.i ? `<input id="rn" value="${esc(r.name.replace(/\.dem$/, ''))}" aria-label="New name">` : `<div class="t" title="${esc(r.name)}">${esc(r.name.replace(/\.dem$/, ''))}</div>`}
+        <div class="s">${GN[r.game]}${r.dir ? ' · replays/' : ''}<span class="m"> · ${(r.size / 1e6).toFixed(0)} MB · ${ago(r.modified * 1000)}</span></div></div>
+      <div class="c-size">${(r.size / 1e6).toFixed(0)} MB</div><div class="c-date">${date(r.modified)}</div>
+      <div class="acts"><button class="act play" data-a="play" title="Play (game must be closed)">▶︎</button><button class="act" data-a="rename" title="Rename">✎</button>
+        <button class="act" data-a="show" title="Show in folder">📂</button><button class="act del" data-a="delete" title="Delete">🗑</button></div></div>`).join('')
+    || '<div class="empty">No replays match</div>');
+  const rn = $('#rn');
+  if (rn) {
+    rn.focus(); rn.select();
+    rn.onkeydown = async e => {
+      if (e.key === 'Escape') { editing = null; return repList(); }
+      if (e.key !== 'Enter') return;
+      const r = reps[editing];
+      try { await api('/rename', { ...r, to: rn.value.trim() }); editing = null; toast('Renamed'); replays(true); } catch (err) { toast(err.message); }
+    };
+    rn.onblur = () => setTimeout(() => { if (editing !== null && document.activeElement !== rn) { editing = null; repList(); } }, 150);
+  }
 }
 view.addEventListener('click', async e => {
+  const s = e.target.closest('[data-sort]');
+  if (s) { rf.desc = rf.sort === s.dataset.sort ? !rf.desc : s.dataset.sort !== 'name'; rf.sort = s.dataset.sort; return repList(); }
   const b = e.target.closest('.act'); if (!b) return;
-  const r = reps[b.dataset.i], a = b.dataset.a;
+  const i = +b.closest('.rep').dataset.i, r = reps[i], a = b.dataset.a;
+  if (a === 'rename') { editing = i; return repList(); }
   if (a === 'delete' && !confirm(`Delete ${r.name}? This cannot be undone.`)) return;
   try { await api('/' + a, r); toast(a === 'play' ? 'Launching… (game must be closed)' : a === 'delete' ? 'Deleted' : 'Opened folder'); if (a === 'delete') replays(true); }
   catch (err) { toast(err.message); }

@@ -35,7 +35,7 @@ The app listens on `127.0.0.1:3417` and ignores posts without the token.
 ### Replay manager
 
 Replays tab (PC app only) lists `.dem` files from CS2 (`game/csgo`, `game/csgo/replays`) and Deadlock
-(`game/citadel`, `game/citadel/replays`) in every Steam library: play, show in folder, delete.
+(`game/citadel`, `game/citadel/replays`) in every Steam library. Search, filter by game, sort by name/size/date, play, rename, show in folder, delete.
 Play launches the game with `+playdemo`; close the game first. Valorant keeps no replay files.
 
 ![Replays](docs/replays.png)

@@ -124,6 +124,11 @@ fn lobby(local: &ureq::Agent, web: &ureq::Agent, c: &Client, state: &str, mid: &
 }
 
 /// Local client uses a self-signed cert on 127.0.0.1 only.
+/// Riot ID signed in to the Riot Client right now.
+pub fn riot_id() -> Option<String> {
+    Client::new(&local_agent(), lockfile()?).map(|c| c.riot_id).filter(|id| !id.is_empty())
+}
+
 fn local_agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .tls_config(ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).disable_verification(true).build())

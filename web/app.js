@@ -112,7 +112,8 @@ const ready = g => ({ cs2: S.cs2Id && S.leetifyKey, valorant: S.valName.includes
 
 let heroes;
 const heroMap = () => (heroes ??= get('https://assets.deadlock-api.com/v2/heroes').then(a => Object.fromEntries(a.map(h => [h.id, h.name]))).catch(() => ({})));
-const fmtLeet = r => r == null ? '—' : ((Math.abs(r) < 1 ? r * 100 : r) >= 0 ? '+' : '') + (Math.abs(r) < 1 ? r * 100 : r).toFixed(2);
+// Match ratings are fractions (0.0257 = +2.57); profile ranks.leetify is already scaled (-0.92), so pass scaled=true.
+const fmtLeet = (r, scaled) => { if (r == null) return '—'; const v = scaled ? r : r * 100; return (v >= 0 ? '+' : '') + v.toFixed(2); };
 
 // Each provider returns one normalized shape:
 // profile: { name, avatar, rank, rankSub, tiles:[[label,value,unit,sub]], trend:{label,values}, matches:[{id,t,res,title,sub,k,d,a,score,stat}], mates:[{id,name,n}] }
@@ -132,9 +133,10 @@ const P = {
       }) : (p.recent_matches || []).map(m => ({ id: m.id, t: Date.parse(m.finished_at), res: m.outcome === 'win' ? 'W' : m.outcome === 'loss' ? 'L' : 'T', title: (m.map_name || '').replace(/^de_/, ''),
         sub: m.data_source, score: (m.score || []).join(':'), stat: fmtLeet(m.leetify_rating), raw: m.leetify_rating, rank: m.rank_type === 'premier' ? m.rank : null }));
       const n = matches.filter(m => m.k != null), wr = p.winrate > 1 ? p.winrate : p.winrate * 100;
+      const faceit = p.ranks?.faceit ? 'lvl ' + p.ranks.faceit : p.ranks?.faceit_elo ? p.ranks.faceit_elo + ' elo' : '';
       return {
-        name: p.name, rank: p.ranks?.premier ? p.ranks.premier.toLocaleString() : 'Unranked', rankSub: `Premier · Faceit ${p.ranks?.faceit ?? '—'}`,
-        tiles: [['Premier', p.ranks?.premier?.toLocaleString() ?? '—', '', 'Faceit lvl ' + (p.ranks?.faceit ?? '—')], ['Leetify', fmtLeet(p.ranks?.leetify), '', 'rating'],
+        name: p.name, rank: p.ranks?.premier ? p.ranks.premier.toLocaleString() : faceit ? 'Faceit ' + faceit : 'Unranked', rankSub: [p.ranks?.premier && 'Premier', faceit && 'Faceit ' + faceit].filter(Boolean).join(' · ') || 'Unranked',
+        tiles: [p.ranks?.premier || !faceit ? ['Premier', p.ranks?.premier?.toLocaleString() ?? '—', '', faceit ? 'Faceit ' + faceit : 'not ranked'] : ['Faceit', p.ranks.faceit_elo?.toLocaleString() ?? '—', '', p.ranks.faceit ? 'level ' + p.ranks.faceit : 'elo'], ['Leetify', fmtLeet(p.ranks?.leetify, true), '', 'rating'],
           ['K/D', n.length ? kd(sum(n, m => m.k), sum(n, m => m.d)) : '—', '', `last ${n.length}`], ['ADR', n.length ? f(sum(n, m => m.adr) / n.length) : '—', '', `last ${n.length}`],
           ['HS', n.length ? f(sum(n, m => m.hs) / n.length * 100) : '—', '%', 'of kills'], ['Win rate', f(wr), '%', `${p.total_matches ?? '—'} matches`],
           ['Aim', f(p.rating?.aim), '', 'Leetify'], ['Utility', f(p.rating?.utility), '', 'Leetify']],

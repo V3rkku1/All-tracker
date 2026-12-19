@@ -10,6 +10,7 @@ Stats tracker for CS2, Valorant and Deadlock. Windows desktop app (Rust) with an
 
 ## Features
 
+- Game pages split into tabs (Overview with your last 5 matches, Matches, Stats, All-time).
 - Overview dashboard and session tracker (resets at a chosen hour).
 - Performance chart (metric tabs, hover), skills panel (Leetify rings + 14 skill gauges, Valorant hit zones, Deadlock farming), streaks.
 - Valorant round stats from every round: KAST, first bloods/deaths, clutches, multi-kills, plants/defuses, win rate by buy (pistol, eco, half, full); round-by-round timeline on each match. Match scoreboard shows agent icon, level, premade party, current and peak rank with rank icons, KAST and first kills for every player.

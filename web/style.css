@@ -488,3 +488,9 @@ html[data-theme=light] .ro,html[data-theme=light] .panel,html[data-theme=light] 
 .recs .click{cursor:pointer}.recs .click:hover{background:var(--hover)}
 @media (max-width:1100px){.board{grid-template-columns:repeat(2,1fr)}.rp,.rec{grid-template-columns:1fr}}
 @media (max-width:860px){.rp-main{flex-direction:column}.big .v{font-size:36px}}
+/* Game page tabs */
+.gtabs{display:flex;margin:16px 0 4px;padding:3px;border-radius:12px;background:var(--card);box-shadow:inset 0 .5px 0 rgba(255,255,255,.07)}
+.gtabs button{flex:1;padding:9px 12px;border-radius:9px;font-weight:600;font-size:13.5px;color:var(--mut)}
+.gtabs button.on{background:var(--fill2);color:var(--txt);box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.gtabs+.blks>.blk:first-child>.board{margin-top:12px}
+.sec .btn{font-size:12.5px}

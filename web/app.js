@@ -550,12 +550,14 @@ function gamePage(ctx, g, rawId, me) {
     if (me) checkNew(g, d);
     const all = me ? hist(g) : d.matches, series = me && all.length > d.matches.length ? [...d.series.filter(x => !SER[g].some(([l]) => l === x.label)), ...sers(g, all.slice(0, 300))] : d.series;
     const tr = tracker(g, g === 'cs2' ? id : g === 'deadlock' ? id : d.name);
-    view().innerHTML = blocks('g:' + g, [['hero', 'Profile', `
+    const heroHtml = `
       <div class="prof hero${d.banner ? ' art' : ''}"${d.banner ? ` style="--art:url('${esc(d.banner)}')"` : ''}>${d.avatar ? `<img class="av" src="${esc(d.avatar)}" alt="">` : `<div class="av" data-sid="${esc(id)}" data-k="av"></div>`}
         <div><div class="name">${esc(d.name)}<span data-sid="${esc(id)}" data-k="vac"></span></div><div class="meta">${esc(d.rankSub)}</div></div>
         <div class="hrank">${g === 'valorant' ? rankImg(d.rank) : ''}<div><span class="dim">${g === 'deadlock' ? 'Main' : 'Rank'}</span><b>${esc(d.rank)}</b></div></div>
-        <div class="acts">${me ? '' : `<button class="btn star${isFriend(g, id) ? ' on' : ''}" data-act="friend" data-g="${g}" data-id="${esc(id)}" data-name="${esc(d.name)}" aria-pressed="${isFriend(g, id)}">${icon('star')}<span> ${isFriend(g, id) ? 'Friend' : 'Add friend'}</span></button><button class="btn" data-act="compare" data-g="${g}" data-id="${esc(id)}">Compare with me</button>`}<button class="btn" data-act="share" title="Copy a stat card image">${icon('share')} Share</button><a class="btn" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(tr.name)}</a></div></div>`],
+        <div class="acts">${me ? '' : `<button class="btn star${isFriend(g, id) ? ' on' : ''}" data-act="friend" data-g="${g}" data-id="${esc(id)}" data-name="${esc(d.name)}" aria-pressed="${isFriend(g, id)}">${icon('star')}<span> ${isFriend(g, id) ? 'Friend' : 'Add friend'}</span></button><button class="btn" data-act="compare" data-g="${g}" data-id="${esc(id)}">Compare with me</button>`}<button class="btn" data-act="share" title="Copy a stat card image">${icon('share')} Share</button><a class="btn" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(tr.name)}</a></div></div>`;
+    const list = [
       ['stats', 'Key stats', statBoard(g, d)],
+      ['recent', 'Recent matches', d.matches.length ? `<div class="sec"><span class="label">Recent matches</span><button class="btn" data-act="gtab" data-g="${g}" data-t="matches">See all ${d.matches.length}</button></div>${matchTable(g, d.matches.slice(0, 5), statLabel[g])}` : ''],
       ['deep', 'Round stats', g === 'valorant' ? roundPanel(all.filter(m => m.deep?.n).map(m => m.deep)) : ''],
       ['perf', 'Performance & form', `<div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Performance</span>${all !== d.matches ? `<span class="dim mono" style="font-size:11px">${Math.min(all.length, 300)} saved matches</span>` : ''}</div>${chart(series)}</div>
         <div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Form · last ${Math.min(d.matches.length, 20)}</span><span class="mono mut" style="font-size:12px">${d.matches.slice(0, 20).filter(m => m.res === 'W').length}W ${d.matches.slice(0, 20).filter(m => m.res === 'L').length}L</span></div>${formStrip(d.matches)}${formStats(d.matches)}</div></div>`],
@@ -566,7 +568,11 @@ function gamePage(ctx, g, rawId, me) {
       ['maps', g === 'deadlock' ? 'Heroes' : 'Maps', breakdown(g, all)],
       ['arsenal', 'Agents & weapons', g === 'valorant' ? arsenal(all) : ''],
       ['matches', 'Matches', `<div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard</span></div>${matchTable(g, d.matches, statLabel[g])}`],
-      ['mates', 'Played with recently', d.mates?.length ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']]);
+      ['mates', 'Played with recently', d.mates?.length ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']];
+    // Tabs keep the page short: each tab shows its own sections (still reorderable/hideable inside the tab).
+    const tabs = GTABS.filter(([, , ids]) => ids.some(x => list.find(b => b[0] === x)?.[2])), cur = tabs.find(t => t[0] === sessionStorage.getItem('atTab:' + g)) || tabs[0];
+    view().innerHTML = heroHtml + `<div class="seg gtabs" role="tablist">${tabs.map(([t, l]) => `<button role="tab" aria-selected="${t === cur[0]}" class="${t === cur[0] ? 'on' : ''}" data-act="gtab" data-g="${g}" data-t="${t}">${l}</button>`).join('')}</div>`
+      + blocks('g:' + g, list.filter(b => cur[2].includes(b[0])));
     lastProf = { g, d }; steamFill(g); wireChart(series); countUp(); if ($('#dlb')) dlBuilds(id3(id), d.matches);
   });
 }
@@ -676,6 +682,7 @@ function arsenal(ms) {
     <div class="panel pad sbs">${wl.length ? wl.map(([w, n]) => `<div class="sb"><div class="row-flex" style="justify-content:space-between"><span>${esc(w)}</span><b class="mono">${n}<small> · ${Math.round(n / tk * 100)}%</small></b></div><div class="sb-t"><i style="width:${(n / wl[0][1] * 100).toFixed(1)}%;background:var(--accent)"></i></div></div>`).join('') : '<span class="dim">No weapon data yet</span>'}</div></div>`;
 }
 
+const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'goals']], ['matches', 'Matches', ['matches', 'mates']], ['stats', 'Stats', ['deep', 'skills', 'arsenal', 'builds', 'maps']], ['all', 'All-time', ['records']]];
 // ---------- stat board: 4 headline cards (value, trend vs earlier, sparkline) + compact chips for the rest.
 const BIG = { cs2: ['K/D', 'ADR', 'HS', 'Win rate'], valorant: ['K/D', 'ACS', 'HS', 'Win rate'], deadlock: ['K/D', 'Souls/min', 'KDA', 'Win rate'] };
 const SPK = { HS: 'HS %' };
@@ -1164,6 +1171,7 @@ document.addEventListener('click', async e => {
       case 'palette': return palOpen();
       case 'friend': return toggleFriend(b);
       case 'goal-add': { const k = $('#gk').value, v = $('#gv').value.trim(), g = b.dataset.g; if (!Number.isFinite(goalNum(g, k, v)) || goalNum(g, k, v) < 0) return toast(k === 'Rank' ? 'Pick a rank like Immortal 1' : 'Enter a number', { bad: true }); S.goals.push({ g, k, v }); saveS(); if (lastProf?.g === g) checkGoals(g, lastProf.d); return route(true); }
+      case 'gtab': sessionStorage.setItem('atTab:' + b.dataset.g, b.dataset.t); return route(true);
       case 'goal-del': S.goals.splice(+b.dataset.i, 1); saveS(); return route(true);
       case 'share': return await shareCard();
       case 'lay-edit': editMode = !editMode; $('#editBtn').classList.toggle('on', editMode); return route(true);

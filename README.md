@@ -11,6 +11,7 @@ Stats tracker for CS2, Valorant and Deadlock. Windows desktop app (Rust) with an
 ## Features
 
 - Overview dashboard and session tracker (resets at a chosen hour).
+- Performance chart (metric tabs, hover), skills panel (Leetify rings + 14 skill gauges, Valorant hit zones, Deadlock farming), streaks.
 - Map / agent / hero breakdown with insights (best and weakest map, streaks).
 - Steam avatars, names and VAC flags on profiles and scoreboards (PC app, no key).
 - Player lookup for teammates and enemies: click any name on a scoreboard, or search in Players. Compare with yourself.

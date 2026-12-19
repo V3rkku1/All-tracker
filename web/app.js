@@ -140,7 +140,18 @@ const P = {
           ['K/D', n.length ? kd(sum(n, m => m.k), sum(n, m => m.d)) : '—', '', `last ${n.length}`], ['ADR', n.length ? f(sum(n, m => m.adr) / n.length) : '—', '', `last ${n.length}`],
           ['HS', n.length ? f(sum(n, m => m.hs) / n.length * 100) : '—', '%', 'of kills'], ['Win rate', f(wr), '%', `${p.total_matches ?? '—'} matches`],
           ['Aim', f(p.rating?.aim), '', 'Leetify'], ['Utility', f(p.rating?.utility), '', 'Leetify']],
-        trend: { label: 'Leetify rating', values: matches.map(m => m.raw).filter(v => v != null).reverse() },
+        series: [ser(matches, 'Rating', m => m.raw * 100, 2), ser(matches, 'K/D', m => m.k / Math.max(m.d, 1), 2), ser(matches, 'ADR', m => m.adr), ser(matches, 'HS %', m => m.hs * 100)],
+        skills: p.stats && {
+          rings: [['Aim', p.rating?.aim], ['Positioning', p.rating?.positioning], ['Utility', p.rating?.utility]],
+          side: [['Clutch', fmtLeet(p.rating?.clutch)], ['Opening', fmtLeet(p.rating?.opening)], ['CT side', fmtLeet(p.rating?.ct_leetify)], ['T side', fmtLeet(p.rating?.t_leetify)]],
+          // [label, value, unit, worst, best, digits]: best < worst means lower is better
+          bars: [['Reaction time', p.stats.reaction_time_ms, 'ms', 800, 300], ['Preaim', p.stats.preaim, '°', 25, 0, 1], ['Spray accuracy', p.stats.spray_accuracy, '%', 0, 100],
+            ['Counter-strafing', p.stats.counter_strafing_good_shots_ratio, '%', 0, 100], ['Head accuracy', p.stats.accuracy_head, '%', 0, 60], ['Accuracy (spotted)', p.stats.accuracy_enemy_spotted, '%', 0, 70],
+            ['Trade kills', p.stats.trade_kills_success_percentage, '%', 0, 100], ['Deaths traded', p.stats.traded_deaths_success_percentage, '%', 0, 100],
+            ['CT opening duels', p.stats.ct_opening_duel_success_percentage, '%', 0, 100], ['T opening duels', p.stats.t_opening_duel_success_percentage, '%', 0, 100],
+            ['Flash blind time', p.stats.flashbang_hit_foe_avg_duration, 's', 0, 5, 1], ['Flashes into kills', p.stats.flashbang_leading_to_kill, '%', 0, 30], ['HE damage', p.stats.he_foes_damage_avg, '', 0, 20, 1],
+            ['Utility on death', p.stats.utility_on_death_avg, '$', 600, 0]],
+        },
         matches, mates: (p.recent_teammates || []).slice(0, 8).map(t => ({ id: t.steam64_id, name: names[t.steam64_id] || t.steam64_id, n: t.recent_matches_count })),
       };
     },
@@ -178,7 +189,11 @@ const P = {
           ['K/D', kd(sum(matches, m => m.k), sum(matches, m => m.d)), '', `last ${matches.length}`], ['ACS', f(sum(matches, m => m.acs) / Math.max(matches.length, 1)), '', `last ${matches.length}`],
           ['ADR', f(sum(matches, m => m.adr) / Math.max(matches.length, 1)), '', `last ${matches.length}`], ['HS', f(sh[0] / Math.max(sh[0] + sh[1] + sh[2], 1) * 100), '%', 'of hits'],
           ['Win rate', f(matches.filter(m => m.res === 'W').length / Math.max(matches.length, 1) * 100), '%', `last ${matches.length}`], ['Last game', c.mmr_change_to_last_game != null ? (c.mmr_change_to_last_game > 0 ? '+' : '') + c.mmr_change_to_last_game : '—', 'RR', 'rank change']],
-        trend: elo.length > 1 ? { label: 'Rank rating', values: elo } : { label: 'ACS', values: matches.map(m => m.acs).reverse() },
+        series: [...(elo.length > 1 ? [{ label: 'Rank rating', dg: 0, pts: (hist.data || []).map(x => ({ v: x.elo, res: x.mmr_change_to_last_game > 0 ? 'W' : 'L', title: `${x.currenttierpatched} ${x.ranking_in_tier} RR`, t: x.date_raw * 1000 })).reverse() }] : []),
+          ser(matches, 'ACS', m => m.acs), ser(matches, 'K/D', m => m.k / Math.max(m.d, 1), 2), ser(matches, 'ADR', m => m.adr), ser(matches, 'HS %', m => m.shots[0] / Math.max(m.shots[0] + m.shots[1] + m.shots[2], 1) * 100)],
+        skills: matches.length && { hits: sh, bars: [['ACS', sum(matches, m => m.acs) / matches.length, '', 0, 400], ['ADR', sum(matches, m => m.adr) / matches.length, '', 0, 250],
+          ['Kills per match', sum(matches, m => m.k) / matches.length, '', 0, 30, 1], ['KDA', (sum(matches, m => m.k) + sum(matches, m => m.a)) / Math.max(sum(matches, m => m.d), 1), '', 0, 4, 2],
+          ['Assists per match', sum(matches, m => m.a) / matches.length, '', 0, 12, 1], ['Deaths per match', sum(matches, m => m.d) / matches.length, '', 25, 8, 1]] },
         matches, rr: (hist.data || []).map(x => ({ t: x.date_raw * 1000, d: x.mmr_change_to_last_game })),
         mates: Object.entries(names).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id, n]) => ({ id, name: id, n })),
       };
@@ -200,7 +215,8 @@ const P = {
       const [hist, prof, rank, hm] = await Promise.all([get(`${DLA}/players/${id}/match-history`), get(`${DLA}/players/steam?account_ids=${id}`).catch(() => []), get(`${DLA}/players/${id}/rank`).catch(() => null), heroMap()]);
       const p = prof[0] || {}, m = hist.slice(0, 30);
       const matches = m.map(x => ({ id: x.match_id, t: x.start_time * 1000, res: x.player_team === x.match_result ? 'W' : 'L', title: hm[x.hero_id] || 'Hero ' + x.hero_id, sub: `${Math.round(x.match_duration_s / 60)} min`,
-        k: x.player_kills, d: x.player_deaths, a: x.player_assists, score: (x.net_worth / 1000).toFixed(1) + 'k', stat: f(x.net_worth / (x.match_duration_s / 60)), spm: x.net_worth / (x.match_duration_s / 60), hero: x.hero_id }));
+        k: x.player_kills, d: x.player_deaths, a: x.player_assists, score: (x.net_worth / 1000).toFixed(1) + 'k', stat: f(x.net_worth / (x.match_duration_s / 60)), spm: x.net_worth / (x.match_duration_s / 60), hero: x.hero_id,
+        lh: x.last_hits, den: x.denies, lvl: x.hero_level, min: x.match_duration_s / 60 }));
       const heroCount = {}; matches.forEach(x => (heroCount[x.title] = (heroCount[x.title] || 0) + 1));
       const main = Object.entries(heroCount).sort((a, b) => b[1] - a[1])[0];
       return {
@@ -208,7 +224,12 @@ const P = {
         tiles: [['K/D', kd(sum(matches, x => x.k), sum(matches, x => x.d)), '', `last ${matches.length}`], ['KDA', f((sum(matches, x => x.k) + sum(matches, x => x.a)) / Math.max(sum(matches, x => x.d), 1), 2), '', `last ${matches.length}`],
           ['Win rate', f(matches.filter(x => x.res === 'W').length / Math.max(matches.length, 1) * 100), '%', `last ${matches.length}`], ['Souls/min', f(sum(matches, x => x.spm) / Math.max(matches.length, 1)), '', 'average'],
           ['Main', main ? main[0] : '—', '', main ? `${main[1]} of last ${matches.length}` : ''], ['Badge', rank?.rank ? `${rank.rank}.${rank.subrank}` : '—', '', 'ranked']],
-        trend: { label: 'Souls per minute', values: matches.map(x => x.spm).reverse() }, matches, mates: [],
+        series: [ser(matches, 'Souls/min', x => x.spm), ser(matches, 'K/D', x => x.k / Math.max(x.d, 1), 2), ser(matches, 'KDA', x => (x.k + x.a) / Math.max(x.d, 1), 2), ser(matches, 'Last hits', x => x.lh)],
+        skills: matches.length && { bars: [['Souls per minute', sum(matches, x => x.spm) / matches.length, '', 0, 2000], ['Last hits per minute', sum(matches, x => x.lh / x.min) / matches.length, '', 0, 12, 1],
+          ['Denies per match', sum(matches, x => x.den) / matches.length, '', 0, 30, 1], ['Hero level', sum(matches, x => x.lvl) / matches.length, '', 0, 36, 1],
+          ['Kills per match', sum(matches, x => x.k) / matches.length, '', 0, 20, 1], ['Assists per match', sum(matches, x => x.a) / matches.length, '', 0, 30, 1],
+          ['Deaths per match', sum(matches, x => x.d) / matches.length, '', 15, 2, 1], ['Match length', sum(matches, x => x.min) / matches.length, 'min', 60, 20]] },
+        matches, mates: [],
       };
     },
     async match(id) {
@@ -235,12 +256,76 @@ function head(title, crumbs = [], accent = 'var(--blue)') {
 }
 const readouts = tiles => `<div class="readouts" style="--n:${tiles.length % 4 === 0 || tiles.length > 6 ? 4 : tiles.length % 3 === 0 ? 3 : Math.min(tiles.length, 4)}">${tiles.map(([k, v, u, s]) => `<div class="ro"><div class="k">${esc(k)}</div><div><div class="v">${esc(v)}${u ? `<small>${esc(u)}</small>` : ''}</div>${s ? `<div class="s">${esc(s)}</div>` : ''}</div></div>`).join('')}</div>`;
 const formStrip = ms => `<div class="form" title="Oldest to newest">${ms.slice(0, 20).reverse().map(m => `<i class="${m.res}"></i>`).join('')}</div>`;
-function spark(vals) {
-  if (vals.length < 2) return '<div class="dim mono" style="font-size:12px;padding:18px 0">Not enough matches yet</div>';
-  const w = 600, h = 56, lo = Math.min(...vals), hi = Math.max(...vals), sy = v => h - 4 - ((v - lo) / (hi - lo || 1)) * (h - 8), sx = i => (i / (vals.length - 1)) * w;
-  const d = vals.map((v, i) => `${i ? 'L' : 'M'}${sx(i).toFixed(1)} ${sy(v).toFixed(1)}`).join('');
-  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><line x1="0" x2="${w}" y1="${sy(avg)}" y2="${sy(avg)}"/><path class="ar" d="${d}L${w} ${h}L0 ${h}Z"/><path class="ln" d="${d}" vector-effect="non-scaling-stroke"/></svg>`;
+// Per-match metric series, oldest first. Points with missing data are dropped.
+const ser = (ms, label, fn, dg = 0) => ({ label, dg, pts: ms.map(m => ({ v: fn(m), res: m.res, title: m.title, t: m.t })).filter(x => Number.isFinite(x.v)).reverse() });
+// Interactive performance chart: metric tabs, area line, W/L dots, hover readout. Dots are HTML so they stay round on a stretched SVG.
+function chart(series = []) {
+  series = series.filter(x => x.pts.length > 1);
+  if (!series.length) return '<div class="dim" style="font-size:12px;padding:18px 0">Not enough matches yet</div>';
+  return `<div class="pc"><div class="row-flex" style="justify-content:space-between;margin-bottom:10px"><div class="seg pc-tabs">${series.map((x, i) => `<button data-i="${i}" class="${i ? '' : 'on'}">${esc(x.label)}</button>`).join('')}</div><div class="pc-sum mono"></div></div><div class="pc-plot"></div></div>`;
+}
+function wireChart(series = []) {
+  const el = view().querySelector('.pc'); if (!el) return;
+  series = series.filter(x => x.pts.length > 1);
+  const draw = i => {
+    const { pts, dg } = series[i], vs = pts.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs), pad = (hi - lo) * 0.12 || 1, y0 = lo - pad, y1 = hi + pad;
+    const X = j => (j / (pts.length - 1)) * 100, Y = v => 100 - ((v - y0) / (y1 - y0)) * 100, avg = vs.reduce((a, b) => a + b, 0) / vs.length;
+    const d = pts.map((p, j) => `${j ? 'L' : 'M'}${X(j).toFixed(2)} ${Y(p.v).toFixed(2)}`).join('');
+    const last = vs.at(-1), half = Math.floor(vs.length / 2), delta = vs.slice(half).reduce((a, b) => a + b, 0) / (vs.length - half) - vs.slice(0, half).reduce((a, b) => a + b, 0) / Math.max(half, 1);
+    el.querySelector('.pc-sum').innerHTML = `avg <b>${avg.toFixed(dg)}</b> · best <b>${hi.toFixed(dg)}</b> · <span class="${delta >= 0 ? 'w' : 'l'}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta).toFixed(dg)}</span> <span class="dim">recent vs earlier</span>`;
+    el.querySelector('.pc-plot').innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="pcg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".35"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+      <line class="avg" x1="0" x2="100" y1="${Y(avg)}" y2="${Y(avg)}" vector-effect="non-scaling-stroke"/><path d="${d}L100 100L0 100Z" fill="url(#pcg)"/><path class="ln" d="${d}" vector-effect="non-scaling-stroke"/></svg>
+      <span class="pc-y" style="top:0">${hi.toFixed(dg)}</span><span class="pc-y" style="bottom:0">${lo.toFixed(dg)}</span>
+      ${pts.map((p, j) => `<i class="pc-dot ${p.res}" style="left:${X(j)}%;top:${Y(p.v)}%" data-j="${j}"></i>`).join('')}<div class="pc-tip" hidden></div><div class="pc-cur" hidden></div>`;
+    const plot = el.querySelector('.pc-plot'), tip = plot.querySelector('.pc-tip'), cur = plot.querySelector('.pc-cur');
+    plot.onmousemove = e => {
+      const r = plot.getBoundingClientRect(), j = Math.round(((e.clientX - r.left) / r.width) * (pts.length - 1)), p = pts[Math.max(0, Math.min(pts.length - 1, j))];
+      plot.querySelectorAll('.pc-dot.on').forEach(x => x.classList.remove('on')); plot.querySelector(`[data-j="${pts.indexOf(p)}"]`)?.classList.add('on');
+      cur.hidden = tip.hidden = false; cur.style.left = X(pts.indexOf(p)) + '%';
+      tip.innerHTML = `<b>${p.v.toFixed(dg)}</b> <span class="${p.res === 'W' ? 'w' : p.res === 'L' ? 'l' : 'dim'}">${p.res}</span><br><span class="dim">${esc(p.title || '')} · ${ago(p.t)}</span>`;
+      tip.style.left = Math.min(Math.max(X(pts.indexOf(p)), 12), 88) + '%';
+    };
+    plot.onmouseleave = () => { cur.hidden = tip.hidden = true; plot.querySelectorAll('.pc-dot.on').forEach(x => x.classList.remove('on')); };
+  };
+  el.querySelector('.pc-tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; el.querySelectorAll('.pc-tabs button').forEach(x => x.classList.toggle('on', x === b)); draw(+b.dataset.i); };
+  draw(0);
+}
+// Skills panel: Apple-style rings (CS2), hit-zone body (Valorant), gauge bars (all).
+function skillsPanel(sk) {
+  if (!sk) return '';
+  const ring = (v, i) => { const r = 54 - i * 14, c = 2 * Math.PI * r, pct = Math.max(0, Math.min(v ?? 0, 100)) / 100; return `<circle r="${r}" class="trk" style="--rc:var(--ring${i})" stroke-width="11"/><circle r="${r}" class="arc" style="--rc:var(--ring${i});--c:${c.toFixed(1)};--o:${(c * (1 - pct)).toFixed(1)}" stroke-width="11" stroke-dasharray="${c.toFixed(1)}"/>`; };
+  const vis = sk.rings ? `<div class="rings"><svg viewBox="-64 -64 128 128">${sk.rings.map(([, v], i) => ring(v, i)).join('')}</svg>
+      <div class="ring-l">${sk.rings.map(([l, v], i) => `<div><span style="color:var(--ring${i})">${esc(l)}</span><b>${f(v)}</b></div>`).join('')}</div></div>
+      <div class="side">${sk.side.map(([l, v]) => `<div><span class="dim">${esc(l)}</span><b class="${String(v).startsWith('-') ? 'l' : 'w'}">${esc(v)}</b></div>`).join('')}</div>`
+    : sk.hits ? (() => { const t = Math.max(sk.hits[0] + sk.hits[1] + sk.hits[2], 1), pc = sk.hits.map(x => x / t * 100), op = v => (0.18 + (v / 100) * 0.82).toFixed(2);
+      return `<div class="body"><svg viewBox="0 0 100 170"><circle cx="50" cy="20" r="15" style="opacity:${op(pc[0] * 2.2)}"/><rect x="28" y="40" width="44" height="62" rx="12" style="opacity:${op(pc[1])}"/><rect x="31" y="106" width="16" height="58" rx="8" style="opacity:${op(pc[2] * 4)}"/><rect x="53" y="106" width="16" height="58" rx="8" style="opacity:${op(pc[2] * 4)}"/></svg>
+        <div class="ring-l">${['Head', 'Body', 'Legs'].map((l, i) => `<div><span class="dim">${l}</span><b>${pc[i].toFixed(1)}%</b></div>`).join('')}<div class="hint">${t.toLocaleString()} hits, last matches</div></div></div>`; })() : '';
+  const bars = sk.bars.filter(b => Number.isFinite(b[1])).map(([l, v, u, worst, best, dg = 0]) => { const fr = Math.max(0, Math.min((v - worst) / (best - worst), 1));
+    return `<div class="sb"><div class="row-flex" style="justify-content:space-between"><span>${esc(l)}</span><b class="mono">${u === '$' ? '$' + v.toFixed(0) : v.toFixed(dg) + (u ? `<small>${u}</small>` : '')}</b></div><div class="sb-t"><i style="width:${(fr * 100).toFixed(1)}%;background:${fr >= 0.6 ? 'var(--win)' : fr >= 0.35 ? 'var(--orange)' : 'var(--loss)'}"></i></div></div>`; }).join('');
+  return `<div class="sec"><span class="label">Skills</span><span class="dim" style="font-size:12px">bar colour: green strong · orange average · red needs work</span></div>
+    <div class="skills${vis ? '' : ' novis'}">${vis ? `<div class="panel pad vis">${vis}</div>` : ''}<div class="panel pad sbs">${bars}</div></div>`;
+}
+// Win rate, streaks and recent W/L under the form strip.
+function formStats(ms) {
+  if (!ms.length) return '';
+  const run = r => { let best = 0, n = 0; for (const m of ms) { n = m.res === r ? n + 1 : 0; best = Math.max(best, n); } return best; };
+  const cur = ms.findIndex(m => m.res !== ms[0].res), cn = cur < 0 ? ms.length : cur, w = ms.filter(m => m.res === 'W').length, l = ms.filter(m => m.res === 'L').length;
+  const last5 = ms.slice(0, 5).filter(m => m.res === 'W').length;
+  return `<div class="fs"><div class="fs-big"><b>${Math.round(w / Math.max(w + l, 1) * 100)}<small>%</small></b><span class="dim">win rate · last ${ms.length} · ${w}W ${l}L</span></div>
+    <div class="side"><div><span class="dim">Current</span><b class="${ms[0].res === 'W' ? 'w' : 'l'}">${cn}${ms[0].res}</b></div><div><span class="dim">Last 5</span><b>${last5}-${Math.min(ms.length, 5) - last5}</b></div>
+      <div><span class="dim">Best win run</span><b class="w">${run('W')}</b></div><div><span class="dim">Worst loss run</span><b class="l">${run('L')}</b></div></div></div>`;
+}
+// Count numbers up on first paint of a page.
+let countTok = -1;
+function countUp() {
+  if (countTok === tok) return; countTok = tok;
+  view().querySelectorAll('.ro .v').forEach(el => {
+    const n = el.firstChild; if (!n || n.nodeType !== 3) return;
+    const m = n.textContent.match(/^([+-]?)([\d,]+)(?:\.(\d+))?$/); if (!m) return;
+    const end = +(m[2].replace(/,/g, '') + (m[3] ? '.' + m[3] : '')), dg = m[3]?.length || 0, comma = m[2].includes(','), t0 = performance.now();
+    const step = t => { const k = Math.min((t - t0) / 650, 1), v = end * (1 - Math.pow(1 - k, 3)); n.textContent = m[1] + (comma ? Math.round(v).toLocaleString() : v.toFixed(dg)); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
 }
 function matchTable(g, ms, statLabel) {
   if (!ms.length) return '<div class="panel empty">No matches yet</div>';
@@ -271,7 +356,7 @@ function breakdown(g, ms) {
   if (groups[1]) { const a = groups[1][1].filter(r => r.n >= 3).sort((a, b) => b.kills / Math.max(b.deaths, 1) - a.kills / Math.max(a.deaths, 1))[0]; if (a) tips.push(['w', `Best agent by K/D: ${a.k}, ${kd(a.kills, a.deaths)}`]); }
   return `<div class="sec"><span class="label">${groups.map(x => x[0]).join(' & ')}</span><span class="dim" style="font-size:12px">last ${ms.length} matches</span></div>
     ${tips.length ? `<div class="row-flex" style="margin-bottom:12px">${tips.map(([c, t]) => `<span class="tip ${c}">${esc(t)}</span>`).join('')}</div>` : ''}
-    <div class="charts bd" style="--g:${groups.length}">${groups.map(([name, rows]) => `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>${name.replace(/s$/, '')}</th><th class="r">Games</th><th style="width:38%">Win rate</th><th class="r">K/D</th></tr></thead><tbody>
+    <div class="charts bd" style="--g:${groups.length}">${groups.map(([name, rows]) => `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>${{ Maps: 'Map', Agents: 'Agent', Heroes: 'Hero' }[name]}</th><th class="r">Games</th><th style="width:38%">Win rate</th><th class="r">K/D</th></tr></thead><tbody>
       ${rows.slice(0, 8).map(r => `<tr><td class="main">${esc(r.k)}</td><td class="r">${r.n}</td><td><div class="row-flex" style="gap:8px;flex-wrap:nowrap"><div class="bar grow"><i style="width:${r.w / r.n * 100}%;background:var(--${r.w / r.n >= 0.5 ? 'win' : 'loss'})"></i></div><span class="mono" style="width:36px;text-align:right">${pct(r)}</span></div></td><td class="r">${kd(r.kills, r.deaths)}</td></tr>`).join('')}
     </tbody></table></div>`).join('')}</div>`;
 }
@@ -302,17 +387,18 @@ function gamePage(ctx, g, rawId, me) {
     if (me) checkNew(g, d);
     const tr = tracker(g, g === 'cs2' ? id : g === 'deadlock' ? id : d.name);
     view().innerHTML = `
-      <div class="prof">${d.avatar ? `<img class="av" src="${esc(d.avatar)}" alt="">` : `<div class="av" data-sid="${esc(id)}" data-k="av"></div>`}
+      <div class="prof hero">${d.avatar ? `<img class="av" src="${esc(d.avatar)}" alt="">` : `<div class="av" data-sid="${esc(id)}" data-k="av"></div>`}
         <div><div class="name">${esc(d.name)}<span data-sid="${esc(id)}" data-k="vac"></span></div><div class="meta">${esc(d.rankSub)}</div></div>
         <div class="acts">${me ? '' : `<button class="btn" data-act="compare" data-g="${g}" data-id="${esc(id)}">Compare with me</button>`}<a class="btn" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(tr.name)}</a></div></div>
       ${readouts(d.tiles)}
-      <div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">${esc(d.trend.label)} · trend</span></div>${spark(d.trend.values)}</div>
-        <div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Form · last ${Math.min(d.matches.length, 20)}</span><span class="mono mut" style="font-size:12px">${d.matches.slice(0, 20).filter(m => m.res === 'W').length}W ${d.matches.slice(0, 20).filter(m => m.res === 'L').length}L</span></div>${formStrip(d.matches)}</div></div>
+      <div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Performance</span></div>${chart(d.series)}</div>
+        <div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Form · last ${Math.min(d.matches.length, 20)}</span><span class="mono mut" style="font-size:12px">${d.matches.slice(0, 20).filter(m => m.res === 'W').length}W ${d.matches.slice(0, 20).filter(m => m.res === 'L').length}L</span></div>${formStrip(d.matches)}${formStats(d.matches)}</div></div>
+      ${skillsPanel(d.skills)}
       ${breakdown(g, d.matches)}
       <div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard</span></div>
       ${matchTable(g, d.matches, statLabel[g])}
       ${d.mates?.length ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : ''}`;
-    steamFill(g);
+    steamFill(g); wireChart(d.series); countUp();
   });
 }
 

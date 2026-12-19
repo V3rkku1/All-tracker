@@ -270,7 +270,7 @@ const P = {
       const teams = ['red', 'blue'].filter(t => g.teams?.[t]).map(t => ({ name: t === 'red' ? 'Attackers start' : 'Defenders start', score: g.teams[t].rounds_won, won: g.teams[t].has_won,
         players: g.players.all_players.filter(p => p.team.toLowerCase() === t).sort((a, b) => b.stats.score - a.stats.score).map(p => { const dp = valDeep(g, p.puuid) || {}; return {
           id: `${p.name}#${p.tag}`, name: `${p.name}#${p.tag}`, sub: `${p.character} · lvl ${p.level}`, icon: p.assets?.agent?.small, puuid: p.puuid, party: parties.indexOf(p.party_id) + 1,
-          cols: [{ t: p.currenttier_patched || '—', h: rankImg(p.currenttier_patched) + esc(p.currenttier_patched || '—') }, '…', p.stats.kills, p.stats.deaths, p.stats.assists, f(p.stats.score / r), f(p.damage_made / r), f(p.stats.headshots / Math.max(p.stats.headshots + p.stats.bodyshots + p.stats.legshots, 1) * 100) + '%',
+          cols: [{ t: p.currenttier_patched || '—', h: rankCell(p.currenttier_patched) }, '…', p.stats.kills, p.stats.deaths, p.stats.assists, f(p.stats.score / r), f(p.damage_made / r), f(p.stats.headshots / Math.max(p.stats.headshots + p.stats.bodyshots + p.stats.legshots, 1) * 100) + '%',
             dp.n ? f(dp.kast / dp.n * 100) + '%' : '—', dp.fb ?? '—'] }; }) }));
       // Round view from your side; for other people's matches, from the top scorer's.
       const who = g.players.all_players.find(p => `${p.name}#${p.tag}`.toLowerCase() === S.valName.toLowerCase()) || [...g.players.all_players].sort((a, b) => b.stats.score - a.stats.score)[0], dp = valDeep(g, who.puuid);
@@ -581,14 +581,16 @@ function matchPage(ctx, g, rawId) {
 async function valRanks(reg = S.valRegion) {
   await Promise.all([...view().querySelectorAll('tr[data-puuid]')].map(async tr => {
     const m = await fetchC('vmmr:' + tr.dataset.puuid, () => get(`${HEN}/v2/by-puuid/mmr/${reg}/${tr.dataset.puuid}`, { Authorization: S.henrikKey }).then(r => r.data), 21600).catch(() => null);
-    const c = m?.current_data || {}, set = (k, v, t) => { const td = tr.querySelector(`td[data-c="${k}"]`); if (td) { td.innerHTML = rankImg(v) + esc(v || '—'); if (t) td.title = t; } };
-    const then = tr.querySelector('td[data-c="Rank"]')?.textContent;
-    if (c.currenttierpatched) set('Rank', c.currenttierpatched, `now${c.ranking_in_tier != null ? ', ' + c.ranking_in_tier + ' RR' : ''} · ${then} at this match`);
-    set('Peak', m?.highest_rank?.patched_tier, m?.highest_rank?.season ? 'season ' + m.highest_rank.season : '');
+    const c = m?.current_data || {}, set = (k, v, t) => { const td = tr.querySelector(`td[data-c="${k}"]`); if (td) { td.innerHTML = rankCell(v); if (t) (td.querySelector('img') || td).title = t; } };
+    const r0 = tr.querySelector('td[data-c="Rank"]'), then = r0?.querySelector('img')?.title || r0?.textContent;
+    if (c.currenttierpatched) set('Rank', c.currenttierpatched, `${c.currenttierpatched} now${c.ranking_in_tier != null ? ', ' + c.ranking_in_tier + ' RR' : ''} · ${then} at this match`);
+    set('Peak', m?.highest_rank?.patched_tier, `${m?.highest_rank?.patched_tier} peak${m?.highest_rank?.season ? ', season ' + m.highest_rank.season : ''}`);
   }));
 }
 // Valorant rank badge from valorant-api.com, by name: tier numbers shifted when Ascendant was added (old peaks would get the wrong icon).
 const rankImg = name => { const t = tierIdx(name) + 3; return t > 2 ? `<img class="rk" src="https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/${t}/smallicon.png" alt="" loading="lazy">` : ''; };
+// Scoreboard cell: icon only, name on hover; plain text when there's no icon (unranked).
+const rankCell = name => rankImg(name).replace('<img', `<img title="${esc(name)}"`) || esc(name || '—');
 const END = { Eliminated: 'Elim', 'Bomb defused': 'Defuse', 'Bomb detonated': 'Spike', 'Round timer expired': 'Time' };
 function roundsView(r) {
   if (!r) return '';

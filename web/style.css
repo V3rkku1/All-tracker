@@ -391,3 +391,6 @@ dialog#pal::backdrop{background:rgba(0,0,0,.25)}
 /* Valorant scoreboard: agent icon + premade party badge */
 .party{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:5px;font:600 10px var(--round);color:#fff;margin-right:6px;vertical-align:1px}
 .party.p1{background:var(--purple)}.party.p2{background:var(--teal)}.party.p3{background:var(--orange)}.party.p0{background:var(--indigo)}
+/* Valorant rank badges */
+.rk{width:20px;height:20px;vertical-align:-5px;margin-right:6px}
+.ro .v .rk{width:30px;height:30px;vertical-align:-4px;margin-right:8px}

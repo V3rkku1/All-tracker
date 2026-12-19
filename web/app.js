@@ -247,7 +247,7 @@ const P = {
       const elo = (hist.data || []).map(x => x.elo).reverse();
       return {
         name: `${acc.name}#${acc.tag}`, avatar: acc.card?.small || matches[0]?.card, rank: c.currenttierpatched || 'Unranked', rankSub: c.ranking_in_tier != null ? `${c.ranking_in_tier} RR · level ${acc.account_level}` : `level ${acc.account_level}`,
-        tiles: [['Rank', c.currenttierpatched || 'Unranked', '', c.ranking_in_tier != null ? c.ranking_in_tier + ' RR' : ''], ['Peak', mmr.data?.highest_rank?.patched_tier || '—', '', 'all time'],
+        tiles: [['Rank', c.currenttierpatched || 'Unranked', '', c.ranking_in_tier != null ? c.ranking_in_tier + ' RR' : '', rankImg(c.currenttierpatched)], ['Peak', mmr.data?.highest_rank?.patched_tier || '—', '', 'all time', rankImg(mmr.data?.highest_rank?.patched_tier)],
           ['K/D', kd(sum(matches, m => m.k), sum(matches, m => m.d)), '', `last ${matches.length}`], ['ACS', f(sum(matches, m => m.acs) / Math.max(matches.length, 1)), '', `last ${matches.length}`],
           ['ADR', f(sum(matches, m => m.adr) / Math.max(matches.length, 1)), '', `last ${matches.length}`], ['HS', f(sh[0] / Math.max(sh[0] + sh[1] + sh[2], 1) * 100), '%', 'of hits'],
           ['Win rate', f(matches.filter(m => m.res === 'W').length / Math.max(matches.length, 1) * 100), '%', `last ${matches.length}`], ['Last game', c.mmr_change_to_last_game != null ? (c.mmr_change_to_last_game > 0 ? '+' : '') + c.mmr_change_to_last_game : '—', 'RR', 'rank change']],
@@ -270,7 +270,7 @@ const P = {
       const teams = ['red', 'blue'].filter(t => g.teams?.[t]).map(t => ({ name: t === 'red' ? 'Attackers start' : 'Defenders start', score: g.teams[t].rounds_won, won: g.teams[t].has_won,
         players: g.players.all_players.filter(p => p.team.toLowerCase() === t).sort((a, b) => b.stats.score - a.stats.score).map(p => { const dp = valDeep(g, p.puuid) || {}; return {
           id: `${p.name}#${p.tag}`, name: `${p.name}#${p.tag}`, sub: `${p.character} · lvl ${p.level}`, icon: p.assets?.agent?.small, puuid: p.puuid, party: parties.indexOf(p.party_id) + 1,
-          cols: [p.currenttier_patched || '—', '…', p.stats.kills, p.stats.deaths, p.stats.assists, f(p.stats.score / r), f(p.damage_made / r), f(p.stats.headshots / Math.max(p.stats.headshots + p.stats.bodyshots + p.stats.legshots, 1) * 100) + '%',
+          cols: [{ t: p.currenttier_patched || '—', h: rankImg(p.currenttier_patched) + esc(p.currenttier_patched || '—') }, '…', p.stats.kills, p.stats.deaths, p.stats.assists, f(p.stats.score / r), f(p.damage_made / r), f(p.stats.headshots / Math.max(p.stats.headshots + p.stats.bodyshots + p.stats.legshots, 1) * 100) + '%',
             dp.n ? f(dp.kast / dp.n * 100) + '%' : '—', dp.fb ?? '—'] }; }) }));
       // Round view from your side; for other people's matches, from the top scorer's.
       const who = g.players.all_players.find(p => `${p.name}#${p.tag}`.toLowerCase() === S.valName.toLowerCase()) || [...g.players.all_players].sort((a, b) => b.stats.score - a.stats.score)[0], dp = valDeep(g, who.puuid);
@@ -330,7 +330,7 @@ function head(title, crumbs = [], accent = 'var(--blue)') {
 }
 const readouts = (all, key) => {
   const hid = (key && S.hideTiles[key]) || [], tiles = editMode ? all : all.filter(t => !hid.includes(t[0]));
-  return `<div class="readouts" style="--n:${tiles.length % 4 === 0 || tiles.length > 6 ? 4 : tiles.length % 3 === 0 ? 3 : Math.min(tiles.length, 4)}">${tiles.map(([k, v, u, s]) => `<div class="ro${hid.includes(k) ? ' off' : ''}">${editMode && key ? `<button class="ib tile-t" data-act="tile-toggle" data-key="${esc(key)}" data-k="${esc(k)}" title="${hid.includes(k) ? 'Show' : 'Hide'} tile" aria-label="${hid.includes(k) ? 'Show' : 'Hide'} ${esc(k)}">${icon(hid.includes(k) ? 'eyeoff' : 'eye')}</button>` : ''}<div class="k">${esc(k)}</div><div><div class="v">${esc(v)}${u ? `<small>${esc(u)}</small>` : ''}</div>${s ? `<div class="s">${esc(s)}</div>` : ''}</div></div>`).join('')}</div>`;
+  return `<div class="readouts" style="--n:${tiles.length % 4 === 0 || tiles.length > 6 ? 4 : tiles.length % 3 === 0 ? 3 : Math.min(tiles.length, 4)}">${tiles.map(([k, v, u, s, img]) => `<div class="ro${hid.includes(k) ? ' off' : ''}">${editMode && key ? `<button class="ib tile-t" data-act="tile-toggle" data-key="${esc(key)}" data-k="${esc(k)}" title="${hid.includes(k) ? 'Show' : 'Hide'} tile" aria-label="${hid.includes(k) ? 'Show' : 'Hide'} ${esc(k)}">${icon(hid.includes(k) ? 'eyeoff' : 'eye')}</button>` : ''}<div class="k">${esc(k)}</div><div><div class="v">${img || ''}${esc(v)}${u ? `<small>${esc(u)}</small>` : ''}</div>${s ? `<div class="s">${esc(s)}</div>` : ''}</div></div>`).join('')}</div>`;
 };
 // ---------- customisable layout: per-page section order + hidden sections, edited in place.
 let editMode = false;
@@ -571,7 +571,7 @@ function matchPage(ctx, g, rawId) {
       ${d.teams.map(t => `<div class="sec"><span class="label">${esc(t.name)} <span class="${t.won ? 'w' : 'l'}" style="margin-left:8px">${t.won ? 'WIN' : 'LOSS'}</span></span><span class="mono" style="font-size:18px">${esc(t.score ?? '')}</span></div>
         <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Player</th>${d.cols.map(c => `<th class="r">${esc(c)}</th>`).join('')}<th></th></tr></thead><tbody>
         ${t.players.map(p => { const isMe = p.id.toLowerCase() === mine || p.id === mine3; return `<tr class="click${isMe ? ' me' : ''}" data-href="#/p/${g}/${encodeURIComponent(p.id)}" title="Look up ${esc(p.name)}"${p.puuid ? ` data-puuid="${esc(p.puuid)}"` : ''}>
-          <td class="main">${p.icon ? `<img class="pav" src="${esc(p.icon)}" alt="">` : g === 'valorant' ? '' : `<span class="pav" data-sid="${esc(p.id)}" data-k="av"></span>`}${p.party ? `<span class="party p${p.party % 4}" title="Party ${p.party}">${p.party}</span>` : ''}${esc(p.name)}<span data-sid="${esc(p.id)}" data-k="vac"></span>${p.sub ? ` <span class="dim">· ${esc(p.sub)}</span>` : ''}${isMe ? ' <span class="tag">you</span>' : ''}</td>${p.cols.map((c, i) => `<td class="r mono" data-c="${esc(d.cols[i])}">${esc(c)}</td>`).join('')}<td class="r dim">${icon('search').replace('<svg', '<svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:1.6"')}</td></tr>`; }).join('')}
+          <td class="main">${p.icon ? `<img class="pav" src="${esc(p.icon)}" alt="">` : g === 'valorant' ? '' : `<span class="pav" data-sid="${esc(p.id)}" data-k="av"></span>`}${p.party ? `<span class="party p${p.party % 4}" title="Party ${p.party}">${p.party}</span>` : ''}${esc(p.name)}<span data-sid="${esc(p.id)}" data-k="vac"></span>${p.sub ? ` <span class="dim">· ${esc(p.sub)}</span>` : ''}${isMe ? ' <span class="tag">you</span>' : ''}</td>${p.cols.map((c, i) => `<td class="r mono" data-c="${esc(d.cols[i])}">${c?.h ?? esc(c)}</td>`).join('')}<td class="r dim">${icon('search').replace('<svg', '<svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:1.6"')}</td></tr>`; }).join('')}
         </tbody></table></div>`).join('')}${roundsView(d.rounds)}${soulsView(d.souls)}${buildView(d.build)}`;
     steamFill(g); if (g === 'valorant') valRanks(d.region);
   });
@@ -581,12 +581,14 @@ function matchPage(ctx, g, rawId) {
 async function valRanks(reg = S.valRegion) {
   await Promise.all([...view().querySelectorAll('tr[data-puuid]')].map(async tr => {
     const m = await fetchC('vmmr:' + tr.dataset.puuid, () => get(`${HEN}/v2/by-puuid/mmr/${reg}/${tr.dataset.puuid}`, { Authorization: S.henrikKey }).then(r => r.data), 21600).catch(() => null);
-    const c = m?.current_data || {}, set = (k, v, t) => { const td = tr.querySelector(`td[data-c="${k}"]`); if (td) { td.textContent = v || '—'; if (t) td.title = t; } };
+    const c = m?.current_data || {}, set = (k, v, t) => { const td = tr.querySelector(`td[data-c="${k}"]`); if (td) { td.innerHTML = rankImg(v) + esc(v || '—'); if (t) td.title = t; } };
     const then = tr.querySelector('td[data-c="Rank"]')?.textContent;
     if (c.currenttierpatched) set('Rank', c.currenttierpatched, `now${c.ranking_in_tier != null ? ', ' + c.ranking_in_tier + ' RR' : ''} · ${then} at this match`);
     set('Peak', m?.highest_rank?.patched_tier, m?.highest_rank?.season ? 'season ' + m.highest_rank.season : '');
   }));
 }
+// Valorant rank badge from valorant-api.com, by name: tier numbers shifted when Ascendant was added (old peaks would get the wrong icon).
+const rankImg = name => { const t = tierIdx(name) + 3; return t > 2 ? `<img class="rk" src="https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/${t}/smallicon.png" alt="" loading="lazy">` : ''; };
 const END = { Eliminated: 'Elim', 'Bomb defused': 'Defuse', 'Bomb detonated': 'Spike', 'Round timer expired': 'Time' };
 function roundsView(r) {
   if (!r) return '';

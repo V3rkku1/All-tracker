@@ -135,7 +135,9 @@ let heroes;
 let items;
 // Shop upgrades only (abilities and weapons share the id space). Empty map if the assets host is down.
 const itemMap = () => (items ??= get('https://assets.deadlock-api.com/v2/items').then(a => Object.fromEntries(a.filter(i => i.type === 'upgrade').map(i => [i.id, { n: i.name, c: i.cost, s: i.item_slot_type }]))).catch(() => ({})));
-const heroMap = () => (heroes ??= get('https://assets.deadlock-api.com/v2/heroes').then(a => Object.fromEntries(a.map(h => [h.id, h.name]))).catch(() => ({})));
+// Names cached a week; assets host flaky, so fall back to the API mirror, then stale cache. Failures are not memoized.
+const heroMap = () => (heroes ??= fetchC('dlheroes', () => get('https://assets.deadlock-api.com/v2/heroes').catch(() => get(`${DLA}/assets/heroes`)).then(a => Object.fromEntries(a.map(h => [h.id, h.name]))), 7 * 86400)
+  .catch(() => cget('dlheroes')?.data || (heroes = null, {})));
 // Match ratings are fractions (0.0257 = +2.57); profile ranks.leetify is already scaled (-0.92), so pass scaled=true.
 const fmtLeet = (r, scaled) => { if (r == null) return '—'; const v = scaled ? r : r * 100; return (v >= 0 ? '+' : '') + v.toFixed(2); };
 

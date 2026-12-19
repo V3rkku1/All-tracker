@@ -1315,7 +1315,9 @@ const skinCard = (m, id, price, extra = '') => { const s = m[id] || { n: 'Unknow
 // Riot Client login switcher: saved "Stay signed in" logins, swapped by the app (see system.rs).
 let riotSaved = [];
 const riotLoad = () => isApp ? api('/riot/accounts').then(v => ((riotSaved = v), riotPaint(), v)).catch(() => riotSaved) : Promise.resolve([]);
-const riotSwitch = id => { toast(`Switching the Riot Client to ${id}… it restarts`); $('#riotPop').hidePopover?.(); return api('/riot/switch', id).then(() => { shopLast = null; setTimeout(() => location.hash.startsWith('#/shop') && route(true), 15000); }).catch(e => toast(e.message, { bad: true })); };
+// id null = add account: client restarts signed out, the next new sign-in is saved by valMe.
+let riotAdding = false;
+const riotSwitch = id => { riotAdding = id == null; toast(id == null ? 'Riot Client restarts signed out: sign in to the new account with "Stay signed in" ticked' : `Switching the Riot Client to ${id}… it restarts`); $('#riotPop').hidePopover?.(); return api('/riot/switch', id).then(() => { shopLast = null; setTimeout(() => location.hash.startsWith('#/shop') && route(true), 15000); }).catch(e => toast(e.message, { bad: true })); };
 // Account card data from HenrikDev: card picture, level, rank (cached 6h).
 const riotInfo = n => fetchC('vinfo:' + n.toLowerCase(), async () => {
   const [a, t] = n.split('#').map(encodeURIComponent), h = { Authorization: key('valorant') }, acc = (await get(`${HEN}/v1/account/${a}/${t}`, h)).data || {};
@@ -1342,6 +1344,7 @@ async function riotPaint() {
           <small class="dim">${esc(n)}${x.lvl ? ` · level ${x.lvl}` : ''}</small><small>${rankImg(x.rank || '')}${esc(x.rank || '—')}${x.rr != null && x.rank !== 'Unranked' ? ` · ${x.rr} RR` : ''}</small></div>
         <div class="riot-b">${cur ? (saved ? '<span class="tag">signed in</span>' : `<button class="btn pri" data-act="riot-save" title="Sign in with Stay signed in ticked first">Save login</button>`) : `<button class="btn pri" data-act="riot-switch" data-n="${esc(n)}">Switch</button>`}
           ${saved ? `<button class="ib" data-act="riot-forget" data-n="${esc(n)}" title="Forget saved login" aria-label="Forget ${esc(n)}">${icon('x')}</button>` : ''}</div></div>`; }).join('') || '<div class="hint">Sign in to the Riot Client with "Stay signed in" ticked, then save the login here.</div>'}
+    <button class="btn" data-act="riot-add" style="margin-top:8px;width:100%">${icon('person')} Add account</button>
     <div class="hint" style="margin-top:6px">Logins are saved on this PC only, no passwords. Re-save if Riot signs an account out.</div>`;
 }
 document.addEventListener('toggle', e => e.target.id === 'riotPop' && e.newState === 'open' && riotPaint(), true);
@@ -1393,22 +1396,27 @@ async function shopPage(ctx, pick, sub = '') {
     <div id="bundles"></div>
     ${nightHtml(acc, m, need)}
 ${wishPanel(m, hist)}${histTable(m, hist)}`;
-  bundlesPaint(m, d.bundles || [], shopLeft, need);
+  bundlesPaint(m, d.bundles || [], shopLeft, need, new Set((d.owned || []).map(x => String(x).toLowerCase())));
 }
 // Featured bundles: names/art from valorant-api.com (cached a week), skins as cards, other items counted.
 const SKIN_T = 'e7c63390-eda7-46e0-bb7a-a6abdacd2433';
 // Single-item prices: bundle discounts only apply to the whole bundle, one item costs its BasePrice.
 const ACC_T = { 'dd3bf334-87f3-40bd-b043-682a57a8dc3a': 'Buddy', '3f296c07-64c3-494c-923b-fe692a4fa1bd': 'Card', 'd5f120f8-ff8c-4aac-92ea-f2b5acbe9475': 'Spray', 'de7caa6b-adf7-4588-bbd1-143831e786c6': 'Title', '3ad1b2b2-acdb-4524-852f-954a76ddae0a': 'Variant' };
-async function bundlesPaint(m, bs, left, need) {
+async function bundlesPaint(m, bs, left, need, owned = new Set()) {
   const el = $('#bundles'); if (!el || !bs.length) return;
   const info = await Promise.all(bs.map(b => fetchC('vbundle:' + b.DataAssetID, () => get('https://valorant-api.com/v1/bundles/' + b.DataAssetID).then(x => x.data), 7 * 86400).catch(() => ({}))));
   if (!el.isConnected) return;
   el.innerHTML = bs.map((b, i) => {
     const skins = (b.Items || []).filter(x => x.Item?.ItemTypeID === SKIN_T), acc = (b.Items || []).filter(x => x.Item?.ItemTypeID !== SKIN_T);
     const cost = b.TotalDiscountedCost?.[VP] ?? b.Items?.reduce((a, x) => a + (x.DiscountedPrice || 0), 0), base = b.TotalBaseCost?.[VP];
+    // Owned skins: Riot takes their bundle price off the bundle. Only skins are checked (accessory ownership isn't fetched).
+    const own = skins.filter(x => owned.has(x.Item.ItemID.toLowerCase())), pay = Math.max(0, cost - own.reduce((a, x) => a + (x.DiscountedPrice || 0), 0));
+    const single = (b.Items || []).filter(x => !own.includes(x)).reduce((a, x) => a + (x.BasePrice || 0), 0);
     return `<div class="sec"><span class="label">Bundle · ${esc(info[i].displayName || 'Featured')}</span><span class="dim">${left(b.DurationRemainingInSeconds)}</span></div>
       <div class="bundle panel"${info[i].displayIcon ? ` style="--img:url('${esc(info[i].displayIcon)}')"` : ''}><div class="bundle-h"><b class="mono">${cost ? cost.toLocaleString() + ' VP' : ''}</b>${cost && vpFmt ? ` <span class="cash mono">${esc(vpFmt(cost))}</span>` : ''}${base && base > cost ? ` <s class="dim">${base.toLocaleString()}</s>` : ''}${cost ? need(cost) : ''}${b.WholesaleOnly ? '<span class="dim"> · whole bundle only</span>' : ''}</div>
-      <div class="shop">${skins.map(x => b.WholesaleOnly ? skinCard(m, x.Item.ItemID, x.DiscountedPrice) : skinCard(m, x.Item.ItemID, x.BasePrice, (x.DiscountedPrice < x.BasePrice ? ` · ${x.DiscountedPrice.toLocaleString()} in bundle` : '') + need(x.BasePrice))).join('')}</div>
+      ${own.length && cost ? `<div class="bundle-h"><span>You pay <b class="mono">${pay.toLocaleString()} VP</b>${vpFmt ? ` <span class="cash mono">${esc(vpFmt(pay))}</span>` : ''} <span class="dim">· you own ${own.length} of ${skins.length} skins</span>${need(pay)}</span></div>` : ''}
+      ${cost && single > pay ? `<div class="hint">Bought one by one: ${single.toLocaleString()} VP · bundle saves ${(single - (own.length ? pay : cost)).toLocaleString()} VP</div>` : ''}
+      <div class="shop">${skins.map(x => owned.has(x.Item.ItemID.toLowerCase()) ? skinCard(m, x.Item.ItemID, null, '<span class="tag">owned</span>') : b.WholesaleOnly ? skinCard(m, x.Item.ItemID, x.DiscountedPrice) : skinCard(m, x.Item.ItemID, x.BasePrice, (x.DiscountedPrice < x.BasePrice ? ` · ${x.DiscountedPrice.toLocaleString()} in bundle` : '') + need(x.BasePrice))).join('')}</div>
       ${acc.length ? `<div class="hint" style="margin-top:10px">${b.WholesaleOnly ? 'Also in it' : 'Bought one by one'}: ${acc.map(x => `${ACC_T[x.Item?.ItemTypeID] || 'Item'}${b.WholesaleOnly ? '' : ' ' + (x.BasePrice ?? 0).toLocaleString() + ' VP'}`).join(' · ')}</div>` : ''}</div>`;
   }).join('');
 }
@@ -1730,6 +1738,7 @@ window.valMe = (name, region) => {
   const was = riotOn(); riotSeenAt = Date.now();
   if (!name?.includes('#') || name === riotSeen) return void (was || riotPaint());
   riotSeen = name; riotPaint();
+  if (riotAdding && !riotSaved.some(n => same(n, name))) { riotAdding = false; setTimeout(() => api('/riot/save').then(id => { toast('Added ' + id); riotLoad(); }).catch(e => toast(e.message, { bad: true })), 5000); } // login files flush after sign-in
   if (name.toLowerCase() === S.valName.toLowerCase()) return;
   S.valAccs = [...valAccs(), name]; S.valName = name; if (region) S.valRegion = region; saveS();
   toast('Valorant: tracking ' + name); route(true);
@@ -1908,6 +1917,7 @@ document.addEventListener('click', async e => {
         if (!n(A) || !n(B)) return toast(g === 'valorant' ? 'Valorant needs name#tag' : 'Use a Steam64 ID, profile link or Deadlock account ID', { bad: true });
         return go(`#/compare/${g}/${encodeURIComponent(n(A))}/${encodeURIComponent(n(B))}`); }
       case 'riot-switch': return riotSwitch(b.dataset.n);
+      case 'riot-add': return riotSwitch(null);
       case 'riot-forget': return api('/riot/forget', b.dataset.n).then(riotLoad).catch(e => toast(e.message, { bad: true }));
       case 'vp-price': return ($('#vpForm').hidden = !$('#vpForm').hidden);
       case 'vp-preset': $('#vpCur').value = b.dataset.c; $('#vpP').value = b.dataset.p; $('#vpN').value = b.dataset.v; return;

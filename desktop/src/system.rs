@@ -73,10 +73,11 @@ pub fn riot_save() -> Result<String, &'static str> {
 }
 
 /// Closes the Riot Client and Valorant, puts the saved login of `id` in place and starts the client again.
+/// An empty body adds an account: the client restarts signed out, on its login screen.
 pub fn riot_switch(body: &str) -> Result<(), &'static str> {
-    let id: String = serde_json::from_str(body).map_err(|_| "bad account")?;
-    let store = local(r"AllTracker\riot").ok_or("no LOCALAPPDATA")?.join(hex(&id));
-    if !store.is_dir() { return Err("No saved login for that account"); }
+    let id: Option<String> = if body.is_empty() { None } else { Some(serde_json::from_str(body).map_err(|_| "bad account")?) };
+    let store = id.map(|id| local(r"AllTracker\riot").map(|d| d.join(hex(&id)))).unwrap_or_default();
+    if store.as_ref().is_some_and(|s| !s.is_dir()) { return Err("No saved login for that account"); }
     let _ = riot_save(); // keep the current account's login fresh before swapping it out
     for exe in RIOT_EXES {
         let mut c = Command::new("taskkill");
@@ -86,7 +87,11 @@ pub fn riot_switch(body: &str) -> Result<(), &'static str> {
         let _ = c.output();
     }
     std::thread::sleep(std::time::Duration::from_secs(2)); // file locks drop after exit
-    copy_set(&store, &local(r"Riot Games\Riot Client").ok_or("no LOCALAPPDATA")?).map_err(|_| "Could not swap the login files: close the Riot Client and try again")?;
+    let live = local(r"Riot Games\Riot Client").ok_or("no LOCALAPPDATA")?;
+    match store {
+        Some(store) => copy_set(&store, &live).map_err(|_| "Could not swap the login files: close the Riot Client and try again")?,
+        None => RIOT_FILES.iter().for_each(|f| remove(&live.join(f))),
+    }
     spawn(Command::new(riot_exe()?))
 }
 

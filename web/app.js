@@ -264,13 +264,17 @@ const P = {
     async match(id) {
       const g = cget('valmatch:' + id)?.data || (await get(`${HEN}/v2/match/${id}`, { Authorization: S.henrikKey })).data;
       const r = g.metadata.rounds_played || 1;
+      // Premade groups: party ids shared by 2+ players get a number.
+      const pc = {}; g.players.all_players.forEach(p => (pc[p.party_id] = (pc[p.party_id] || 0) + 1));
+      const parties = Object.keys(pc).filter(k => pc[k] > 1);
       const teams = ['red', 'blue'].filter(t => g.teams?.[t]).map(t => ({ name: t === 'red' ? 'Attackers start' : 'Defenders start', score: g.teams[t].rounds_won, won: g.teams[t].has_won,
-        players: g.players.all_players.filter(p => p.team.toLowerCase() === t).sort((a, b) => b.stats.score - a.stats.score).map(p => ({
-          id: `${p.name}#${p.tag}`, name: `${p.name}#${p.tag}`, sub: p.character,
-          cols: [p.currenttier_patched || '—', p.stats.kills, p.stats.deaths, p.stats.assists, f(p.stats.score / r), f(p.damage_made / r), f(p.stats.headshots / Math.max(p.stats.headshots + p.stats.bodyshots + p.stats.legshots, 1) * 100) + '%'] })) }));
+        players: g.players.all_players.filter(p => p.team.toLowerCase() === t).sort((a, b) => b.stats.score - a.stats.score).map(p => { const dp = valDeep(g, p.puuid) || {}; return {
+          id: `${p.name}#${p.tag}`, name: `${p.name}#${p.tag}`, sub: `${p.character} · lvl ${p.level}`, icon: p.assets?.agent?.small, puuid: p.puuid, party: parties.indexOf(p.party_id) + 1,
+          cols: [p.currenttier_patched || '—', '…', p.stats.kills, p.stats.deaths, p.stats.assists, f(p.stats.score / r), f(p.damage_made / r), f(p.stats.headshots / Math.max(p.stats.headshots + p.stats.bodyshots + p.stats.legshots, 1) * 100) + '%',
+            dp.n ? f(dp.kast / dp.n * 100) + '%' : '—', dp.fb ?? '—'] }; }) }));
       // Round view from your side; for other people's matches, from the top scorer's.
       const who = g.players.all_players.find(p => `${p.name}#${p.tag}`.toLowerCase() === S.valName.toLowerCase()) || [...g.players.all_players].sort((a, b) => b.stats.score - a.stats.score)[0], dp = valDeep(g, who.puuid);
-      return { title: g.metadata.map, sub: `${date(g.metadata.game_start * 1000)} · ${g.metadata.mode} · ${g.metadata.cluster || ''}`, teams, cols: ['Rank', 'K', 'D', 'A', 'ACS', 'ADR', 'HS'],
+      return { title: g.metadata.map, sub: `${date(g.metadata.game_start * 1000)} · ${g.metadata.mode} · ${g.metadata.cluster || ''}`, teams, cols: ['Rank', 'Peak', 'K', 'D', 'A', 'ACS', 'ADR', 'HS', 'KAST', 'FK'], region: g.metadata.region,
         rounds: dp && { who: `${who.name}#${who.tag}`, list: dp.rounds, tiles: valDeepTiles([dp]).slice(0, 4) },
         link: { name: 'tracker.gg', url: `https://tracker.gg/valorant/match/${id}` } };
     },
@@ -558,7 +562,7 @@ function matchPage(ctx, g, rawId) {
   if (g !== 'deadlock' && !ready(g)) return (view().innerHTML = setupNeeded(g));
   view().innerHTML = '<div class="panel pad"><div class="skel" style="width:40%"></div></div>';
   const mine = String(myId(g) || '').toLowerCase(), mine3 = g === 'deadlock' && myId(g) ? id3(myId(g)) : '';
-  return swr(ctx, `match:${g}:${id}`, () => P[g].match(id), 86400, d => {
+  return swr(ctx, `match2:${g}:${id}`, () => P[g].match(id), 86400, d => {
     head(d.title, [['Games'], [GAMES[g].name, '#/' + g], ['Match']], GAMES[g].c);
     view().innerHTML = `
       <div class="row-flex" style="margin-bottom:16px"><span class="mono mut">${esc(d.sub)}</span><span class="grow"></span>
@@ -566,13 +570,23 @@ function matchPage(ctx, g, rawId) {
         ${d.link ? `<a class="btn" href="${esc(d.link.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(d.link.name)}</a>` : ''}</div>
       ${d.teams.map(t => `<div class="sec"><span class="label">${esc(t.name)} <span class="${t.won ? 'w' : 'l'}" style="margin-left:8px">${t.won ? 'WIN' : 'LOSS'}</span></span><span class="mono" style="font-size:18px">${esc(t.score ?? '')}</span></div>
         <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Player</th>${d.cols.map(c => `<th class="r">${esc(c)}</th>`).join('')}<th></th></tr></thead><tbody>
-        ${t.players.map(p => { const isMe = p.id.toLowerCase() === mine || p.id === mine3; return `<tr class="click${isMe ? ' me' : ''}" data-href="#/p/${g}/${encodeURIComponent(p.id)}" title="Look up ${esc(p.name)}">
-          <td class="main">${g === 'valorant' ? '' : `<span class="pav" data-sid="${esc(p.id)}" data-k="av"></span>`}${esc(p.name)}<span data-sid="${esc(p.id)}" data-k="vac"></span>${p.sub ? ` <span class="dim">· ${esc(p.sub)}</span>` : ''}${isMe ? ' <span class="tag">you</span>' : ''}</td>${p.cols.map(c => `<td class="r mono">${esc(c)}</td>`).join('')}<td class="r dim">${icon('search').replace('<svg', '<svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:1.6"')}</td></tr>`; }).join('')}
+        ${t.players.map(p => { const isMe = p.id.toLowerCase() === mine || p.id === mine3; return `<tr class="click${isMe ? ' me' : ''}" data-href="#/p/${g}/${encodeURIComponent(p.id)}" title="Look up ${esc(p.name)}"${p.puuid ? ` data-puuid="${esc(p.puuid)}"` : ''}>
+          <td class="main">${p.icon ? `<img class="pav" src="${esc(p.icon)}" alt="">` : g === 'valorant' ? '' : `<span class="pav" data-sid="${esc(p.id)}" data-k="av"></span>`}${p.party ? `<span class="party p${p.party % 4}" title="Party ${p.party}">${p.party}</span>` : ''}${esc(p.name)}<span data-sid="${esc(p.id)}" data-k="vac"></span>${p.sub ? ` <span class="dim">· ${esc(p.sub)}</span>` : ''}${isMe ? ' <span class="tag">you</span>' : ''}</td>${p.cols.map((c, i) => `<td class="r mono" data-c="${esc(d.cols[i])}">${esc(c)}</td>`).join('')}<td class="r dim">${icon('search').replace('<svg', '<svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:1.6"')}</td></tr>`; }).join('')}
         </tbody></table></div>`).join('')}${roundsView(d.rounds)}${soulsView(d.souls)}${buildView(d.build)}`;
-    steamFill(g);
+    steamFill(g); if (g === 'valorant') valRanks(d.region);
   });
 }
 
+// Current (replaces rank-at-match) and peak rank per scoreboard player (one HenrikDev call each, cached 6h; 30 calls/min on a free key).
+async function valRanks(reg = S.valRegion) {
+  await Promise.all([...view().querySelectorAll('tr[data-puuid]')].map(async tr => {
+    const m = await fetchC('vmmr:' + tr.dataset.puuid, () => get(`${HEN}/v2/by-puuid/mmr/${reg}/${tr.dataset.puuid}`, { Authorization: S.henrikKey }).then(r => r.data), 21600).catch(() => null);
+    const c = m?.current_data || {}, set = (k, v, t) => { const td = tr.querySelector(`td[data-c="${k}"]`); if (td) { td.textContent = v || '—'; if (t) td.title = t; } };
+    const then = tr.querySelector('td[data-c="Rank"]')?.textContent;
+    if (c.currenttierpatched) set('Rank', c.currenttierpatched, `now${c.ranking_in_tier != null ? ', ' + c.ranking_in_tier + ' RR' : ''} · ${then} at this match`);
+    set('Peak', m?.highest_rank?.patched_tier, m?.highest_rank?.season ? 'season ' + m.highest_rank.season : '');
+  }));
+}
 const END = { Eliminated: 'Elim', 'Bomb defused': 'Defuse', 'Bomb detonated': 'Spike', 'Round timer expired': 'Time' };
 function roundsView(r) {
   if (!r) return '';

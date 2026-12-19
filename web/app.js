@@ -48,7 +48,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
@@ -66,9 +66,9 @@ theme(); matchMedia('(prefers-color-scheme: light)').onchange = theme;
 export const isApp = location.host === '127.0.0.1:3417';
 export const api = (path, body) => fetch('/api' + path, { method: body ? 'POST' : 'GET', headers: { 'X-AT': '1' }, body: body && JSON.stringify(body) })
   .then(async r => { if (!r.ok) throw new Error(await r.text()); return (r.headers.get('content-type') || '').includes('json') ? r.json() : r.text(); });
-// PC app: built-in API keys (a key typed in Settings wins) and the Steam account signed in on this PC fills empty IDs.
+// PC app: built-in API keys unless "use my own key" is on, and the Steam account signed in on this PC fills empty IDs.
 const APP = isApp ? await api('/app').catch(() => ({})) : {};
-const key = g => (g === 'cs2' ? S.leetifyKey : S.henrikKey) || APP.keys?.[g] || '';
+const key = g => { const [own, mine, b] = g === 'cs2' ? [S.ownLeet, S.leetifyKey] : [S.ownHen, S.henrikKey]; return (own || !APP.keys?.[g] ? mine : '') || APP.keys?.[g] || ''; };
 // Valorant accounts: the active one (S.valName) plus every other one added or seen in the Riot Client.
 const valAccs = () => [...new Map([...S.valAccs, S.valName].filter(n => n?.includes('#')).map(n => [n.toLowerCase(), n])).values()];
 if (APP.steam) { S.cs2Id ||= APP.steam; S.dlId ||= APP.steam; }
@@ -1016,16 +1016,20 @@ function settingsPage(ctx) {
   const sel = (k, opts) => `<select class="in" data-k="${k}">${Object.entries(opts).map(([v, l]) => `<option value="${v}" ${String(S[k]) === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   const inp = (k, ph, type = 'text') => `<input class="in" data-k="${k}" value="${esc(S[k])}" placeholder="${esc(ph)}" type="${type}" autocomplete="off" spellcheck="false">`;
   const tr = g => Object.fromEntries(Object.entries(TRACKERS[g]).map(([k, v]) => [k, v[0]]));
+  // Built-in key: a switch; the key box shows only when using your own.
+  const keyField = (g, own, k, label, ph) => !APP.keys?.[g] ? `<label class="field"><span>${label}</span>${inp(k, ph, 'password')}</label>`
+    : `<label class="field"><span>Use my own key</span><input type="checkbox" class="switch" data-k="${own}" ${S[own] ? 'checked' : ''}></label>`
+      + (S[own] ? `<label class="field"><span>${label}</span>${inp(k, ph, 'password')}</label>` : `<div class="field"><span>${label}</span><span class="hint">Built in</span></div>`);
   view().innerHTML = `
     <div class="set"><div><h3>CS2</h3><p>Stats from Leetify. Get a free key at leetify.com/app/developer.</p></div><div class="fields">
       <label class="field"><span>Steam64 ID</span>${inp('cs2Id', isApp ? 'found from Steam' : '7656119…')}</label>
-      <label class="field"><span>Leetify API key</span>${inp('leetifyKey', APP.keys?.cs2 ? 'built in (optional: your own key)' : 'key', 'password')}</label>
+      ${keyField('cs2', 'ownLeet', 'leetifyKey', 'Leetify API key', 'key')}
       <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="test" data-g="cs2">Test connection</button><span id="t-cs2"></span></div></div></div></div>
     <div class="set"><div><h3>Valorant</h3><p>Stats from HenrikDev (free key via their Discord, docs.henrikdev.xyz). Live round score works in the PC app.</p></div><div class="fields">
       <label class="field"><span>Riot ID</span>${inp('valName', isApp ? 'found when the Riot Client is open' : 'name#tag')}</label>
       <div class="field"><span>Accounts</span><div class="row-flex">${valAccs().map(n => `<button class="btn${n === S.valName ? ' pri' : ''}" data-act="valacc-del" data-n="${esc(n)}" title="Stop tracking ${esc(n)}">${esc(n)} ×</button>`).join('') || '<span class="hint">Accounts you sign in to in the Riot Client are added automatically.</span>'}</div></div>
       <label class="field"><span>Region</span>${sel('valRegion', { eu: 'Europe', na: 'North America', ap: 'Asia Pacific', kr: 'Korea', latam: 'LATAM', br: 'Brazil' })}</label>
-      <label class="field"><span>HenrikDev API key</span>${inp('henrikKey', APP.keys?.valorant ? 'built in (optional: your own key)' : 'HDEV-…', 'password')}</label>
+      ${keyField('valorant', 'ownHen', 'henrikKey', 'HenrikDev API key', 'HDEV-…')}
       <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="test" data-g="valorant">Test connection</button><span id="t-valorant"></span></div></div></div></div>
     <div class="set"><div><h3>Deadlock</h3><p>Stats from deadlock-api.com. No key needed.</p></div><div class="fields">
       <label class="field"><span>Steam ID</span>${inp('dlId', 'Steam64 or account ID')}</label>
@@ -1050,6 +1054,7 @@ function settingsPage(ctx) {
   view().oninput = view().onchange = e => {
     const k = e.target.dataset.k; if (!k) return;
     S[k] = e.target.type === 'checkbox' ? e.target.checked : ['refresh', 'resetHour'].includes(k) ? +e.target.value : e.target.value.trim();
+    if (k === 'ownLeet' || k === 'ownHen') { saveS(); return route(true); }
     if (k === 'valName' && e.type === 'change') { S.valAccs = valAccs(); saveS(); return route(true); } // finished typing: keep it in the account list
     saveS();
   };

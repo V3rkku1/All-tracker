@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000">
+<title>All Tracker</title>
+<!-- skipped: framework, build step, chart lib, backend. Plain HTML + fetch + localStorage. -->
+<style>
+:root{--bg:#000;--card:rgba(28,28,30,.72);--sep:rgba(84,84,88,.5);--txt:#fff;--sub:#8e8e93;--blue:#0a84ff;--green:#30d158;--red:#ff453a;
+  --cs2:#f5a623;--valorant:#ff4655;--deadlock:#a98bff;--accent:var(--blue)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:radial-gradient(120% 60% at 50% 0%,color-mix(in srgb,var(--accent) 35%,#000) 0%,#000 70%) fixed;color:var(--txt);
+  font:17px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;min-height:100vh;padding-bottom:calc(90px + env(safe-area-inset-bottom))}
+.wrap{max-width:430px;margin:0 auto;padding:calc(12px + env(safe-area-inset-top)) 16px 0}
+header{display:flex;align-items:center;justify-content:space-between;margin:8px 0 14px}
+h1{font-size:34px;font-weight:700;letter-spacing:-.02em;margin:0}
+.icon-btn{background:var(--card);border:0;color:var(--accent);width:36px;height:36px;border-radius:50%;font-size:18px;backdrop-filter:blur(20px);cursor:pointer}
+.card{background:var(--card);backdrop-filter:blur(30px) saturate(180%);-webkit-backdrop-filter:blur(30px) saturate(180%);border-radius:22px;padding:16px;margin-bottom:14px}
+.hero{display:flex;gap:14px;align-items:center}
+.hero img{width:60px;height:60px;border-radius:16px;object-fit:cover;background:#333}
+.hero .name{font-size:22px;font-weight:600}.hero .rank{color:var(--sub);font-size:15px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+.tile{background:var(--card);backdrop-filter:blur(30px);border-radius:22px;padding:14px;aspect-ratio:1.6;display:flex;flex-direction:column;justify-content:space-between}
+.tile .k{font-size:13px;color:var(--sub);text-transform:uppercase;letter-spacing:.04em;font-weight:600}
+.tile .v{font-size:30px;font-weight:700;letter-spacing:-.02em}
+.tile .v small{font-size:15px;color:var(--sub);font-weight:500}
+.section{font-size:13px;color:var(--sub);text-transform:uppercase;margin:18px 4px 8px;font-weight:600;display:flex;justify-content:space-between}
+.list{padding:0;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:.5px solid var(--sep)}
+.row:last-child{border:0}
+.pill{width:6px;align-self:stretch;border-radius:3px;background:var(--sub)}
+.row.W .pill{background:var(--green)}.row.L .pill{background:var(--red)}
+.row .main{flex:1;min-width:0}.row .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .s{font-size:14px;color:var(--sub)}.row .r{text-align:right;font-variant-numeric:tabular-nums}
+.spark{display:flex;gap:3px;align-items:flex-end;height:42px}
+.spark i{flex:1;border-radius:3px;background:var(--green);min-height:4px}.spark i.L{background:var(--red)}
+.empty{color:var(--sub);text-align:center;padding:30px 10px}
+.empty button,.btn{background:var(--accent);color:#fff;border:0;border-radius:14px;padding:12px 20px;font:inherit;font-weight:600;margin-top:12px;cursor:pointer}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));
+  background:rgba(20,20,22,.75);backdrop-filter:blur(30px) saturate(180%);-webkit-backdrop-filter:blur(30px) saturate(180%);border-top:.5px solid var(--sep)}
+nav button{flex:1;max-width:130px;background:none;border:0;color:var(--sub);font:600 11px/1.2 inherit;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer}
+nav button b{font-size:24px}nav button.on{color:var(--accent)}
+dialog{background:#1c1c1e;color:var(--txt);border:0;border-radius:22px;width:min(400px,92vw);padding:20px}
+dialog::backdrop{background:rgba(0,0,0,.6);backdrop-filter:blur(6px)}
+dialog h2{margin:0 0 4px;font-size:22px}dialog h3{font-size:13px;color:var(--sub);text-transform:uppercase;margin:18px 0 6px}
+dialog input,dialog select{width:100%;background:#2c2c2e;border:0;color:var(--txt);border-radius:10px;padding:11px 12px;font:inherit;margin-bottom:8px}
+dialog p{color:var(--sub);font-size:13px;margin:0 0 8px}dialog a{color:var(--blue)}
+.toast{position:fixed;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translate(-50%,-150%);background:rgba(40,40,42,.9);backdrop-filter:blur(20px);
+  padding:12px 20px;border-radius:30px;font-weight:600;transition:transform .4s cubic-bezier(.2,1.4,.4,1);z-index:9}
+.toast.show{transform:translate(-50%,0)}
+.live{font-size:12px;color:var(--green)}.live::before{content:"● "}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><div><div class="live" id="live">Auto-refresh 60s</div><h1 id="title">CS2</h1></div><button class="icon-btn" onclick="cfg.showModal()" aria-label="Settings">⚙︎</button></header>
+  <main id="view"></main>
+</div>
+<nav>
+  <button data-g="cs2"><b>🎯</b>CS2</button>
+  <button data-g="valorant"><b>🔺</b>Valorant</button>
+  <button data-g="deadlock"><b>🔒</b>Deadlock</button>
+</nav>
+<div class="toast" id="toast"></div>
+
+<dialog id="cfg">
+  <form method="dialog" id="cfgForm">
+    <h2>Accounts</h2>
+    <p>Saved only in this browser (localStorage).</p>
+    <h3>CS2 · via Leetify</h3>
+    <input name="cs2Id" placeholder="Steam64 ID (7656119…)" inputmode="numeric">
+    <input name="leetifyKey" placeholder="Leetify API key" type="password">
+    <p>Free key: <a href="https://leetify.com/app/developer" target="_blank">leetify.com/app/developer</a>. Matches show after Leetify processes them.</p>
+    <h3>Valorant · via HenrikDev</h3>
+    <input name="valName" placeholder="Riot name#TAG">
+    <select name="valRegion"><option>eu</option><option>na</option><option>ap</option><option>kr</option><option>latam</option><option>br</option></select>
+    <input name="henrikKey" placeholder="HenrikDev API key" type="password">
+    <p>Free key: <a href="https://docs.henrikdev.xyz" target="_blank">docs.henrikdev.xyz</a> (Discord). Post-game only.</p>
+    <h3>Deadlock · via deadlock-api.com</h3>
+    <input name="dlId" placeholder="Steam64 or SteamID3" inputmode="numeric">
+    <p>No key needed.</p>
+    <button class="btn" style="width:100%">Save</button>
+  </form>
+</dialog>
+
+<script>
+const S = JSON.parse(localStorage.getItem('at') || '{}');
+let game = localStorage.getItem('atGame') || 'cs2';
+const seen = JSON.parse(localStorage.getItem('atSeen') || '{}');
+const $ = s => document.querySelector(s), view = $('#view');
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const ago = t => { const m = (Date.now() - new Date(t)) / 6e4; return m < 60 ? Math.round(m) + 'm ago' : m < 1440 ? Math.round(m / 60) + 'h ago' : Math.round(m / 1440) + 'd ago'; };
+const kd = (k, d) => (k / Math.max(d, 1)).toFixed(2);
+const toast = msg => { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 3500); };
+async function j(url, headers) { const r = await fetch(url, { headers }); if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 120)); return r.json(); }
+
+// Steam64 -> SteamID3 (deadlock-api wants id3)
+const id3 = v => { v = String(v).trim(); return BigInt(v) > 76561197960265728n ? String(BigInt(v) - 76561197960265728n) : v; };
+
+let heroes;
+async function heroName(id) {
+  heroes ??= j('https://assets.deadlock-api.com/v2/heroes').then(a => Object.fromEntries(a.map(h => [h.id, h.name]))).catch(() => ({}));
+  return (await heroes)[id] || 'Hero #' + id;
+}
+
+// Each loader returns {name, sub, avatar, tiles:[[k,v,unit]], matches:[{id,W,t,s,r,r2,time}]}
+const loaders = {
+  async cs2() {
+    if (!S.cs2Id || !S.leetifyKey) return null;
+    const p = await j('https://api-public.cs-prod.leetify.com/v3/profile?steam64_id=' + S.cs2Id, { _leetify_key: S.leetifyKey, Authorization: 'Bearer ' + S.leetifyKey });
+    const m = p.recent_matches || [];
+    return {
+      name: p.name, sub: `Premier ${p.ranks?.premier ?? '—'} · Faceit ${p.ranks?.faceit ?? '—'}`,
+      tiles: [['Leetify', p.ranks?.leetify?.toFixed?.(2) ?? '—'], ['Win rate', Math.round((p.winrate ?? 0) * 100), '%'], ['Aim', Math.round(p.rating?.aim ?? 0)], ['Matches', p.total_matches ?? m.length]],
+      matches: m.map(x => ({ id: x.id, W: x.outcome === 'win' ? 'W' : x.outcome === 'loss' ? 'L' : 'T', t: (x.map_name || '').replace(/^de_/, ''), s: x.data_source, r: (x.score || []).join(' : '), r2: 'Rating ' + (x.leetify_rating != null ? (x.leetify_rating * 100).toFixed(1) : '—'), time: x.finished_at }))
+    };
+  },
+  async valorant() {
+    if (!S.valName?.includes('#') || !S.henrikKey) return null;
+    const [n, tag] = S.valName.split('#').map(encodeURIComponent), h = { Authorization: S.henrikKey }, base = 'https://api.henrikdev.xyz/valorant';
+    const [mmr, ms] = await Promise.all([j(`${base}/v2/mmr/${S.valRegion}/${n}/${tag}`, h).catch(() => ({})), j(`${base}/v3/matches/${S.valRegion}/${n}/${tag}?size=10`, h)]);
+    const me = S.valName.toLowerCase();
+    const matches = ms.data.map(g => {
+      const p = g.players.all_players.find(p => `${p.name}#${p.tag}`.toLowerCase() === me) || {}, team = g.teams?.[p.team?.toLowerCase()] || {};
+      return { id: g.metadata.matchid, W: team.has_won ? 'W' : team.has_won === false ? 'L' : 'T', t: `${g.metadata.map} · ${p.character}`, s: g.metadata.mode, r: `${p.stats?.kills}/${p.stats?.deaths}/${p.stats?.assists}`, r2: `${team.rounds_won ?? '?'} : ${team.rounds_lost ?? '?'}`, time: g.metadata.game_start * 1000, p, rounds: g.metadata.rounds_played };
+    });
+    const K = a => matches.reduce((s, m) => s + (m.p.stats?.[a] || 0), 0), shots = ['headshots', 'bodyshots', 'legshots'].map(K);
+    const c = mmr.data?.current_data || {};
+    return {
+      name: S.valName, sub: `${c.currenttierpatched || 'Unranked'}${c.ranking_in_tier != null ? ` · ${c.ranking_in_tier} RR` : ''}`, avatar: matches[0]?.p.assets?.card?.small,
+      tiles: [['K/D', kd(K('kills'), K('deaths'))], ['Win rate', Math.round(matches.filter(m => m.W === 'W').length / Math.max(matches.length, 1) * 100), '%'],
+        ['HS%', Math.round(shots[0] / Math.max(shots[0] + shots[1] + shots[2], 1) * 100), '%'], ['ACS', Math.round(K('score') / Math.max(matches.reduce((s, m) => s + (m.rounds || 0), 0), 1))]],
+      matches
+    };
+  },
+  async deadlock() {
+    if (!S.dlId) return null;
+    const id = id3(S.dlId), base = 'https://api.deadlock-api.com/v1/players';
+    const [hist, prof] = await Promise.all([j(`${base}/${id}/match-history`), j(`${base}/steam?account_ids=${id}`).catch(() => [])]);
+    const m = hist.slice(0, 20), p = prof[0] || {}, K = a => m.reduce((s, x) => s + x[a], 0);
+    const matches = await Promise.all(m.map(async x => ({ id: x.match_id, W: x.player_team === x.match_result ? 'W' : 'L', t: await heroName(x.hero_id), s: Math.round(x.match_duration_s / 60) + ' min · ' + (x.net_worth / 1000).toFixed(1) + 'k souls', r: `${x.player_kills}/${x.player_deaths}/${x.player_assists}`, r2: x.last_hits + ' LH', time: x.start_time * 1000 })));
+    return {
+      name: p.personaname || 'Player ' + id, sub: `${hist.length} matches tracked`, avatar: p.avatarfull,
+      tiles: [['K/D', kd(K('player_kills'), K('player_deaths'))], ['Win rate', Math.round(matches.filter(x => x.W === 'W').length / Math.max(m.length, 1) * 100), '%'],
+        ['Souls/min', Math.round(K('net_worth') / Math.max(K('match_duration_s') / 60, 1))], ['Avg assists', (K('player_assists') / Math.max(m.length, 1)).toFixed(1)]],
+      matches
+    };
+  }
+};
+
+function render(d) {
+  if (!d) return view.innerHTML = `<div class="card empty">No ${game.toUpperCase()} account set.<br><button onclick="cfg.showModal()">Add account</button></div>`;
+  const ms = d.matches.slice(0, 20);
+  view.innerHTML = `
+    <div class="card hero">${d.avatar ? `<img src="${esc(d.avatar)}" alt="">` : ''}<div><div class="name">${esc(d.name)}</div><div class="rank">${esc(d.sub)}</div></div></div>
+    <div class="grid">${d.tiles.map(([k, v, u]) => `<div class="tile"><div class="k">${esc(k)}</div><div class="v">${esc(v)}${u ? `<small>${u}</small>` : ''}</div></div>`).join('')}</div>
+    <div class="card"><div class="section" style="margin:0 0 10px">FORM · LAST ${ms.length}</div>
+      <div class="spark">${ms.slice().reverse().map(m => `<i class="${m.W}" style="height:${m.W === 'W' ? 100 : 55}%"></i>`).join('')}</div></div>
+    <div class="section"><span>Recent matches</span></div>
+    <div class="card list">${ms.map(m => `<div class="row ${m.W}"><div class="pill"></div><div class="main"><div class="t">${esc(m.t)}</div><div class="s">${esc(m.s)} · ${ago(m.time)}</div></div><div class="r"><div>${esc(m.r)}</div><div class="s">${esc(m.r2)}</div></div></div>`).join('') || '<div class="empty">No matches yet</div>'}</div>`;
+}
+
+async function load(quiet) {
+  const g = game;
+  if (!quiet) view.innerHTML = '<div class="card empty">Loading…</div>';
+  try {
+    const d = await loaders[g]();
+    if (g !== game) return;
+    render(d);
+    const newest = d?.matches[0]?.id;
+    if (newest && seen[g] && seen[g] !== newest) toast(`New ${g.toUpperCase()} match: ${d.matches[0].W === 'W' ? 'Win 🏆' : 'Loss'} ${d.matches[0].r}`);
+    if (newest) { seen[g] = newest; localStorage.setItem('atSeen', JSON.stringify(seen)); }
+  } catch (e) { if (!quiet) view.innerHTML = `<div class="card empty">Couldn't load: ${esc(e.message)}<br><button onclick="cfg.showModal()">Check settings</button></div>`; }
+}
+
+function setGame(g) {
+  game = g; localStorage.setItem('atGame', g);
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.g === g));
+  document.documentElement.style.setProperty('--accent', `var(--${g})`);
+  $('#title').textContent = { cs2: 'CS2', valorant: 'Valorant', deadlock: 'Deadlock' }[g];
+  load();
+}
+
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => setGame(b.dataset.g));
+const form = $('#cfgForm');
+for (const [k, v] of Object.entries(S)) if (form[k]) form[k].value = v;
+form.onsubmit = () => { for (const el of form.elements) if (el.name) S[el.name] = el.value.trim(); localStorage.setItem('at', JSON.stringify(S)); load(); };
+// Post-game "live": poll every 60s, toast when a new match appears. shortcut: polling only; real live CS2 needs a local GSI server.
+setInterval(() => document.hidden || load(true), 60000);
+setGame(game);
+</script>
+</body>
+</html>

@@ -394,3 +394,4 @@ dialog#pal::backdrop{background:rgba(0,0,0,.25)}
 /* Valorant rank badges */
 .rk{width:20px;height:20px;vertical-align:-5px;margin-right:6px}
 .ro .v .rk{width:30px;height:30px;vertical-align:-4px;margin-right:8px}
+.tbl td.w{color:var(--win)}.tbl td.l{color:var(--loss)}

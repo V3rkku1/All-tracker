@@ -165,6 +165,12 @@ function valDeep(g, puuid) {
   });
   return o;
 }
+// Kills by weapon for one player; ability/utility kills have no weapon name.
+function weapons(g, puuid) {
+  const o = {}, ks = g.kills || g.rounds?.flatMap(r => r.player_stats.flatMap(ps => ps.kill_events)) || [];
+  for (const k of ks) if (k.killer_puuid === puuid) { const w = k.damage_weapon_name || 'Abilities'; o[w] = (o[w] || 0) + 1; }
+  return o;
+}
 // Sums per-match valDeep results into readout tiles.
 function valDeepTiles(ds) {
   ds = ds.filter(Boolean); if (!ds.length) return null;
@@ -173,6 +179,13 @@ function valDeepTiles(ds) {
     ['Clutches', `${t('clw')}/${t('cl')}`, '', 'last alive, round won'], ['Multi-kills', sum(ds, d => d.mk[0] + d.mk[1] + d.mk[2]), '', `3K ${sum(ds, d => d.mk[0])} · 4K ${sum(ds, d => d.mk[1])} · Ace ${sum(ds, d => d.mk[2])}`],
     ['Plants', t('pl'), '', `${t('df')} defuses`], ...buy.map(([w, c], i) => [BUY[i] + ' rounds', c ? f(w / c * 100) : '—', c ? '%' : '', `won ${w} of ${c}`])];
 }
+// Per-match chart metrics per game: [label, fn, digits]. Shared by recent profile data and saved history.
+const SER = {
+  cs2: [['Rating', m => m.raw * 100, 2], ['K/D', m => m.k / Math.max(m.d, 1), 2], ['ADR', m => m.adr], ['HS %', m => m.hs * 100]],
+  valorant: [['ACS', m => m.acs], ['K/D', m => m.k / Math.max(m.d, 1), 2], ['ADR', m => m.adr], ['HS %', m => m.shots[0] / Math.max(m.shots[0] + m.shots[1] + m.shots[2], 1) * 100]],
+  deadlock: [['Souls/min', m => m.spm], ['K/D', m => m.k / Math.max(m.d, 1), 2], ['KDA', m => (m.k + m.a) / Math.max(m.d, 1), 2], ['Last hits', m => m.lh]],
+};
+const sers = (g, ms) => SER[g].map(([l, fn, dg]) => ser(ms, l, fn, dg));
 const P = {
   cs2: {
     async profile(id) {
@@ -195,7 +208,7 @@ const P = {
           ['K/D', n.length ? kd(sum(n, m => m.k), sum(n, m => m.d)) : '—', '', `last ${n.length}`], ['ADR', n.length ? f(sum(n, m => m.adr) / n.length) : '—', '', `last ${n.length}`],
           ['HS', n.length ? f(sum(n, m => m.hs) / n.length * 100) : '—', '%', 'of kills'], ['Win rate', f(wr), '%', `${p.total_matches ?? '—'} matches`],
           ['Aim', f(p.rating?.aim), '', 'Leetify'], ['Utility', f(p.rating?.utility), '', 'Leetify']],
-        series: [ser(matches, 'Rating', m => m.raw * 100, 2), ser(matches, 'K/D', m => m.k / Math.max(m.d, 1), 2), ser(matches, 'ADR', m => m.adr), ser(matches, 'HS %', m => m.hs * 100)],
+        series: sers('cs2', matches),
         skills: p.stats && {
           rings: [['Aim', p.rating?.aim], ['Positioning', p.rating?.positioning], ['Utility', p.rating?.utility]],
           side: [['Clutch', fmtLeet(p.rating?.clutch)], ['Opening', fmtLeet(p.rating?.opening)], ['CT side', fmtLeet(p.rating?.ct_leetify)], ['T side', fmtLeet(p.rating?.t_leetify)]],
@@ -241,7 +254,7 @@ const P = {
         g.players.all_players.forEach(x => { if (x.puuid !== p.puuid && x.team === p.team) names[`${x.name}#${x.tag}`] = (names[`${x.name}#${x.tag}`] || 0) + 1; });
         return { id: g.metadata.matchid, t: g.metadata.game_start * 1000, res: team.has_won ? 'W' : team.has_won === false ? (team.rounds_won === team.rounds_lost ? 'T' : 'L') : 'T', title: `${g.metadata.map} · ${p.character}`,
           sub: g.metadata.mode, k: p.stats.kills, d: p.stats.deaths, a: p.stats.assists, score: `${team.rounds_won ?? '?'}:${team.rounds_lost ?? '?'}`, acs: p.stats.score / r, stat: f(p.stats.score / r),
-          adr: p.damage_made / r, shots: [p.stats.headshots, p.stats.bodyshots, p.stats.legshots], card: p.assets?.card?.small, deep: (({ rounds, ...d }) => d)(valDeep(g, p.puuid) || {}) };
+          adr: p.damage_made / r, shots: [p.stats.headshots, p.stats.bodyshots, p.stats.legshots], card: p.assets?.card?.small, deep: (({ rounds, ...d }) => d)(valDeep(g, p.puuid) || {}), wep: weapons(g, p.puuid) };
       });
       const c = mmr.data?.current_data || {}, sh = [0, 1, 2].map(i => sum(matches, m => m.shots[i]));
       const elo = (hist.data || []).map(x => x.elo).reverse();
@@ -252,7 +265,7 @@ const P = {
           ['ADR', f(sum(matches, m => m.adr) / Math.max(matches.length, 1)), '', `last ${matches.length}`], ['HS', f(sh[0] / Math.max(sh[0] + sh[1] + sh[2], 1) * 100), '%', 'of hits'],
           ['Win rate', f(matches.filter(m => m.res === 'W').length / Math.max(matches.length, 1) * 100), '%', `last ${matches.length}`], ['Last game', c.mmr_change_to_last_game != null ? (c.mmr_change_to_last_game > 0 ? '+' : '') + c.mmr_change_to_last_game : '—', 'RR', 'rank change']],
         series: [...(elo.length > 1 ? [{ label: 'Rank rating', dg: 0, pts: (hist.data || []).map(x => ({ v: x.elo, res: x.mmr_change_to_last_game > 0 ? 'W' : 'L', title: `${x.currenttierpatched} ${x.ranking_in_tier} RR`, t: x.date_raw * 1000 })).reverse() }] : []),
-          ser(matches, 'ACS', m => m.acs), ser(matches, 'K/D', m => m.k / Math.max(m.d, 1), 2), ser(matches, 'ADR', m => m.adr), ser(matches, 'HS %', m => m.shots[0] / Math.max(m.shots[0] + m.shots[1] + m.shots[2], 1) * 100)],
+          ...sers('valorant', matches)],
         skills: matches.length && { hits: sh, bars: [['ACS', sum(matches, m => m.acs) / matches.length, '', 0, 400], ['ADR', sum(matches, m => m.adr) / matches.length, '', 0, 250],
           ['Kills per match', sum(matches, m => m.k) / matches.length, '', 0, 30, 1], ['KDA', (sum(matches, m => m.k) + sum(matches, m => m.a)) / Math.max(sum(matches, m => m.d), 1), '', 0, 4, 2],
           ['Assists per match', sum(matches, m => m.a) / matches.length, '', 0, 12, 1], ['Deaths per match', sum(matches, m => m.d) / matches.length, '', 25, 8, 1]] },
@@ -294,7 +307,7 @@ const P = {
         tiles: [['K/D', kd(sum(matches, x => x.k), sum(matches, x => x.d)), '', `last ${matches.length}`], ['KDA', f((sum(matches, x => x.k) + sum(matches, x => x.a)) / Math.max(sum(matches, x => x.d), 1), 2), '', `last ${matches.length}`],
           ['Win rate', f(matches.filter(x => x.res === 'W').length / Math.max(matches.length, 1) * 100), '%', `last ${matches.length}`], ['Souls/min', f(sum(matches, x => x.spm) / Math.max(matches.length, 1)), '', 'average'],
           ['Main', main ? main[0] : '—', '', main ? `${main[1]} of last ${matches.length}` : ''], ['Badge', rank?.rank ? `${rank.rank}.${rank.subrank}` : '—', '', 'ranked']],
-        series: [ser(matches, 'Souls/min', x => x.spm), ser(matches, 'K/D', x => x.k / Math.max(x.d, 1), 2), ser(matches, 'KDA', x => (x.k + x.a) / Math.max(x.d, 1), 2), ser(matches, 'Last hits', x => x.lh)],
+        series: sers('deadlock', matches),
         skills: matches.length && { bars: [['Souls per minute', sum(matches, x => x.spm) / matches.length, '', 0, 2000], ['Last hits per minute', sum(matches, x => x.lh / x.min) / matches.length, '', 0, 12, 1],
           ['Denies per match', sum(matches, x => x.den) / matches.length, '', 0, 30, 1], ['Hero level', sum(matches, x => x.lvl) / matches.length, '', 0, 36, 1],
           ['Kills per match', sum(matches, x => x.k) / matches.length, '', 0, 20, 1], ['Assists per match', sum(matches, x => x.a) / matches.length, '', 0, 30, 1],
@@ -495,7 +508,7 @@ async function shareCard() {
 // Per-map (and per-agent) win rate + K/D from match history, with plain-language insights.
 function breakdown(g, ms) {
   if (ms.length < 3) return '';
-  const groups = [[g === 'deadlock' ? 'Heroes' : 'Maps', m => m.title.split(' · ')[0]], ...(g === 'valorant' ? [['Agents', m => m.title.split(' · ')[1]]] : [])].map(([name, key]) => {
+  const groups = [[g === 'deadlock' ? 'Heroes' : 'Maps', m => m.title.split(' · ')[0]], ].map(([name, key]) => {
     const by = {};
     for (const m of ms) { const k = key(m); if (!k) continue; const r = (by[k] ??= { k, n: 0, w: 0, kills: 0, deaths: 0 }); r.n++; r.w += m.res === 'W'; r.kills += m.k || 0; r.deaths += m.d || 0; }
     return [name, Object.values(by).sort((a, b) => b.n - a.n || b.w / b.n - a.w / a.n)];
@@ -505,7 +518,6 @@ function breakdown(g, ms) {
   if (rated.length > 1 && rated.at(-1).w / rated.at(-1).n < 0.5) tips.push(['l', `Weakest ${what}: ${rated.at(-1).k}, ${pct(rated.at(-1))} wins in ${rated.at(-1).n}`]);
   const streak = ms.findIndex(m => m.res !== ms[0].res), sn = streak < 0 ? ms.length : streak;
   if (sn >= 3 && ms[0].res !== 'T') tips.push([ms[0].res === 'W' ? 'w' : 'l', `${sn}-${ms[0].res === 'W' ? 'win' : 'loss'} streak`]);
-  if (groups[1]) { const a = groups[1][1].filter(r => r.n >= 3).sort((a, b) => b.kills / Math.max(b.deaths, 1) - a.kills / Math.max(a.deaths, 1))[0]; if (a) tips.push(['w', `Best agent by K/D: ${a.k}, ${kd(a.kills, a.deaths)}`]); }
   return `<div class="sec"><span class="label">${groups.map(x => x[0]).join(' & ')}</span><span class="dim" style="font-size:12px">last ${ms.length} matches</span></div>
     ${tips.length ? `<div class="row-flex" style="margin-bottom:12px">${tips.map(([c, t]) => `<span class="tip ${c}">${esc(t)}</span>`).join('')}</div>` : ''}
     <div class="charts bd" style="--g:${groups.length}">${groups.map(([name, rows]) => `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>${{ Maps: 'Map', Agents: 'Agent', Heroes: 'Hero' }[name]}</th><th class="r">Games</th><th style="width:38%">Win rate</th><th class="r">K/D</th></tr></thead><tbody>
@@ -537,6 +549,7 @@ function gamePage(ctx, g, rawId, me) {
   if (!me) remember(g, id);
   return swr(ctx, `prof:${g}:${id}`, () => P[g].profile(id), me ? S.refresh : 300, d => {
     if (me) checkNew(g, d);
+    const all = me ? hist(g) : d.matches, series = me && all.length > d.matches.length ? [...d.series.filter(x => !SER[g].some(([l]) => l === x.label)), ...sers(g, all.slice(0, 300))] : d.series;
     const tr = tracker(g, g === 'cs2' ? id : g === 'deadlock' ? id : d.name);
     view().innerHTML = blocks('g:' + g, [['hero', 'Profile', `
       <div class="prof hero">${d.avatar ? `<img class="av" src="${esc(d.avatar)}" alt="">` : `<div class="av" data-sid="${esc(id)}" data-k="av"></div>`}
@@ -544,15 +557,17 @@ function gamePage(ctx, g, rawId, me) {
         <div class="acts">${me ? '' : `<button class="btn star${isFriend(g, id) ? ' on' : ''}" data-act="friend" data-g="${g}" data-id="${esc(id)}" data-name="${esc(d.name)}" aria-pressed="${isFriend(g, id)}">${icon('star')}<span> ${isFriend(g, id) ? 'Friend' : 'Add friend'}</span></button><button class="btn" data-act="compare" data-g="${g}" data-id="${esc(id)}">Compare with me</button>`}<button class="btn" data-act="share" title="Copy a stat card image">${icon('share')} Share</button><a class="btn" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(tr.name)}</a></div></div>`],
       ['stats', 'Stat tiles', readouts(d.tiles, g)],
       ['deep', 'Round stats', d.deep ? `<div class="sec"><span class="label">Round stats</span><span class="dim" style="font-size:12px">from every round of the last ${d.matches.length} matches</span></div>${readouts(d.deep)}` : ''],
-      ['perf', 'Performance & form', `<div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Performance</span></div>${chart(d.series)}</div>
+      ['perf', 'Performance & form', `<div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Performance</span>${all !== d.matches ? `<span class="dim mono" style="font-size:11px">${Math.min(all.length, 300)} saved matches</span>` : ''}</div>${chart(series)}</div>
         <div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Form · last ${Math.min(d.matches.length, 20)}</span><span class="mono mut" style="font-size:12px">${d.matches.slice(0, 20).filter(m => m.res === 'W').length}W ${d.matches.slice(0, 20).filter(m => m.res === 'L').length}L</span></div>${formStrip(d.matches)}${formStats(d.matches)}</div></div>`],
       ['goals', 'Goals', me ? goalsView(g, d) : ''],
       ['skills', 'Skills', skillsPanel(d.skills)],
       ['builds', 'Usual builds', g === 'deadlock' && d.matches.length ? '<div id="dlb"></div>' : ''],
-      ['maps', g === 'deadlock' ? 'Heroes' : g === 'valorant' ? 'Maps & agents' : 'Maps', breakdown(g, d.matches)],
+      ['records', 'All-time records', me ? records(g, all) : ''],
+      ['maps', g === 'deadlock' ? 'Heroes' : 'Maps', breakdown(g, all)],
+      ['arsenal', 'Agents & weapons', g === 'valorant' ? arsenal(all) : ''],
       ['matches', 'Matches', `<div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard</span></div>${matchTable(g, d.matches, statLabel[g])}`],
       ['mates', 'Played with recently', d.mates?.length ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']]);
-    lastProf = { g, d }; steamFill(g); wireChart(d.series); countUp(); if ($('#dlb')) dlBuilds(id3(id), d.matches);
+    lastProf = { g, d }; steamFill(g); wireChart(series); countUp(); if ($('#dlb')) dlBuilds(id3(id), d.matches);
   });
 }
 
@@ -623,6 +638,40 @@ async function dlBuilds(id, ms) {
   const html = top.map((t, i) => { const games = Math.max(...rows[i].map(r => r.matches), 1), its = rows[i].filter(r => im[r.item_id] && r.matches / games >= 0.3).sort((a, b) => a.avg_buy_time_s - b.avg_buy_time_s);
     return its.length ? `<div class="panel pad"><div class="row-flex" style="justify-content:space-between;margin-bottom:10px"><b>${esc(t.n)}</b><span class="dim mono" style="font-size:12px">${games} games</span></div><div class="build">${its.map(r => `<span class="it ${im[r.item_id].s || ''}" title="bought in ${Math.round(r.matches / games * 100)}% of games · ${Math.round(r.wins / r.matches * 100)}% win rate with it"><i class="mono">${mmss(r.avg_buy_time_s)}</i>${esc(im[r.item_id].n)}</span>`).join('')}</div></div>` : ''; }).join('');
   const el = $('#dlb'); if (el && html) el.innerHTML = `<div class="sec"><span class="label">Usual builds</span><span class="dim" style="font-size:12px">items in 30%+ of your games per hero · average buy time</span></div><div class="builds">${html}</div>`;
+}
+
+// ---------- match history: the APIs only return recent matches, so every match of yours we see is kept locally (per game, newest first).
+const HK = g => 'atHist:' + g;
+const hist = g => { try { return Object.values(JSON.parse(localStorage.getItem(HK(g)) || '{}')).sort((a, b) => b.t - a.t); } catch { return []; } };
+function saveHist(g, ms) {
+  const h = Object.fromEntries(hist(g).map(m => [m.id, m])); let n = 0;
+  for (const m of ms) if (m.k != null && JSON.stringify(h[m.id]) !== JSON.stringify(m)) { h[m.id] = m; n++; } // new, or richer data than saved
+  if (!n) return;
+  try { localStorage.setItem(HK(g), JSON.stringify(h)); } catch { clearCache(); try { localStorage.setItem(HK(g), JSON.stringify(h)); } catch { toast('Storage full: match history not saved', { bad: true }); } }
+}
+const STAT = { cs2: ['Rating', m => m.raw * 100, 2], valorant: ['ACS', m => m.acs, 0], deadlock: ['Souls/min', m => m.spm, 0] };
+function records(g, all) {
+  if (all.length < 2) return '';
+  const [label, fn, dg] = STAT[g], best = (fx, ms = all) => ms.filter(m => Number.isFinite(fx(m))).reduce((a, m) => (fx(m) > fx(a) ? m : a), ms.find(m => Number.isFinite(fx(m))) || all[0]);
+  const at = m => `${m.title} · ${new Date(m.t).toLocaleDateString()}`, w = all.filter(m => m.res === 'W').length, l = all.filter(m => m.res === 'L').length;
+  let run = 0, top = 0; for (const m of [...all].reverse()) { run = m.res === 'W' ? run + 1 : 0; top = Math.max(top, run); }
+  const bs = best(fn), bk = best(m => m.k), bkd = best(m => m.k / Math.max(m.d, 1));
+  const tiles = [['Matches saved', all.length, '', 'since ' + new Date(all.at(-1).t).toLocaleDateString()], ['All-time K/D', kd(sum(all, m => m.k), sum(all, m => m.d)), '', sum(all, m => m.k).toLocaleString() + ' kills'],
+    ['All-time win rate', f(w / Math.max(w + l, 1) * 100), '%', `${w}W ${l}L`], ['Average ' + label, f(sum(all, fn) / all.filter(m => Number.isFinite(fn(m))).length, dg), '', 'all saved matches'],
+    ['Best ' + label, f(fn(bs), dg), '', at(bs)], ['Most kills', bk.k, '', at(bk)], ['Best K/D', kd(bkd.k, bkd.d), '', at(bkd)], ['Longest win streak', top, '', 'in saved matches']];
+  return `<div class="sec"><span class="label">All-time records</span><span class="dim" style="font-size:12px">saved on this PC from every match the app has seen</span></div>${readouts(tiles)}`;
+}
+// Valorant agents (with round stats) and kills by weapon.
+function arsenal(ms) {
+  if (ms.length < 2) return '';
+  const by = {};
+  for (const m of ms) { const a = m.title.split(' · ')[1]; if (!a) continue; const r = (by[a] ??= { a, n: 0, w: 0, k: 0, d: 0, acs: 0, kast: 0, rn: 0, fb: 0 }); r.n++; r.w += m.res === 'W'; r.k += m.k; r.d += m.d; r.acs += m.acs; if (m.deep?.n) { r.kast += m.deep.kast; r.rn += m.deep.n; r.fb += m.deep.fb; } }
+  const wep = {}; ms.forEach(m => Object.entries(m.wep || {}).forEach(([k, v]) => (wep[k] = (wep[k] || 0) + v)));
+  const wl = Object.entries(wep).sort((a, b) => b[1] - a[1]).slice(0, 10), tk = Math.max(sum(Object.values(wep), x => x), 1);
+  return `<div class="sec"><span class="label">Agents & weapons</span><span class="dim" style="font-size:12px">${ms.length} matches</span></div><div class="charts bd" style="--g:2">
+    <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Agent</th><th class="r">Games</th><th class="r">Win</th><th class="r">K/D</th><th class="r">ACS</th><th class="r">KAST</th><th class="r">FB/game</th></tr></thead><tbody>
+      ${Object.values(by).sort((a, b) => b.n - a.n).slice(0, 10).map(r => `<tr><td class="main">${esc(r.a)}</td><td class="r">${r.n}</td><td class="r ${r.w / r.n >= 0.5 ? 'w' : 'l'}">${Math.round(r.w / r.n * 100)}%</td><td class="r">${kd(r.k, r.d)}</td><td class="r">${f(r.acs / r.n)}</td><td class="r">${r.rn ? f(r.kast / r.rn * 100) + '%' : '—'}</td><td class="r">${r.rn ? f(r.fb / r.n, 1) : '—'}</td></tr>`).join('')}</tbody></table></div>
+    <div class="panel pad sbs">${wl.length ? wl.map(([w, n]) => `<div class="sb"><div class="row-flex" style="justify-content:space-between"><span>${esc(w)}</span><b class="mono">${n}<small> · ${Math.round(n / tk * 100)}%</small></b></div><div class="sb-t"><i style="width:${(n / wl[0][1] * 100).toFixed(1)}%;background:var(--accent)"></i></div></div>`).join('') : '<span class="dim">No weapon data yet</span>'}</div></div>`;
 }
 
 // ---------- goals: target a stat tile (or Valorant rank); progress from your latest profile, toast once when reached.
@@ -977,7 +1026,7 @@ async function dlLive() {
 // ---------- new match notifications + refresh loop
 const seen = JSON.parse(localStorage.getItem('atSeen') || '{}');
 function checkNew(g, d) {
-  checkGoals(g, d);
+  saveHist(g, d.matches); checkGoals(g, d);
   const m = d.matches[0]; if (!m) return;
   if (seen[g] && seen[g] !== m.id) toast(`New ${GAMES[g].name} match: ${m.res === 'W' ? 'win' : m.res === 'L' ? 'loss' : 'draw'} · ${m.title} · ${m.k ?? '-'}/${m.d ?? '-'}/${m.a ?? '-'}`, { ms: 6000 });
   seen[g] = m.id; localStorage.setItem('atSeen', JSON.stringify(seen));
@@ -1101,12 +1150,12 @@ document.addEventListener('click', async e => {
       case 'rep-delete': if (!confirm(`Delete ${r.name}? This cannot be undone.`)) return; await api('/replays/delete', r); toast('Deleted'); return loadReps(ctxNow());
       case 'clear-cache': clearCache(); Object.keys(mem).forEach(k => delete mem[k]); return toast('Cache cleared');
       case 'export': {
-        const blob = new Blob([JSON.stringify({ settings: S, crosshairs: JSON.parse(localStorage.getItem('atXhLib') || '[]') }, null, 2)], { type: 'application/json' });
+        const blob = new Blob([JSON.stringify({ settings: S, crosshairs: JSON.parse(localStorage.getItem('atXhLib') || '[]'), history: Object.fromEntries(Object.keys(GAMES).map(g => [g, hist(g)])) }, null, 2)], { type: 'application/json' });
         const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'all-tracker-backup.json' }); a.click(); return;
       }
       case 'import': {
         const i = Object.assign(document.createElement('input'), { type: 'file', accept: '.json' });
-        i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); if (d.settings) Object.assign(S, d.settings), saveS(); if (d.crosshairs) localStorage.setItem('atXhLib', JSON.stringify(d.crosshairs)); toast('Imported'); route(); } catch { toast('Not a valid backup file', { bad: true }); } };
+        i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); if (d.settings) Object.assign(S, d.settings), saveS(); if (d.crosshairs) localStorage.setItem('atXhLib', JSON.stringify(d.crosshairs)); for (const [g, ms] of Object.entries(d.history || {})) if (GAMES[g]) saveHist(g, ms); toast('Imported'); route(); } catch { toast('Not a valid backup file', { bad: true }); } };
         return i.click();
       }
     }

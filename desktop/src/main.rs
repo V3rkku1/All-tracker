@@ -20,6 +20,10 @@ mod valorant;
 
 const PORT: u16 = 3417;
 const ADDR: &str = "127.0.0.1:3417";
+// Event-loop messages besides page JS (which always starts with "window."). SITE_BAR = back bar height in CSS px.
+const OPEN: &str = "\0open:";
+const CLOSE: &str = "\0close";
+const SITE_BAR: f64 = 44.0;
 
 // Web UI baked into the exe: (path, content type, text).
 macro_rules! files {
@@ -170,19 +174,27 @@ fn main() {
         .build(&event_loop)
         .unwrap();
 
-    let builder = WebViewBuilder::new()
-        .with_url(format!("http://{ADDR}/"))
-        .with_background_color((0, 0, 0, 255))
-        // wry drops target=_blank links without a handler: open web links (tracker sites) in an in-app popup window.
-        .with_new_window_req_handler(|url, _| if url.starts_with("https://") { wry::NewWindowResponse::Allow } else { wry::NewWindowResponse::Deny });
+    // wry drops target=_blank links without a handler: web links (tracker sites) open in an in-app view under the page's back bar.
+    let op = event_loop.create_proxy();
+    let open = move |url: String, _| {
+        if url.starts_with("https://") {
+            let _ = op.send_event(format!("{OPEN}{url}"));
+        }
+        wry::NewWindowResponse::Deny
+    };
+    let builder = WebViewBuilder::new().with_url(format!("http://{ADDR}/")).with_background_color((0, 0, 0, 255)).with_new_window_req_handler(open.clone());
     #[cfg(windows)]
     let builder = {
         use tao::platform::windows::{IconExtWindows, WindowExtWindows};
         window.set_window_icon(tao::window::Icon::from_resource(1, None).ok()); // id 1 = icon.ico embedded by build.rs
         let hwnd = window.hwnd();
         title_bar(hwnd, false);
-        // The page posts its resolved theme so the title bar follows it.
-        builder.with_ipc_handler(move |req| title_bar(hwnd, req.body() == "light"))
+        let cp = event_loop.create_proxy();
+        // The page posts its resolved theme so the title bar follows it, or "close" from the site view's back bar.
+        builder.with_ipc_handler(move |req| match req.body().as_str() {
+            "close" => drop(cp.send_event(CLOSE.into())),
+            t => title_bar(hwnd, t == "light"),
+        })
     };
     #[cfg(not(target_os = "linux"))]
     let webview = builder.build(&window).unwrap();
@@ -193,11 +205,38 @@ fn main() {
         builder.build_gtk(window.default_vbox().unwrap()).unwrap()
     };
 
+    // Site view: a child webview below the page's back bar, reused between links.
+    let mut site: Option<wry::WebView> = None;
+    let bounds = |w: &tao::window::Window| {
+        let (size, bar) = (w.inner_size(), (SITE_BAR * w.scale_factor()) as u32);
+        wry::Rect { position: wry::dpi::PhysicalPosition::new(0, bar).into(), size: wry::dpi::PhysicalSize::new(size.width, size.height.saturating_sub(bar)).into() }
+    };
+
     event_loop.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         match event {
+            Event::UserEvent(e) if e.starts_with(OPEN) => {
+                let url = &e[OPEN.len()..];
+                match &site {
+                    Some(s) => drop((s.load_url(url), s.set_bounds(bounds(&window)), s.set_visible(true))),
+                    None => site = WebViewBuilder::new().with_url(url).with_bounds(bounds(&window)).with_new_window_req_handler(open.clone()).build_as_child(&window).ok(),
+                }
+                let _ = webview.evaluate_script(&format!("window.siteBar&&siteBar({})", serde_json::json!(url)));
+            }
+            Event::UserEvent(e) if e == CLOSE => {
+                if let Some(s) = &site {
+                    let _ = s.set_visible(false);
+                    let _ = s.load_url("about:blank"); // stops video/audio on the hidden page
+                }
+                let _ = webview.evaluate_script("window.siteBar&&siteBar(null)");
+            }
             Event::UserEvent(js) => {
                 let _ = webview.evaluate_script(&js);
+            }
+            Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
+                if let Some(s) = &site {
+                    let _ = s.set_bounds(bounds(&window));
+                }
             }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *flow = ControlFlow::Exit,
             _ => {}

@@ -1696,6 +1696,13 @@ let gameOver = false;
 let gsiMe = {}, quiet = false, gsiAt = 0, valOn = false;
 // Music pauses while you're alive in a live round, resumes on death, round end or leaving the match.
 const music = q => { q = !!(q && S.musicDead); if (isApp && q !== quiet) { quiet = q; api('/media', q ? 'pause' : 'play').catch(() => {}); } musicState(); };
+// Desktop app: tracker sites open in a native view below this bar (shortcut: no in-site back/forward, add if asked).
+window.siteBar = url => {
+  let b = $('#siteBar');
+  if (!b) { b = document.createElement('div'); b.id = 'siteBar'; document.body.append(b); }
+  b.hidden = !url;
+  if (url) b.innerHTML = `<button class="btn" onclick="this.parentNode.hidden=true;ipc.postMessage('close')">← Back to All Tracker</button><span class="dim mono">${esc(new URL(url).host)}</span>`;
+};
 window.gsi = d => {
   gsiAt = Date.now(); // CS2 posts at least every 10s while running
   const m = d.map;

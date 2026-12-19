@@ -1160,6 +1160,43 @@ function toolsPage(ctx, tab = 'crosshair') {
   t.mount();
 }
 
+// ---------- Valorant shop: daily offers + night market from the Riot Client's own tokens; every new shop is kept per account.
+const VP = '85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741';
+let skins;
+// Skin level uuid -> { n: name, i: image, c: rarity colour }.
+const skinMap = () => (skins ??= asset('valskins', 'https://valorant-api.com/v1/weapons/skins', 'https://valorant-api.com/v1/weapons/skins', async a => {
+  const tiers = Object.fromEntries((await get('https://valorant-api.com/v1/contenttiers')).data.map(t => [t.uuid, '#' + t.highlightColor.slice(0, 6)]));
+  return Object.fromEntries(a.data.flatMap(s => s.levels.map(l => [l.uuid, { n: s.displayName, i: l.displayIcon || s.displayIcon, c: tiers[s.contentTierUuid] }])));
+}, () => (skins = null)));
+const shopHist = acc => JSON.parse(localStorage.getItem('atShop:' + acc.toLowerCase()) || '[]');
+// Saves the shop when its offers differ from the last one kept. Returns the history and today's [skin, price] offers.
+const saveShop = d => {
+  const offers = (d.skins?.SingleItemStoreOffers || []).map(o => [o.Rewards?.[0]?.ItemID || o.OfferID, o.Cost?.[VP]]), hist = shopHist(d.account), ids = offers.map(o => o[0]);
+  if (ids.length && hist[0]?.s.join() !== ids.join()) { hist.unshift({ t: Date.now(), s: ids, p: offers.map(o => o[1]) }); localStorage.setItem('atShop:' + d.account.toLowerCase(), JSON.stringify(hist.slice(0, 365))); }
+  return { hist, offers };
+};
+const skinCard = (m, id, price, extra = '') => { const s = m[id] || { n: 'Unknown skin' }; return `<div class="skin" style="--c:${s.c || 'var(--gray)'}">${s.i ? `<img src="${esc(s.i)}" alt="" loading="lazy">` : ''}<b>${esc(s.n)}</b><span class="mono">${price != null ? price.toLocaleString() + ' VP' : ''}${extra}</span></div>`; };
+async function shopPage(ctx) {
+  head('Valorant shop', [['Library'], ['Valorant shop']], 'var(--valorant)');
+  if (!isApp) return (view().innerHTML = '<div class="panel empty">The shop checker needs the All Tracker PC app (it uses your signed-in Riot Client).</div>');
+  view().innerHTML = '<div class="panel pad"><div class="skel" style="width:30%"></div></div>';
+  const [d, m] = await Promise.all([api('/valshop').catch(e => ({ err: e.message })), skinMap()]);
+  if (!ctx.alive()) return;
+  if (d.err) return (view().innerHTML = `<div class="panel empty" style="--c:var(--valorant)"><div class="empty-t">${esc(d.err)}</div><button class="btn" data-href="#/shop">Try again</button></div>`);
+  const { hist, offers } = saveShop(d);
+  const left = s => s > 86400 ? `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h left` : s > 0 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m left` : '';
+  const seen = id => hist.filter(h => h.s.includes(id)).length;
+  const night = d.night?.BonusStoreOffers || [];
+  view().innerHTML = `
+    <div class="sec" style="margin-top:0"><span class="label">Today · ${esc(d.account)}</span><span class="dim">${left(d.skins?.SingleItemOffersRemainingDurationInSeconds)}</span></div>
+    <div class="shop">${offers.map(([id, p]) => skinCard(m, id, p, seen(id) > 1 ? ` · seen ${seen(id)}×` : '')).join('') || '<span class="dim">No offers.</span>'}</div>
+    ${night.length ? `<div class="sec"><span class="label">Night market</span><span class="dim">${left(d.night.BonusStoreRemainingDurationInSeconds)}</span></div>
+      <div class="shop">${night.map(o => skinCard(m, o.Offer?.Rewards?.[0]?.ItemID, o.DiscountCosts?.[VP], ` · <s>${(o.Offer?.Cost?.[VP] ?? 0).toLocaleString()}</s> −${o.DiscountPercent}%`)).join('')}</div>` : ''}
+    <div class="sec"><span class="label">Shop history</span><span class="dim">${hist.length} shop${hist.length === 1 ? '' : 's'} saved</span></div>
+    <div class="panel tbl-wrap"><table class="tbl"><tbody>${hist.map(h => `<tr><td class="mono" style="width:120px">${date(h.t)}</td><td><div class="shop mini">${h.s.map((id, i) => skinCard(m, id, h.p?.[i])).join('')}</div></td></tr>`).join('')}</tbody></table></div>
+    <div class="hint" style="margin-top:10px">Saved automatically while the app runs with Valorant open, and each time you open this page.</div>`;
+}
+
 // ---------- settings
 function settingsPage(ctx) {
   head('Settings', [['All Tracker'], ['Settings']]);
@@ -1348,7 +1385,11 @@ const VMAPS = { Ascent: 'Ascent', Bonsai: 'Split', Triad: 'Haven', Duality: 'Bin
 const findKey = (o, k) => o && typeof o === 'object' ? (k in o ? o[k] : Object.values(o).reduce((r, v) => r ?? findKey(v, k), undefined)) : undefined;
 // PC app: the account signed in to the Riot Client (sent every poll) is added and made active once per sign-in.
 let riotSeen = '';
+let shopDone = '', shopTry = 0;
 window.valMe = (name, region) => {
+  // Region is only known once Valorant runs: then save today's shop (resets 00:00 UTC), retrying at most every 10 min.
+  const day = name + new Date().toISOString().slice(0, 10);
+  if (region && shopDone !== day && Date.now() - shopTry > 6e5) { shopTry = Date.now(); api('/valshop').then(d => { saveShop(d); shopDone = day; }).catch(() => {}); }
   if (!name?.includes('#') || name === riotSeen) return;
   riotSeen = name;
   if (name.toLowerCase() === S.valName.toLowerCase()) return;
@@ -1405,7 +1446,7 @@ const startLoop = () => { clearInterval(loop); loop = setInterval(() => !documen
 // ---------- navigation
 // [title, href, game, icon, tile color]
 const NAV = [['', [['Overview', '#/', '', 'grid', 'var(--blue)']]], ['Games', [['CS2', '#/cs2', 'cs2', 'target'], ['Valorant', '#/valorant', 'valorant', 'val'], ['Deadlock', '#/deadlock', 'deadlock', 'hex']]],
-  ['Library', [['Players', '#/players', '', 'person', 'var(--green)'], ['Replays', '#/replays', '', 'film', 'var(--indigo)'], ['Tools', '#/tools', '', 'wrench', 'var(--teal)']]], ['', [['Settings', '#/settings', '', 'gear', 'var(--gray)']]]];
+  ['Library', [['Players', '#/players', '', 'person', 'var(--green)'], ['Replays', '#/replays', '', 'film', 'var(--indigo)'], ['Tools', '#/tools', '', 'wrench', 'var(--teal)'], ['Valorant shop', '#/shop', '', 'val', 'var(--valorant)']]], ['', [['Settings', '#/settings', '', 'gear', 'var(--gray)']]]];
 const flatNav = NAV.flatMap(s => s[1]);
 function nav() {
   const h = location.hash || '#/';
@@ -1424,7 +1465,7 @@ const ctxNow = () => { const t = tok; return { alive: () => t === tok }; };
 const ROUTES = [
   [/^\/$/, overview], [/^\/(cs2|valorant|deadlock)$/, (c, g) => gamePage(c, g, myId(g), true)], [/^\/(cs2|valorant|deadlock)\/match\/(.+)$/, matchPage],
   [/^\/players$/, playersPage], [/^\/p\/(cs2|valorant|deadlock)\/(.+)$/, (c, g, id) => gamePage(c, g, id, false)], [/^\/replays$/, replaysPage],
-  [/^\/tools(?:\/(crosshair|sens))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/live$/, livePage],
+  [/^\/tools(?:\/(crosshair|sens))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop$/, shopPage], [/^\/live$/, livePage],
 ];
 function route(keepScroll, quiet) {
   tok++;

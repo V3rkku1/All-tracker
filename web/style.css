@@ -555,3 +555,10 @@ html[data-theme=light] .ro,html[data-theme=light] .panel,html[data-theme=light] 
 @keyframes bootUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @keyframes bootBar{to{background-size:100%}}
 @media (prefers-reduced-motion:reduce){#boot,#boot *{animation:none!important;transition:none!important}}
+/* Valorant shop cards, rarity colour as glow */
+.shop{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.skin{display:flex;flex-direction:column;gap:6px;padding:16px;border-radius:var(--r);background:radial-gradient(80% 70% at 50% 30%,color-mix(in srgb,var(--c) 22%,transparent),transparent),var(--card);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 35%,transparent)}
+.skin img{height:84px;object-fit:contain;margin:4px 0 8px}
+.skin span{color:var(--mut);font-size:12.5px}
+.shop.mini{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.shop.mini .skin{padding:10px;font-size:12.5px}.shop.mini img{height:44px;margin:0}

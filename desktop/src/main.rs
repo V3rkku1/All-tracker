@@ -66,6 +66,7 @@ fn api(path: &str, body: &str) -> Resp {
         "/api/replays" => json(replays::list()),
         "/api/replays/download" => done(replays::download(body).map_err(String::from)),
         "/api/media" => done(media::set(body == r#""pause""#)),
+        "/api/valshop" => valorant::shop().map_or_else(|e| text(e, 400), json),
         "/api/downloads" => json(replays::downloads()),
         "/api/steam" => json(steam::profiles(body)),
         "/api/update" => json(update::check()),

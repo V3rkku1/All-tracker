@@ -68,6 +68,9 @@ impl Riot<'_> {
         r.header("Authorization", format!("Bearer {}", self.access)).header("X-Riot-Entitlements-JWT", &self.ent)
             .header("X-Riot-ClientPlatform", PLATFORM).header("X-Riot-ClientVersion", &self.c.version)
     }
+    fn post(&self, url: &str, body: &Value) -> Option<Value> {
+        self.h(self.web.post(url)).send_json(body).ok()?.body_mut().read_json().ok()
+    }
     fn call(&self, url: &str, body: Option<&Value>) -> Option<Value> {
         let r = match body { Some(b) => self.h(self.web.put(url)).send_json(b), None => self.h(self.web.get(url)).call() };
         r.ok()?.body_mut().read_json().ok()
@@ -120,15 +123,31 @@ fn lobby(local: &ureq::Agent, web: &ureq::Agent, c: &Client, state: &str, mid: &
     }))
 }
 
+/// Local client uses a self-signed cert on 127.0.0.1 only.
+fn local_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .tls_config(ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).disable_verification(true).build())
+        .timeout_global(Some(Duration::from_secs(3)))
+        .build()
+        .into()
+}
+
+/// Today's daily shop and night market of the account signed in to the Riot Client (needs Valorant running for region/version).
+pub fn shop() -> Result<Value, &'static str> {
+    let local = local_agent();
+    let c = lockfile().and_then(|l| Client::new(&local, l)).ok_or("Open the Riot Client and sign in")?;
+    if c.region.is_empty() { return Err("Start Valorant to check your shop"); }
+    let t = c.get(&local, "/entitlements/v1/token").ok_or("Riot Client gave no token")?;
+    let (Some(access), Some(ent)) = (t["accessToken"].as_str(), t["token"].as_str()) else { return Err("Riot Client gave no token") };
+    let r = Riot { web: &crate::http(), access: access.into(), ent: ent.into(), c: &c };
+    let s = r.post(&format!("https://pd.{}.a.pvp.net/store/v3/storefront/{}", c.shard, c.puuid), &json!({})).ok_or("Riot store did not answer, try again")?;
+    Ok(json!({ "account": c.riot_id, "skins": s["SkinsPanelLayout"], "night": s["BonusStore"] }))
+}
+
 /// Polls every 5s and calls `send` with `valLive(presence, lobby)` (null when not in Valorant) on change, and `valMe(riotId, region)`.
 pub fn watch(send: impl Fn(String) + Send + 'static) {
     thread::spawn(move || {
-        // Local client uses a self-signed cert on 127.0.0.1 only.
-        let local: ureq::Agent = ureq::Agent::config_builder()
-            .tls_config(ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).disable_verification(true).build())
-            .timeout_global(Some(Duration::from_secs(3)))
-            .build()
-            .into();
+        let local = local_agent();
         let web = crate::http();
         let (mut client, mut last, mut names) = (None::<Client>, String::new(), HashMap::new());
         let (mut seen, mut mid, mut lob, mut fails) = (String::new(), String::new(), Value::Null, 0);

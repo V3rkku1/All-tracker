@@ -1228,13 +1228,32 @@ async function shopPage(ctx, pick) {
   const { hist, offers } = saveShop(d);
   const left = s => s > 86400 ? `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h left` : s > 0 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m left` : '';
   const seen = id => hist.filter(h => h.s.includes(id)).length;
-  const night = d.night?.BonusStoreOffers || [];
-  view().innerHTML = tabs + `
+  const night = d.night?.BonusStoreOffers || [], vp = d.wallet?.[VP];
+  // Price line extra: how much VP is missing when the wallet can't cover it.
+  const need = p => vp != null && p > vp ? ` · <span class="l">need ${(p - vp).toLocaleString()} more</span>` : '';
+  const wallet = d.wallet ? `<div class="wallet">${[[VP, 'VP'], ['e59aa87c-4cbf-517a-5983-6e81511be9b7', 'Radianite'], ['85ca954a-41f2-ce94-9b45-8ca3dd39a00d', 'Kingdom Credits']].map(([k, l]) => `<span><b class="mono">${(d.wallet[k] ?? 0).toLocaleString()}</b> ${l}</span>`).join('')}</div>` : '';
+  view().innerHTML = `<div class="shop-top">${tabs}${wallet}</div>
     <div class="sec" style="margin-top:0"><span class="label">Today · ${esc(d.account)}</span><span class="dim">${left(d.skins?.SingleItemOffersRemainingDurationInSeconds)}</span></div>
-    <div class="shop">${offers.map(([id, p]) => skinCard(m, id, p, seen(id) > 1 ? ` · seen ${seen(id)}×` : '')).join('') || '<span class="dim">No offers.</span>'}</div>
+    <div class="shop">${offers.map(([id, p]) => skinCard(m, id, p, (seen(id) > 1 ? ` · seen ${seen(id)}×` : '') + need(p))).join('') || '<span class="dim">No offers.</span>'}</div>
+    <div id="bundles"></div>
     ${night.length ? `<div class="sec"><span class="label">Night market</span><span class="dim">${left(d.night.BonusStoreRemainingDurationInSeconds)}</span></div>
-      <div class="shop">${night.map(o => skinCard(m, o.Offer?.Rewards?.[0]?.ItemID, o.DiscountCosts?.[VP], ` · <s>${(o.Offer?.Cost?.[VP] ?? 0).toLocaleString()}</s> −${o.DiscountPercent}%`)).join('')}</div>` : ''}
+      <div class="shop">${night.map(o => skinCard(m, o.Offer?.Rewards?.[0]?.ItemID, o.DiscountCosts?.[VP], ` · <s>${(o.Offer?.Cost?.[VP] ?? 0).toLocaleString()}</s> −${o.DiscountPercent}%` + need(o.DiscountCosts?.[VP]))).join('')}</div>` : ''}
 ${wishPanel(m, hist)}${histTable(m, hist)}`;
+  bundlesPaint(m, d.bundles || [], left, need);
+}
+// Featured bundles: names/art from valorant-api.com (cached a week), skins as cards, other items counted.
+const SKIN_T = 'e7c63390-eda7-46e0-bb7a-a6abdacd2433';
+async function bundlesPaint(m, bs, left, need) {
+  const el = $('#bundles'); if (!el || !bs.length) return;
+  const info = await Promise.all(bs.map(b => fetchC('vbundle:' + b.DataAssetID, () => get('https://valorant-api.com/v1/bundles/' + b.DataAssetID).then(x => x.data), 7 * 86400).catch(() => ({}))));
+  if (!el.isConnected) return;
+  el.innerHTML = bs.map((b, i) => {
+    const skins = (b.Items || []).filter(x => x.Item?.ItemTypeID === SKIN_T), rest = (b.Items || []).length - skins.length;
+    const cost = b.TotalDiscountedCost?.[VP] ?? b.Items?.reduce((a, x) => a + (x.DiscountedPrice || 0), 0), base = b.TotalBaseCost?.[VP];
+    return `<div class="sec"><span class="label">Bundle · ${esc(info[i].displayName || 'Featured')}</span><span class="dim">${left(b.DurationRemainingInSeconds)}</span></div>
+      <div class="bundle panel"${info[i].displayIcon ? ` style="--img:url('${esc(info[i].displayIcon)}')"` : ''}><div class="bundle-h"><b class="mono">${cost ? cost.toLocaleString() + ' VP' : ''}</b>${base && base > cost ? ` <s class="dim">${base.toLocaleString()}</s>` : ''}${cost ? need(cost) : ''}${rest > 0 ? `<span class="dim"> · + ${rest} accessor${rest === 1 ? 'y' : 'ies'}</span>` : ''}${b.WholesaleOnly ? '<span class="dim"> · whole bundle only</span>' : ''}</div>
+      <div class="shop">${skins.map(x => skinCard(m, x.Item.ItemID, x.DiscountedPrice)).join('')}</div></div>`;
+  }).join('');
 }
 // Skin viewer: every upgrade level and chroma with its in-game video (or render when Riot has none). Fetched on open, not cached.
 async function skinView(id) {

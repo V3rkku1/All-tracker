@@ -151,7 +151,8 @@ pub fn shop(region: &str) -> Result<Value, &'static str> {
     let (Some(access), Some(ent)) = (t["accessToken"].as_str(), t["token"].as_str()) else { return Err("Riot Client gave no token") };
     let r = Riot { web: &crate::http(), access: access.into(), ent: ent.into(), c: &c };
     let s = r.post(&format!("https://pd.{}.a.pvp.net/store/v3/storefront/{}", c.shard, c.puuid), &json!({})).ok_or("Riot store did not answer: check your region in Settings, or try again")?;
-    Ok(json!({ "account": c.riot_id, "skins": s["SkinsPanelLayout"], "night": s["BonusStore"] }))
+    let wallet = r.call(&format!("https://pd.{}.a.pvp.net/store/v1/wallet/{}", c.shard, c.puuid), None).map_or(Value::Null, |w| w["Balances"].clone());
+    Ok(json!({ "account": c.riot_id, "skins": s["SkinsPanelLayout"], "night": s["BonusStore"], "bundles": s["FeaturedBundle"]["Bundles"], "wallet": wallet }))
 }
 
 /// Polls every 5s while Valorant runs (15s otherwise) and calls `send` with `valLive(presence, lobby)` (null when not in Valorant) on change, and `valMe(riotId, region)`.

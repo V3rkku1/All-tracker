@@ -583,3 +583,6 @@ dialog#skinDlg[open]{animation:pop .28s var(--ease)}dialog#skinDlg::backdrop{bac
 .bundle{padding:16px;background:linear-gradient(90deg,var(--card) 35%,color-mix(in srgb,var(--card) 40%,transparent)),var(--img,none) right center/cover no-repeat,var(--card)}
 .bundle-h{margin-bottom:12px;font-size:14px}.bundle .skin{background:color-mix(in srgb,var(--card) 82%,transparent);backdrop-filter:blur(8px)}
 .skin span .l{color:var(--loss)}#bundles .sec:first-child{margin-top:32px}
+.skin .cash,.bundle .cash{color:var(--txt);font-size:12.5px;font-weight:600}.bundle .cash{margin-left:4px}
+.wallet .btn{height:auto;padding:6px 12px;font-size:12.5px}.vpform{margin-bottom:14px}
+.wallet span span{background:none;box-shadow:none;padding:0;font-size:inherit}

@@ -1190,6 +1190,16 @@ const skinMap = () => (skins ??= asset('valskins2', 'https://valorant-api.com/v1
   const tiers = Object.fromEntries((await get('https://valorant-api.com/v1/contenttiers')).data.map(t => [t.uuid, '#' + t.highlightColor.slice(0, 6)]));
   return Object.fromEntries(a.data.flatMap(s => s.levels.map(l => [l.uuid, { n: s.displayName, i: l.displayIcon || s.displayIcon, c: tiers[s.contentTierUuid], s: s.uuid }])));
 }, () => (skins = null)));
+// Real money: Riot's API has no cash prices, so VP is priced from a pack you set per account (presets below), and
+// non-euro currencies convert to EUR at the ECB daily rate (frankfurter.dev, cached 12h).
+const CUR = { EUR: '€', TRY: '₺', USD: '$', GBP: '£', PLN: 'zł ', SEK: 'kr ', BRL: 'R$' };
+const VP_PRESETS = [['EU', 'EUR', 9.99, 1000], ['Turkey', 'TRY', 310, 1000]]; // Riot client prices, Dec 2026
+const vpCfg = acc => S.vpPrice?.[(acc || '').toLowerCase()] || { cur: 'EUR', price: 9.99, vp: 1000 };
+const fx = () => fetchC('fx:eur', () => get('https://api.frankfurter.dev/v1/latest?base=EUR').then(x => ({ ...x.rates, EUR: 1, day: x.date })), 43200).catch(() => ({ EUR: 1 }));
+let vpFmt = null; // set per shop render: VP amount -> "€17.73" or "₺550 ≈ €10.00"
+const moneyFmt = (cfg, rates) => v => { if (!v) return ''; const local = v * cfg.price / cfg.vp, sym = CUR[cfg.cur] || cfg.cur + ' ';
+  const f = n => sym + n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return cfg.cur === 'EUR' ? f(local) : rates[cfg.cur] ? `${f(local)} ≈ €${(local / rates[cfg.cur]).toFixed(2)}` : f(local); };
 const shopHist = acc => JSON.parse(localStorage.getItem('atShop:' + acc.toLowerCase()) || '[]');
 // Saves the shop when its offers differ from the last one kept. Returns the history and today's [skin, price] offers.
 const saveShop = d => {
@@ -1204,7 +1214,7 @@ const saveShop = d => {
 // Wishlist: skins (not levels) as [{ id: skin uuid, n: name }].
 const wish = () => JSON.parse(localStorage.getItem('atWish') || '[]');
 const toggleWish = (id, n) => { const w = wish(), on = w.some(x => x.id === id); localStorage.setItem('atWish', JSON.stringify(on ? w.filter(x => x.id !== id) : [...w, { id, n }])); return !on; };
-const skinCard = (m, id, price, extra = '') => { const s = m[id] || { n: 'Unknown skin' }, w = s.s && wish().some(x => x.id === s.s); return `<div class="skin${w ? ' wished' : ''}" style="--c:${s.c || 'var(--gray)'}"${s.s ? ` data-act="skin" data-id="${s.s}" role="button" tabindex="0" title="See upgrades and animations"` : ''}>${s.i ? `<img src="${esc(s.i)}" alt="" loading="lazy">` : ''}<b>${w ? '<i class="star">★</i> ' : ''}${esc(s.n)}</b><span class="mono">${price != null ? price.toLocaleString() + ' VP' : ''}${extra}</span></div>`; };
+const skinCard = (m, id, price, extra = '') => { const s = m[id] || { n: 'Unknown skin' }, w = s.s && wish().some(x => x.id === s.s); return `<div class="skin${w ? ' wished' : ''}" style="--c:${s.c || 'var(--gray)'}"${s.s ? ` data-act="skin" data-id="${s.s}" role="button" tabindex="0" title="See upgrades and animations"` : ''}>${s.i ? `<img src="${esc(s.i)}" alt="" loading="lazy">` : ''}<b>${w ? '<i class="star">★</i> ' : ''}${esc(s.n)}</b><span class="mono">${price != null ? price.toLocaleString() + ' VP' : ''}${extra}</span>${price && vpFmt ? `<span class="cash mono">${esc(vpFmt(price))}</span>` : ''}</div>`; };
 let shopLast; // last store answer for 60s: tab switches and wishlist stars don't re-ask Riot
 async function shopPage(ctx, pick) {
   head('Valorant shop', [['Library'], ['Valorant shop']], 'var(--valorant)');
@@ -1217,11 +1227,21 @@ async function shopPage(ctx, pick) {
   const accs = [...new Map([...valAccs(), d.account].filter(Boolean).map(n => [n.toLowerCase(), n])).values()];
   saved.forEach(k => accs.some(n => n.toLowerCase() === k) || accs.push(k));
   const acc = pick || d.account || S.valName, live = !d.err && acc.toLowerCase() === d.account?.toLowerCase();
+  const cfg = vpCfg(acc), rates = await fx(); vpFmt = moneyFmt(cfg, rates);
+  if (!ctx.alive()) return;
+  const sym = CUR[cfg.cur] || cfg.cur + ' ';
+  const priceBtn = `<button class="btn" data-act="vp-price" data-acc="${esc(acc)}" title="Real-money price of VP for this account">${sym}${cfg.price} / ${cfg.vp.toLocaleString()} VP</button>`;
+  const priceForm = `<div class="panel pad vpform" id="vpForm" hidden><div class="row-flex">
+      <span class="label">Pack price for ${esc(acc)}</span><select class="in" id="vpCur">${Object.keys(CUR).map(c => `<option ${c === cfg.cur ? 'selected' : ''}>${c}</option>`).join('')}</select>
+      <input class="in mono" id="vpP" type="number" step="0.01" min="0.01" value="${cfg.price}" style="width:110px"><span class="dim">for</span><input class="in mono" id="vpN" type="number" step="1" min="1" value="${cfg.vp}" style="width:100px"><span class="dim">VP</span>
+      <button class="btn pri" data-act="vp-save" data-acc="${esc(acc)}">Save</button></div>
+    <div class="row-flex" style="margin-top:10px"><span class="hint">Presets:</span>${VP_PRESETS.map(([n, c, p, v]) => `<button class="btn" data-act="vp-preset" data-c="${c}" data-p="${p}" data-v="${v}">${n} · ${CUR[c]}${p} / ${v} VP</button>`).join('')}
+      <span class="hint">Use the price your Riot client shows. Turkey prices apply to Turkey-registered accounts only.${rates.day ? ` Exchange rates: ECB, ${esc(rates.day)}.` : ''}</span></div></div>`;
   const tabs = accs.length > 1 ? `<div class="seg accs">${accs.map(n => `<button class="${n.toLowerCase() === acc.toLowerCase() ? 'on' : ''}" data-href="#/shop/${encodeURIComponent(n)}" title="${esc(n)}">${esc(n.split('#')[0])}${n.toLowerCase() === d.account?.toLowerCase() ? ' · live' : ''}</button>`).join('')}</div>` : '';
   if (!live) {
     const hist = shopHist(acc), last = hist[0];
     const why = d.err ? esc(d.err) : `Live shop shows for the account signed in to the Riot Client (${esc(d.account)}). Sign in to ${esc(acc)} there to check it now.`;
-    return (view().innerHTML = tabs + `<div class="panel pad hint" style="margin-bottom:12px">${why} <button class="btn" data-href="#/shop/${encodeURIComponent(acc)}">Try again</button></div>` + (last ? `
+    return (view().innerHTML = `<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}<div class="panel pad hint" style="margin-bottom:12px">${why} <button class="btn" data-href="#/shop/${encodeURIComponent(acc)}">Try again</button></div>` + (last ? `
       <div class="sec" style="margin-top:0"><span class="label">Last saved · ${esc(acc)}</span><span class="dim">${date(last.t)}</span></div>
       <div class="shop">${last.s.map((id, i) => skinCard(m, id, last.p?.[i])).join('')}</div>${wishPanel(m, hist)}${histTable(m, hist)}` : `<div class="panel empty">No saved shop for ${esc(acc)} yet.</div>${wishPanel(m, hist)}`));
   }
@@ -1231,8 +1251,8 @@ async function shopPage(ctx, pick) {
   const night = d.night?.BonusStoreOffers || [], vp = d.wallet?.[VP];
   // Price line extra: how much VP is missing when the wallet can't cover it.
   const need = p => vp != null && p > vp ? ` · <span class="l">need ${(p - vp).toLocaleString()} more</span>` : '';
-  const wallet = d.wallet ? `<div class="wallet">${[[VP, 'VP'], ['e59aa87c-4cbf-517a-5983-6e81511be9b7', 'Radianite'], ['85ca954a-41f2-ce94-9b45-8ca3dd39a00d', 'Kingdom Credits']].map(([k, l]) => `<span><b class="mono">${(d.wallet[k] ?? 0).toLocaleString()}</b> ${l}</span>`).join('')}</div>` : '';
-  view().innerHTML = `<div class="shop-top">${tabs}${wallet}</div>
+  const wallet = d.wallet ? `<div class="wallet">${[[VP, 'VP'], ['e59aa87c-4cbf-517a-5983-6e81511be9b7', 'Radianite'], ['85ca954a-41f2-ce94-9b45-8ca3dd39a00d', 'Kingdom Credits']].map(([k, l]) => `<span><b class="mono">${(d.wallet[k] ?? 0).toLocaleString()}</b> ${l}${k === VP && d.wallet[k] ? ` <span class="dim">≈ ${esc(vpFmt(d.wallet[k]))}</span>` : ''}</span>`).join('')}${priceBtn}</div>` : `<div class="wallet">${priceBtn}</div>`;
+  view().innerHTML = `<div class="shop-top">${tabs}${wallet}</div>${priceForm}
     <div class="sec" style="margin-top:0"><span class="label">Today · ${esc(d.account)}</span><span class="dim">${left(d.skins?.SingleItemOffersRemainingDurationInSeconds)}</span></div>
     <div class="shop">${offers.map(([id, p]) => skinCard(m, id, p, (seen(id) > 1 ? ` · seen ${seen(id)}×` : '') + need(p))).join('') || '<span class="dim">No offers.</span>'}</div>
     <div id="bundles"></div>
@@ -1251,7 +1271,7 @@ async function bundlesPaint(m, bs, left, need) {
     const skins = (b.Items || []).filter(x => x.Item?.ItemTypeID === SKIN_T), rest = (b.Items || []).length - skins.length;
     const cost = b.TotalDiscountedCost?.[VP] ?? b.Items?.reduce((a, x) => a + (x.DiscountedPrice || 0), 0), base = b.TotalBaseCost?.[VP];
     return `<div class="sec"><span class="label">Bundle · ${esc(info[i].displayName || 'Featured')}</span><span class="dim">${left(b.DurationRemainingInSeconds)}</span></div>
-      <div class="bundle panel"${info[i].displayIcon ? ` style="--img:url('${esc(info[i].displayIcon)}')"` : ''}><div class="bundle-h"><b class="mono">${cost ? cost.toLocaleString() + ' VP' : ''}</b>${base && base > cost ? ` <s class="dim">${base.toLocaleString()}</s>` : ''}${cost ? need(cost) : ''}${rest > 0 ? `<span class="dim"> · + ${rest} accessor${rest === 1 ? 'y' : 'ies'}</span>` : ''}${b.WholesaleOnly ? '<span class="dim"> · whole bundle only</span>' : ''}</div>
+      <div class="bundle panel"${info[i].displayIcon ? ` style="--img:url('${esc(info[i].displayIcon)}')"` : ''}><div class="bundle-h"><b class="mono">${cost ? cost.toLocaleString() + ' VP' : ''}</b>${cost && vpFmt ? ` <span class="cash mono">${esc(vpFmt(cost))}</span>` : ''}${base && base > cost ? ` <s class="dim">${base.toLocaleString()}</s>` : ''}${cost ? need(cost) : ''}${rest > 0 ? `<span class="dim"> · + ${rest} accessor${rest === 1 ? 'y' : 'ies'}</span>` : ''}${b.WholesaleOnly ? '<span class="dim"> · whole bundle only</span>' : ''}</div>
       <div class="shop">${skins.map(x => skinCard(m, x.Item.ItemID, x.DiscountedPrice)).join('')}</div></div>`;
   }).join('');
 }
@@ -1668,6 +1688,10 @@ document.addEventListener('click', async e => {
       case 'clear-recent': localStorage.removeItem(RECENT); return route();
       case 'compare': return compare(b.dataset.g, b.dataset.id, b);
       case 'skin': return skinView(b.dataset.id);
+      case 'vp-price': return ($('#vpForm').hidden = !$('#vpForm').hidden);
+      case 'vp-preset': $('#vpCur').value = b.dataset.c; $('#vpP').value = b.dataset.p; $('#vpN').value = b.dataset.v; return;
+      case 'vp-save': { const p = +$('#vpP').value, v = +$('#vpN').value; if (!(p > 0 && v > 0)) return toast('Enter a price and a VP amount above 0', { bad: true });
+        S.vpPrice = { ...S.vpPrice, [b.dataset.acc.toLowerCase()]: { cur: $('#vpCur').value, price: p, vp: v } }; saveS(); return route(true); }
       case 'wish-del': toggleWish(b.dataset.id); return route(true);
       case 'test': return testConn(b.dataset.g, $('#t-' + b.dataset.g));
       case 'update-check': return updateCheck(false);

@@ -562,3 +562,13 @@ html[data-theme=light] .ro,html[data-theme=light] .panel,html[data-theme=light] 
 .skin span{color:var(--mut);font-size:12.5px}
 .shop.mini{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .shop.mini .skin{padding:10px;font-size:12.5px}.shop.mini img{height:44px;margin:0}
+/* Skin cards lift on hover; viewer dialog with video + upgrade/variant buttons */
+.skin[data-act]{cursor:pointer;transition:transform .25s var(--ease),box-shadow .25s var(--ease)}
+.skin[data-act]:hover,.skin[data-act]:focus-visible{transform:translateY(-3px);box-shadow:inset 0 0 0 1px var(--c),0 12px 30px color-mix(in srgb,var(--c) 25%,transparent)}
+.skin[data-act]:hover img{transform:scale(1.05) rotate(-2deg)}.skin img{transition:transform .35s var(--ease)}
+dialog#skinDlg{background:var(--card);color:var(--txt);border:.5px solid var(--sep);border-radius:22px;padding:22px;width:min(900px,94vw);box-shadow:0 30px 80px rgba(0,0,0,.5)}
+dialog#skinDlg[open]{animation:pop .28s var(--ease)}dialog#skinDlg::backdrop{background:rgba(0,0,0,.55);backdrop-filter:blur(6px)}
+#skinDlg form{float:right}#skinDlg h2{font:700 22px var(--round);margin:0 0 14px}
+.sv-media{aspect-ratio:16/9;background:#000;border-radius:14px;overflow:hidden;display:grid;place-items:center;margin-bottom:16px}
+.sv-media video,.sv-media img{width:100%;height:100%;object-fit:contain;animation:in .3s var(--ease)}
+.sv-row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 16px}.sv-chroma img{width:20px;height:20px;border-radius:5px;margin-right:6px;vertical-align:middle}

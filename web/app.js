@@ -1166,9 +1166,9 @@ function toolsPage(ctx, tab = 'crosshair') {
 const VP = '85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741';
 let skins;
 // Skin level uuid -> { n: name, i: image, c: rarity colour }.
-const skinMap = () => (skins ??= asset('valskins', 'https://valorant-api.com/v1/weapons/skins', 'https://valorant-api.com/v1/weapons/skins', async a => {
+const skinMap = () => (skins ??= asset('valskins2', 'https://valorant-api.com/v1/weapons/skins', 'https://valorant-api.com/v1/weapons/skins', async a => {
   const tiers = Object.fromEntries((await get('https://valorant-api.com/v1/contenttiers')).data.map(t => [t.uuid, '#' + t.highlightColor.slice(0, 6)]));
-  return Object.fromEntries(a.data.flatMap(s => s.levels.map(l => [l.uuid, { n: s.displayName, i: l.displayIcon || s.displayIcon, c: tiers[s.contentTierUuid] }])));
+  return Object.fromEntries(a.data.flatMap(s => s.levels.map(l => [l.uuid, { n: s.displayName, i: l.displayIcon || s.displayIcon, c: tiers[s.contentTierUuid], s: s.uuid }])));
 }, () => (skins = null)));
 const shopHist = acc => JSON.parse(localStorage.getItem('atShop:' + acc.toLowerCase()) || '[]');
 // Saves the shop when its offers differ from the last one kept. Returns the history and today's [skin, price] offers.
@@ -1177,7 +1177,7 @@ const saveShop = d => {
   if (ids.length && hist[0]?.s.join() !== ids.join()) { hist.unshift({ t: Date.now(), s: ids, p: offers.map(o => o[1]) }); localStorage.setItem('atShop:' + d.account.toLowerCase(), JSON.stringify(hist.slice(0, 365))); }
   return { hist, offers };
 };
-const skinCard = (m, id, price, extra = '') => { const s = m[id] || { n: 'Unknown skin' }; return `<div class="skin" style="--c:${s.c || 'var(--gray)'}">${s.i ? `<img src="${esc(s.i)}" alt="" loading="lazy">` : ''}<b>${esc(s.n)}</b><span class="mono">${price != null ? price.toLocaleString() + ' VP' : ''}${extra}</span></div>`; };
+const skinCard = (m, id, price, extra = '') => { const s = m[id] || { n: 'Unknown skin' }; return `<div class="skin" style="--c:${s.c || 'var(--gray)'}"${s.s ? ` data-act="skin" data-id="${s.s}" role="button" tabindex="0" title="See upgrades and animations"` : ''}>${s.i ? `<img src="${esc(s.i)}" alt="" loading="lazy">` : ''}<b>${esc(s.n)}</b><span class="mono">${price != null ? price.toLocaleString() + ' VP' : ''}${extra}</span></div>`; };
 async function shopPage(ctx, pick) {
   head('Valorant shop', [['Library'], ['Valorant shop']], 'var(--valorant)');
   if (!isApp) return (view().innerHTML = '<div class="panel empty">The shop checker needs the All Tracker PC app (it uses your signed-in Riot Client).</div>');
@@ -1207,6 +1207,21 @@ async function shopPage(ctx, pick) {
     ${night.length ? `<div class="sec"><span class="label">Night market</span><span class="dim">${left(d.night.BonusStoreRemainingDurationInSeconds)}</span></div>
       <div class="shop">${night.map(o => skinCard(m, o.Offer?.Rewards?.[0]?.ItemID, o.DiscountCosts?.[VP], ` · <s>${(o.Offer?.Cost?.[VP] ?? 0).toLocaleString()}</s> −${o.DiscountPercent}%`)).join('')}</div>` : ''}
 ${histTable(m, hist)}`;
+}
+// Skin viewer: every upgrade level and chroma with its in-game video (or render when Riot has none). Fetched on open, not cached.
+async function skinView(id) {
+  const dl = $('#skinDlg'), s = (await get('https://valorant-api.com/v1/weapons/skins/' + id)).data;
+  const lvl = s.levels.map((l, i) => ({ t: i ? `Level ${i + 1} · ${(l.levelItem || '').split('::')[1]?.replace(/([a-z])([A-Z])/g, '$1 $2') || 'Upgrade'}` : 'Base', v: l.streamedVideo, img: l.displayIcon || s.displayIcon }));
+  const chr = s.chromas.map((c, i) => ({ t: c.displayName.replace(/^[\s\S]*\(|\)\s*$/g, '').replace(s.displayName, '').trim() || 'Standard', v: i ? c.streamedVideo : null, img: c.fullRender || c.displayIcon, sw: c.swatch }));
+  const media = o => o.v ? `<video src="${esc(o.v)}" autoplay loop muted playsinline controls></video>` : `<img src="${esc(o.img || '')}" alt="">`;
+  dl.innerHTML = `<form method="dialog"><button class="ib" aria-label="Close">${icon('x')}</button></form><h2>${esc(s.displayName)}</h2><div class="sv-media">${media(lvl.find(l => l.v) || lvl[0])}</div>
+    <div class="label">Upgrades</div><div class="sv-row">${lvl.map((l, i) => `<button class="btn${l === (lvl.find(x => x.v) || lvl[0]) ? ' pri' : ''}" data-m="l${i}">${esc(l.t)}${l.v ? ' ▶' : ''}</button>`).join('')}</div>
+    ${chr.length > 1 ? `<div class="label">Variants</div><div class="sv-row">${chr.map((c, i) => `<button class="btn sv-chroma" data-m="c${i}" title="${esc(c.t)}">${c.sw ? `<img src="${esc(c.sw)}" alt="">` : ''}${esc(c.t)}${c.v ? ' ▶' : ''}</button>`).join('')}</div>` : ''}`;
+  dl.onclick = e => { const b = e.target.closest('[data-m]'); if (e.target === dl) return dl.close(); if (!b) return;
+    dl.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('pri', x === b)); const m = b.dataset.m;
+    dl.querySelector('.sv-media').innerHTML = media((m[0] === 'l' ? lvl : chr)[+m.slice(1)]); };
+  dl.onclose = () => (dl.innerHTML = ''); // stops the video
+  dl.showModal();
 }
 const histTable = (m, hist) => `<div class="sec"><span class="label">Shop history</span><span class="dim">${hist.length} shop${hist.length === 1 ? '' : 's'} saved</span></div>
   <div class="panel tbl-wrap"><table class="tbl"><tbody>${hist.map(h => `<tr><td class="mono" style="width:120px">${date(h.t)}</td><td><div class="shop mini">${h.s.map((id, i) => skinCard(m, id, h.p?.[i])).join('')}</div></td></tr>`).join('')}</tbody></table></div>
@@ -1526,7 +1541,8 @@ $('#pal').onclick = e => e.target === $('#pal') && $('#pal').close();
 document.addEventListener('keydown', e => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || $('#pal').open;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); return $('#pal').open ? $('#pal').close() : palOpen(); }
-  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Enter' && document.activeElement?.matches('.skin[data-act]')) return document.activeElement.click();
+  if (typing || e.ctrlKey || e.metaKey || e.altKey || $('#skinDlg').open) return;
   if (e.key === '/') { e.preventDefault(); palOpen(); }
   else if (/^[1-9]$/.test(e.key) && flatNav[+e.key - 1]) go(flatNav[+e.key - 1][1]);
   else if (e.key.toLowerCase() === 'r') refreshAll(false);
@@ -1561,6 +1577,7 @@ document.addEventListener('click', async e => {
       case 'lookup': return lookup();
       case 'clear-recent': localStorage.removeItem(RECENT); return route();
       case 'compare': return compare(b.dataset.g, b.dataset.id, b);
+      case 'skin': return skinView(b.dataset.id);
       case 'test': return testConn(b.dataset.g, $('#t-' + b.dataset.g));
       case 'update-check': return updateCheck(false);
       case 'update-install': return installUpdate();

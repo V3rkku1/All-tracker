@@ -23,7 +23,7 @@ jobs:
           echo "VERSION=$v" >> "$GITHUB_ENV"
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != Cargo $v"; exit 1; }
-          elif gh release view "v$v" >/dev/null 2>&1; then
+          elif gh release view "v$v" --json assets --jq '.assets[].name' 2>/dev/null | grep -q setup.exe; then
             echo "v$v already released, skipping"; echo "skip=1" >> "$GITHUB_OUTPUT"
           fi
       - run: cargo test --release
@@ -39,11 +39,18 @@ jobs:
         shell: bash
         run: |
           choco install nsis -y --no-progress
-          "/c/Program Files (x86)/NSIS/makensis.exe" -DVERSION=$VERSION -DEXE=../desktop/target/release/all-tracker.exe installer/setup.nsi
+          "/c/Program Files (x86)/NSIS/makensis.exe" -DVERSION=$VERSION -DEXE="$(cygpath -w "$PWD/desktop/target/release/all-tracker.exe")" installer/setup.nsi
           cp desktop/target/release/all-tracker.exe "AllTracker-$VERSION-portable.exe"
       - name: Publish
         if: steps.v.outputs.skip != '1'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$VERSION" "installer/AllTracker-$VERSION-setup.exe" "AllTracker-$VERSION-portable.exe" --title "All Tracker $VERSION" --target "$GITHUB_SHA" --generate-notes
+        run: |
+          files=("installer/AllTracker-$VERSION-setup.exe" "AllTracker-$VERSION-portable.exe")
+          # A release made by hand in the GitHub UI has no files: add them instead of failing on create.
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" "${files[@]}" --clobber
+          else
+            gh release create "v$VERSION" "${files[@]}" --title "All Tracker $VERSION" --target "$GITHUB_SHA" --generate-notes
+          fi

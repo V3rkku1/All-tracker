@@ -12,6 +12,10 @@ const ICONS = {
   download: '<path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/>', refresh: '<path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/>',
   ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   terminal: '<path d="m5 7 5 5-5 5M12 18h7"/>', save: '<path d="M5 3h11l3 3v15H5zM8 3v6h8V3M8 21v-7h8v7"/>', upload: '<path d="M12 20V8m0 0-4 4m4-4 4 4M5 4h14"/>',
+  up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>', eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeoff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.9M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+  sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+  grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
   star: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>', back: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
   grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
   target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>', val: '<path d="M4 5l8 14 3-5M14 5h6l-4 7"/>',
@@ -43,9 +47,16 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valRegion: 'eu', henrikKey: '', dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, theme: 'dark', repKeepDays: 0 };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valRegion: 'eu', henrikKey: '', dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {} };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
-const theme = () => (document.documentElement.dataset.theme = S.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : S.theme);
+const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite' };
+const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
+const theme = () => {
+  const r = document.documentElement;
+  r.dataset.theme = S.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : S.theme;
+  r.style.setProperty('--blue', ACCENT_HEX[S.accent] || ''); // empty = theme default blue
+  r.classList.toggle('compact', S.density === 'compact'); r.classList.toggle('mini', !!S.sideMini); r.classList.toggle('square', S.corners === 'square');
+};
 export const saveS = () => { localStorage.setItem('at2', JSON.stringify(S)); theme(); };
 theme(); matchMedia('(prefers-color-scheme: light)').onchange = theme;
 
@@ -89,7 +100,7 @@ async function swr(ctx, k, fn, ttl, paint, persist = true) {
 }
 let lastSync = 0;
 const markSync = t => { lastSync = t; syncText(); };
-const syncText = () => { $('#sync').textContent = lastSync ? 'synced ' + ago(lastSync) : ''; $('#refreshBtn').hidden = !/^#\/(cs2|valorant|deadlock|p\/.*)?$|^$/.test(location.hash); };
+const syncText = () => { $('#sync').textContent = lastSync ? 'synced ' + ago(lastSync) : ''; $('#refreshBtn').hidden = $('#editBtn').hidden = !/^#\/(cs2|valorant|deadlock|p\/.*)?$|^$/.test(location.hash); if ($('#editBtn').hidden && editMode) { editMode = false; $('#editBtn').classList.remove('on'); } };
 setInterval(syncText, 5000);
 function paintErr(e) {
   view().innerHTML = `<div class="panel empty"><div class="err">${esc(e.message)}</div><a class="btn" href="#/settings">Check settings</a></div>`;
@@ -254,7 +265,29 @@ function head(title, crumbs = [], accent = 'var(--blue)') {
   document.documentElement.style.setProperty('--accent', accent);
   document.title = title + ' · All Tracker';
 }
-const readouts = tiles => `<div class="readouts" style="--n:${tiles.length % 4 === 0 || tiles.length > 6 ? 4 : tiles.length % 3 === 0 ? 3 : Math.min(tiles.length, 4)}">${tiles.map(([k, v, u, s]) => `<div class="ro"><div class="k">${esc(k)}</div><div><div class="v">${esc(v)}${u ? `<small>${esc(u)}</small>` : ''}</div>${s ? `<div class="s">${esc(s)}</div>` : ''}</div></div>`).join('')}</div>`;
+const readouts = (all, key) => {
+  const hid = (key && S.hideTiles[key]) || [], tiles = editMode ? all : all.filter(t => !hid.includes(t[0]));
+  return `<div class="readouts" style="--n:${tiles.length % 4 === 0 || tiles.length > 6 ? 4 : tiles.length % 3 === 0 ? 3 : Math.min(tiles.length, 4)}">${tiles.map(([k, v, u, s]) => `<div class="ro${hid.includes(k) ? ' off' : ''}">${editMode && key ? `<button class="ib tile-t" data-act="tile-toggle" data-key="${esc(key)}" data-k="${esc(k)}" title="${hid.includes(k) ? 'Show' : 'Hide'} tile" aria-label="${hid.includes(k) ? 'Show' : 'Hide'} ${esc(k)}">${icon(hid.includes(k) ? 'eyeoff' : 'eye')}</button>` : ''}<div class="k">${esc(k)}</div><div><div class="v">${esc(v)}${u ? `<small>${esc(u)}</small>` : ''}</div>${s ? `<div class="s">${esc(s)}</div>` : ''}</div></div>`).join('')}</div>`;
+};
+// ---------- customisable layout: per-page section order + hidden sections, edited in place.
+let editMode = false;
+const lay = key => ((S.layouts[key] ??= { order: [], hidden: [] }));
+function blocks(key, list) { // list: [[id, label, html]]; empty html = section not available
+  const L = lay(key), at = id => { const i = L.order.indexOf(id); return i < 0 ? 100 + list.findIndex(b => b[0] === id) : i; };
+  const items = list.filter(b => b[2]).sort((a, b) => at(a[0]) - at(b[0])).map(([id, label, html]) => {
+    const off = L.hidden.includes(id); if (off && !editMode) return '';
+    return `<section class="blk${off ? ' off' : ''}" data-blk="${id}"${editMode ? ' draggable="true"' : ''}>${editMode ? `<div class="blk-bar"><span class="grip" title="Drag to move">${icon('grip')}</span><b>${esc(label)}</b><span class="grow"></span>${ib('up', 'blk-up', 'Move up')}${ib('down', 'blk-down', 'Move down')}<button class="btn" data-act="blk-hide">${icon(off ? 'eye' : 'eyeoff')} ${off ? 'Show' : 'Hide'}</button></div>` : ''}${html}</section>`;
+  }).join('');
+  return `${editMode ? `<div class="edit-bar">${icon('sliders')}<span class="grow">Customising: drag sections or use the arrows, hide what you don't need, tap the eye on a stat tile to hide it.</span><button class="btn" data-act="lay-reset" data-key="${key}">Reset</button><button class="btn pri" data-act="lay-edit">Done</button></div>` : ''}<div class="blks" data-lay="${key}">${items}</div>`;
+}
+const saveOrder = el => { const box = el.closest('.blks'); lay(box.dataset.lay).order = [...box.children].map(x => x.dataset.blk); saveS(); };
+let dragEl = null;
+document.addEventListener('dragstart', e => { dragEl = e.target.closest?.('.blk[draggable]'); if (dragEl) { dragEl.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; } });
+document.addEventListener('dragover', e => {
+  const t = e.target.closest?.('.blk'); if (!dragEl || !t || t === dragEl || t.parentNode !== dragEl.parentNode) return;
+  e.preventDefault(); const r = t.getBoundingClientRect(); t.parentNode.insertBefore(dragEl, e.clientY > r.top + r.height / 2 ? t.nextSibling : t);
+});
+document.addEventListener('dragend', () => { if (dragEl) { dragEl.classList.remove('drag'); saveOrder(dragEl); dragEl = null; } });
 const formStrip = ms => `<div class="form" title="Oldest to newest">${ms.slice(0, 20).reverse().map(m => `<i class="${m.res}"></i>`).join('')}</div>`;
 // Per-match metric series, oldest first. Points with missing data are dropped.
 const ser = (ms, label, fn, dg = 0) => ({ label, dg, pts: ms.map(m => ({ v: fn(m), res: m.res, title: m.title, t: m.t })).filter(x => Number.isFinite(x.v)).reverse() });
@@ -386,18 +419,17 @@ function gamePage(ctx, g, rawId, me) {
   return swr(ctx, `prof:${g}:${id}`, () => P[g].profile(id), me ? S.refresh : 300, d => {
     if (me) checkNew(g, d);
     const tr = tracker(g, g === 'cs2' ? id : g === 'deadlock' ? id : d.name);
-    view().innerHTML = `
+    view().innerHTML = blocks('g:' + g, [['hero', 'Profile', `
       <div class="prof hero">${d.avatar ? `<img class="av" src="${esc(d.avatar)}" alt="">` : `<div class="av" data-sid="${esc(id)}" data-k="av"></div>`}
         <div><div class="name">${esc(d.name)}<span data-sid="${esc(id)}" data-k="vac"></span></div><div class="meta">${esc(d.rankSub)}</div></div>
-        <div class="acts">${me ? '' : `<button class="btn" data-act="compare" data-g="${g}" data-id="${esc(id)}">Compare with me</button>`}<a class="btn" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(tr.name)}</a></div></div>
-      ${readouts(d.tiles)}
-      <div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Performance</span></div>${chart(d.series)}</div>
-        <div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Form · last ${Math.min(d.matches.length, 20)}</span><span class="mono mut" style="font-size:12px">${d.matches.slice(0, 20).filter(m => m.res === 'W').length}W ${d.matches.slice(0, 20).filter(m => m.res === 'L').length}L</span></div>${formStrip(d.matches)}${formStats(d.matches)}</div></div>
-      ${skillsPanel(d.skills)}
-      ${breakdown(g, d.matches)}
-      <div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard</span></div>
-      ${matchTable(g, d.matches, statLabel[g])}
-      ${d.mates?.length ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : ''}`;
+        <div class="acts">${me ? '' : `<button class="btn" data-act="compare" data-g="${g}" data-id="${esc(id)}">Compare with me</button>`}<a class="btn" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(tr.name)}</a></div></div>`],
+      ['stats', 'Stat tiles', readouts(d.tiles, g)],
+      ['perf', 'Performance & form', `<div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Performance</span></div>${chart(d.series)}</div>
+        <div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Form · last ${Math.min(d.matches.length, 20)}</span><span class="mono mut" style="font-size:12px">${d.matches.slice(0, 20).filter(m => m.res === 'W').length}W ${d.matches.slice(0, 20).filter(m => m.res === 'L').length}L</span></div>${formStrip(d.matches)}${formStats(d.matches)}</div></div>`],
+      ['skills', 'Skills', skillsPanel(d.skills)],
+      ['maps', g === 'deadlock' ? 'Heroes' : g === 'valorant' ? 'Maps & agents' : 'Maps', breakdown(g, d.matches)],
+      ['matches', 'Matches', `<div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard</span></div>${matchTable(g, d.matches, statLabel[g])}`],
+      ['mates', 'Played with recently', d.mates?.length ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']]);
     steamFill(g); wireChart(d.series); countUp();
   });
 }
@@ -492,11 +524,12 @@ function overview(ctx) {
       return s.length ? `<tr><td><span class="tag gtag" style="--c:${GAMES[g].c}">${GAMES[g].name}</span></td><td class="mono r">${s.length}</td><td class="mono r"><span class="w">${W}</span> – <span class="l">${L}</span></td><td class="mono r">${kd(sum(s, m => m.k), sum(s, m => m.d))}</td><td class="mono r">${rr == null ? '—' : `<span class="${rr >= 0 ? 'w' : 'l'}">${rr > 0 ? '+' : ''}${rr} RR</span>`}</td></tr>` : '';
     }).join('');
     recent.sort((a, b) => b.t - a.t);
-    view().innerHTML = `<div class="ov">${cards.join('')}</div>
+    view().innerHTML = blocks('ov', [['cards', 'Game cards', `<div class="ov">${cards.join('')}</div>`], ['session', 'Session', `
       <div class="sec"><span class="label">Session · since ${new Date(since).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span><span class="mono" style="font-size:12px"><span class="w">${sW}W</span> <span class="l">${sL}L</span></span></div>
       ${sess ? `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Game</th><th class="r">Matches</th><th class="r">W – L</th><th class="r">K/D</th><th class="r">Rank change</th></tr></thead><tbody>${sess}</tbody></table></div>` : '<div class="panel empty">No matches this session yet. Go play.</div>'}
+`], ['recent', 'Recent activity', `
       <div class="sec"><span class="label">Recent activity</span></div>
-      ${recent.length ? `<div class="panel tbl-wrap"><table class="tbl"><tbody>${recent.slice(0, 10).map(m => `<tr class="click" data-href="#/${m.g}/match/${encodeURIComponent(m.id)}"><td class="res"><i class="${m.res}"></i></td><td style="width:100px"><span class="tag gtag" style="--c:${GAMES[m.g].c}">${GAMES[m.g].name}</span></td><td class="main">${esc(m.title)}</td><td class="r mono">${esc(m.score)}</td><td class="r mono">${m.k ?? '—'}/${m.d ?? '—'}/${m.a ?? '—'}</td><td class="r dim">${ago(m.t)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="panel empty">Nothing yet</div>'}`;
+      ${recent.length ? `<div class="panel tbl-wrap"><table class="tbl"><tbody>${recent.slice(0, 10).map(m => `<tr class="click" data-href="#/${m.g}/match/${encodeURIComponent(m.id)}"><td class="res"><i class="${m.res}"></i></td><td style="width:100px"><span class="tag gtag" style="--c:${GAMES[m.g].c}">${GAMES[m.g].name}</span></td><td class="main">${esc(m.title)}</td><td class="r mono">${esc(m.score)}</td><td class="r mono">${m.k ?? '—'}/${m.d ?? '—'}/${m.a ?? '—'}</td><td class="r dim">${ago(m.t)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="panel empty">Nothing yet</div>'}`]]);
   };
   paint();
   const due = Object.keys(GAMES).filter(ready);
@@ -654,6 +687,11 @@ function settingsPage(ctx) {
       <label class="field"><span>CS2</span>${sel('trackCs2', tr('cs2'))}</label><label class="field"><span>Valorant</span>${sel('trackVal', tr('valorant'))}</label><label class="field"><span>Deadlock</span>${sel('trackDl', tr('deadlock'))}</label></div></div>
     <div class="set"><div><h3>General</h3><p>Look, refresh speed and when a session day starts.</p></div><div class="fields">
       <label class="field"><span>Appearance</span>${sel('theme', { dark: 'Dark', light: 'Light', system: 'Match system' })}</label>
+      <label class="field"><span>Accent colour</span>${sel('accent', ACCENTS)}</label>
+      <label class="field"><span>Density</span>${sel('density', { comfortable: 'Comfortable', compact: 'Compact' })}</label>
+      <label class="field"><span>Corners</span>${sel('corners', { round: 'Rounded', square: 'Square' })}</label>
+      <label class="field"><span>Icon-only sidebar</span><input type="checkbox" class="switch" data-k="sideMini" ${S.sideMini ? 'checked' : ''}></label>
+      <div class="field"><span>Page layouts</span><div class="row-flex"><span class="hint grow">Use the customise button on the overview or a game page.</span><button class="btn" data-act="lay-reset-all">Reset all layouts</button></div></div>
       <label class="field"><span>Auto refresh</span>${sel('refresh', { 30: 'Every 30 seconds', 60: 'Every minute', 120: 'Every 2 minutes', 300: 'Every 5 minutes' })}</label>
       <label class="field"><span>Session resets at</span>${sel('resetHour', Object.fromEntries([0, 3, 4, 5, 6, 8].map(h => [h, String(h).padStart(2, '0') + ':00'])))}</label></div></div>
     ${isApp ? `<div class="set"><div><h3>App</h3><p>Updates come from GitHub releases.</p></div><div class="fields">
@@ -768,7 +806,7 @@ function nav() {
   $('#nav').innerHTML = NAV.map(([sec, items]) => (sec ? `<div class="nav-sec">${sec}</div>` : '<div style="height:8px"></div>') + items.map(([t, href, g, ic, col]) => {
     n++;
     const on = href === '#/' ? h === '#/' || h === '' : h === href || h.startsWith(href + '/') || (href === '#/players' && h.startsWith('#/p/'));
-    return `<a class="nav-i${on ? ' on' : ''}" href="${href}" style="--c:${g ? GAMES[g].c : col}"><span class="tile">${icon(ic)}</span><span class="grow">${t}</span>${live[g] ? '<span class="dot" title="Live"></span>' : ''}<kbd>${n}</kbd></a>`;
+    return `<a class="nav-i${on ? ' on' : ''}" href="${href}" title="${t}" aria-label="${t}" style="--c:${g ? GAMES[g].c : col}"><span class="tile">${icon(ic)}</span><span class="grow">${t}</span>${live[g] ? '<span class="dot" title="Live"></span>' : ''}<kbd>${n}</kbd></a>`;
   }).join('')).join('');
 }
 const go = h => { location.hash = h; };
@@ -837,6 +875,12 @@ document.addEventListener('click', async e => {
   try {
     switch (act) {
       case 'palette': return palOpen();
+      case 'lay-edit': editMode = !editMode; $('#editBtn').classList.toggle('on', editMode); return route(true);
+      case 'lay-reset': delete S.layouts[b.dataset.key]; if (b.dataset.key.startsWith('g:')) delete S.hideTiles[b.dataset.key.slice(2)]; saveS(); return route(true);
+      case 'lay-reset-all': S.layouts = {}; S.hideTiles = {}; saveS(); return toast('Layouts reset');
+      case 'blk-hide': { const blk = b.closest('.blk'), L = lay(blk.parentNode.dataset.lay), id = blk.dataset.blk; L.hidden = L.hidden.includes(id) ? L.hidden.filter(x => x !== id) : [...L.hidden, id]; saveS(); return route(true); }
+      case 'blk-up': case 'blk-down': { const blk = b.closest('.blk'), sib = act === 'blk-up' ? blk.previousElementSibling : blk.nextElementSibling; if (!sib) return; blk.parentNode.insertBefore(blk, act === 'blk-up' ? sib : sib.nextSibling); saveOrder(blk); return; }
+      case 'tile-toggle': { const h = (S.hideTiles[b.dataset.key] ??= []), k = b.dataset.k; S.hideTiles[b.dataset.key] = h.includes(k) ? h.filter(x => x !== k) : [...h, k]; saveS(); return route(true); }
       case 'refresh': return refreshAll(false);
       case 'lookup': return lookup();
       case 'clear-recent': localStorage.removeItem(RECENT); return route();
@@ -882,6 +926,7 @@ async function compare(g, id) {
 
 // ---------- boot
 $('#refreshBtn').innerHTML = icon('refresh');
+$('#editBtn').innerHTML = icon('sliders');
 $('#sideFoot').textContent = isApp ? '' : 'web version';
 if (isApp) api('/app').then(a => { if (!$('#sideFoot').innerHTML.includes('update')) $('#sideFoot').textContent = 'v' + a.version; }).catch(() => {});
 route();

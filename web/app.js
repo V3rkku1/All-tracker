@@ -565,6 +565,7 @@ function gamePage(ctx, g, rawId, me) {
       ['skills', 'Skills', skillsPanel(d.skills)],
       ['builds', 'Usual builds', g === 'deadlock' && d.matches.length ? '<div id="dlb"></div>' : ''],
       ['records', 'All-time records', me ? records(g, all) : ''],
+      ['activity', 'Activity', me ? activity(all) : ''],
       ['maps', g === 'deadlock' ? 'Heroes' : 'Maps', breakdown(g, all)],
       ['arsenal', 'Agents & weapons', g === 'valorant' ? arsenal(all) : ''],
       ['matches', 'Matches', `<div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard</span></div>${matchTable(g, d.matches, statLabel[g])}`],
@@ -669,6 +670,43 @@ function records(g, all) {
     <div class="rec"><div class="panel pad tot">${tot.map(([k, v, s]) => `<div><span class="dim">${esc(k)}</span><b>${esc(v)}</b><small class="dim">${esc(s)}</small></div>`).join('')}</div>
     <div class="panel recs">${recs.map(([k, v, m]) => `<div class="${m ? 'click' : ''}"${m ? ` data-href="#/${g}/match/${encodeURIComponent(m.id)}"` : ''}>${icon('star')}<span>${esc(k)}</span><b class="mono">${esc(v)}</b><small class="dim">${m ? esc(at(m)) : 'saved matches'}</small></div>`).join('')}</div></div>`;
 }
+// Activity: year heatmap (colour = won/lost most that day, strength = games) + win rate by weekday and time of day.
+const dayKey = t => new Date(t).toDateString();
+function bucket(ms, fn, labels) {
+  const b = labels.map(l => ({ l, n: 0, w: 0 }));
+  for (const m of ms) { const r = b[fn(new Date(m.t))]; r.n++; r.w += m.res === 'W'; }
+  const top = b.filter(r => r.n >= 3).reduce((a, r) => (!a || r.w / r.n > a.w / a.n ? r : a), null);
+  return { top, html: b.map(r => `<div class="sb${r === top ? ' best' : ''}"><div class="row-flex" style="justify-content:space-between"><span>${r.l}</span><b class="mono">${r.n ? Math.round(r.w / r.n * 100) + '%' : '—'}<small> · ${r.n} games</small></b></div><div class="sb-t"><i style="width:${r.n ? (r.w / r.n * 100).toFixed(1) : 0}%;background:${r.n && r.w * 2 >= r.n ? 'var(--win)' : 'var(--loss)'}"></i></div></div>`).join('') };
+}
+function activity(all) {
+  if (all.length < 5) return '';
+  const day = {};
+  for (const m of all) { const r = (day[dayKey(m.t)] ??= { n: 0, w: 0 }); r.n++; r.w += m.res === 'W'; }
+  const max = Math.max(...Object.values(day).map(r => r.n)), end = new Date(), d = new Date(end);
+  d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - 7 * 52 - d.getDay()); // start on a Sunday, 53 columns
+  let cells = '', played = 0;
+  for (; d <= end; d.setDate(d.getDate() + 1)) {
+    const r = day[d.toDateString()], t = d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+    if (r) played++;
+    cells += r ? `<i style="--c:${r.w * 2 >= r.n ? 'var(--win)' : 'var(--loss)'};--o:${Math.round(30 + 70 * r.n / max)}%" title="${t}: ${r.n} game${r.n > 1 ? 's' : ''}, ${r.w}W ${r.n - r.w}L"></i>` : `<i title="${t}"></i>`;
+  }
+  const wd = bucket(all, x => (x.getDay() + 6) % 7, ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']), tod = bucket(all, x => x.getHours() / 6 | 0, ['Night (0–6)', 'Morning (6–12)', 'Afternoon (12–18)', 'Evening (18–24)']);
+  const best = wd.top && tod.top ? `You win most on <b>${wd.top.l}s</b> and in the <b>${tod.top.l.split(' ')[0].toLowerCase()}</b>.` : 'Play a few more games to find your best time.';
+  return `<div class="sec"><span class="label">Activity</span><span class="dim" style="font-size:12px">${played} days played in the last year</span></div>
+    <div class="panel pad"><div class="heat">${cells}</div><div class="heat-k dim"><span><i style="--c:var(--win);--o:100%"></i> won most</span><span><i style="--c:var(--loss);--o:100%"></i> lost most</span><span>stronger = more games</span></div></div>
+    <div class="sec"><span class="label">Best time to play</span><span class="mut" style="font-size:13px">${best}</span></div>
+    <div class="charts bd" style="--g:2"><div class="panel pad sbs one">${wd.html}</div><div class="panel pad sbs one">${tod.html}</div></div>`;
+}
+// Week recap: last 7 days vs the 7 before, per game, from saved history.
+function weekRecap() {
+  const now = Date.now(), wk = 7 * 864e5, dl = (a, b, dg, u = '') => b == null || a == null ? '' : `<span class="delta ${a >= b ? 'w' : 'l'}">${a >= b ? '▲' : '▼'} ${Math.abs(a - b).toFixed(dg)}${u}</span>`;
+  const st = ms => ms.length ? { n: ms.length, wr: ms.filter(m => m.res === 'W').length / ms.length * 100, kd: sum(ms, m => m.k) / Math.max(sum(ms, m => m.d), 1) } : null;
+  const rows = Object.keys(GAMES).filter(ready).map(g => {
+    const h = hist(g), a = st(h.filter(m => m.t > now - wk)), b = st(h.filter(m => m.t <= now - wk && m.t > now - 2 * wk));
+    return a || b ? `<tr class="click" data-href="#/${g}"><td><span class="tag gtag" style="--c:${GAMES[g].c}">${GAMES[g].name}</span></td><td class="mono r">${a?.n ?? 0} <small class="dim">/ ${b?.n ?? 0}</small></td><td class="mono r">${a ? f(a.wr) + '%' : '—'} ${dl(a?.wr, b?.wr, 0, '%')}</td><td class="mono r">${a ? f(a.kd, 2) : '—'} ${dl(a?.kd, b?.kd, 2)}</td></tr>` : '';
+  }).join('');
+  return rows ? `<div class="sec"><span class="label">This week</span><span class="dim" style="font-size:12px">last 7 days vs the 7 before</span></div><div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Game</th><th class="r">Matches</th><th class="r">Win rate</th><th class="r">K/D</th></tr></thead><tbody>${rows}</tbody></table></div>` : '';
+}
 // Valorant agents (with round stats) and kills by weapon.
 function arsenal(ms) {
   if (ms.length < 2) return '';
@@ -682,7 +720,7 @@ function arsenal(ms) {
     <div class="panel pad sbs">${wl.length ? wl.map(([w, n]) => `<div class="sb"><div class="row-flex" style="justify-content:space-between"><span>${esc(w)}</span><b class="mono">${n}<small> · ${Math.round(n / tk * 100)}%</small></b></div><div class="sb-t"><i style="width:${(n / wl[0][1] * 100).toFixed(1)}%;background:var(--accent)"></i></div></div>`).join('') : '<span class="dim">No weapon data yet</span>'}</div></div>`;
 }
 
-const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'goals']], ['matches', 'Matches', ['matches', 'mates']], ['stats', 'Stats', ['deep', 'skills', 'arsenal', 'builds', 'maps']], ['all', 'All-time', ['records']]];
+const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'goals']], ['matches', 'Matches', ['matches', 'mates']], ['stats', 'Stats', ['deep', 'skills', 'arsenal', 'builds', 'maps']], ['all', 'All-time', ['records', 'activity']]];
 // ---------- stat board: 4 headline cards (value, trend vs earlier, sparkline) + compact chips for the rest.
 const BIG = { cs2: ['K/D', 'ADR', 'HS', 'Win rate'], valorant: ['K/D', 'ACS', 'HS', 'Win rate'], deadlock: ['K/D', 'Souls/min', 'KDA', 'Win rate'] };
 const SPK = { HS: 'HS %' };
@@ -799,14 +837,14 @@ function overview(ctx) {
   head('Overview', [['All Tracker']]);
   const paint = () => {
     if (!ctx.alive()) return;
-    const since = sessionStart(), cards = [], recent = [];
+    const since = sessionStart(), cards = [], recent = [], sessM = [];
     let sW = 0, sL = 0;
     const sess = Object.keys(GAMES).map(g => {
       const d = ready(g) && cget(`prof:${g}:${myId(g)}`)?.data;
       if (!ready(g)) { cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/settings"><div class="top"><span class="label">${GAMES[g].name}</span><span class="tag">set up</span></div><div class="mut">Connect your account in settings.</div></a>`); return ''; }
       if (!d) { cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/${g}"><div class="top"><span class="label">${GAMES[g].name}</span></div><div class="skel" style="width:50%;height:20px"></div><div class="skel"></div></a>`); return ''; }
       const l20 = d.matches.slice(0, 20), s = d.matches.filter(m => m.t >= since), W = s.filter(m => m.res === 'W').length, L = s.filter(m => m.res === 'L').length;
-      sW += W; sL += L;
+      sW += W; sL += L; sessM.push(...s);
       d.matches.slice(0, 5).forEach(m => recent.push({ ...m, g }));
       cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/${g}"><div class="top"><span class="label" style="color:${GAMES[g].c}">${GAMES[g].name}</span>${live[g] ? '<span class="live-h">live</span>' : `<span class="dim mono" style="font-size:11px">${l20[0] ? ago(l20[0].t) : ''}</span>`}</div>
         <div><div class="rank">${g === 'valorant' ? rankImg(d.rank) : ''}${esc(d.rank)}</div><div class="mono dim" style="font-size:12px">${esc(d.name)}</div></div>
@@ -815,12 +853,15 @@ function overview(ctx) {
       const rr = g === 'valorant' && d.rr ? sum(d.rr.filter(x => x.t >= since), x => x.d) : null;
       return s.length ? `<tr><td><span class="tag gtag" style="--c:${GAMES[g].c}">${GAMES[g].name}</span></td><td class="mono r">${s.length}</td><td class="mono r"><span class="w">${W}</span> – <span class="l">${L}</span></td><td class="mono r">${kd(sum(s, m => m.k), sum(s, m => m.d))}</td><td class="mono r">${rr == null ? '—' : `<span class="${rr >= 0 ? 'w' : 'l'}">${rr > 0 ? '+' : ''}${rr} RR</span>`}</td></tr>` : '';
     }).join('');
-    recent.sort((a, b) => b.t - a.t);
-    view().innerHTML = blocks('ov', [['cards', 'Game cards', `<div class="ov">${cards.join('')}</div>`],
-      ['friends', 'Friends', S.friends.length ? `<div class="sec"><span class="label">Friends</span><a class="dim" href="#/players" style="font-size:12px">Players</a></div>${friendsGrid()}` : ''], ['session', 'Session', `
+    recent.sort((a, b) => b.t - a.t); sessM.sort((a, b) => b.t - a.t);
+    const ri = sessM.findIndex(m => m.res !== sessM[0].res), run = ri < 0 ? sessM.length : ri; // current streak this session, all games
+    const mood = run >= 3 && sessM[0].res === 'L' ? `<div class="note l">${run} losses in a row. Take five: water, stretch, then queue again.</div>` : run >= 3 && sessM[0].res === 'W' ? `<div class="note w">${run} wins in a row. You're on fire, keep it going.</div>` : '';
+    const none = !Object.keys(GAMES).some(ready);
+    view().innerHTML = blocks('ov', [['cards', 'Game cards', none ? `<div class="panel welcome"><div class="brand-mark"></div><h2>Welcome to All Tracker</h2><p class="mut">Connect CS2, Valorant or Deadlock to see your rank, form, sessions and every match in one place.</p><div class="row-flex">${Object.keys(GAMES).map(g => `<a class="btn" style="--c:${GAMES[g].c}" href="#/settings"><i class="gdot"></i>${GAMES[g].name}</a>`).join('')}</div></div>` : `<div class="ov">${cards.join('')}</div>`],
+      ['friends', 'Friends', S.friends.length ? `<div class="sec"><span class="label">Friends</span><a class="dim" href="#/players" style="font-size:12px">Players</a></div>${friendsGrid()}` : ''], ['session', 'Session', none ? '' : `
       <div class="sec"><span class="label">Session · since ${new Date(since).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span><span class="mono" style="font-size:12px"><span class="w">${sW}W</span> <span class="l">${sL}L</span></span></div>
-      ${sess ? `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Game</th><th class="r">Matches</th><th class="r">W – L</th><th class="r">K/D</th><th class="r">Rank change</th></tr></thead><tbody>${sess}</tbody></table></div>` : '<div class="panel empty">No matches this session yet. Go play.</div>'}
-`], ['recent', 'Recent activity', `
+      ${mood}${sess ? `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Game</th><th class="r">Matches</th><th class="r">W – L</th><th class="r">K/D</th><th class="r">Rank change</th></tr></thead><tbody>${sess}</tbody></table></div>` : '<div class="panel empty">No matches this session yet. Go play.</div>'}
+`], ['week', 'This week', weekRecap()], ['recent', 'Recent activity', none ? '' : `
       <div class="sec"><span class="label">Recent activity</span></div>
       ${recent.length ? `<div class="panel tbl-wrap"><table class="tbl"><tbody>${recent.slice(0, 10).map(m => `<tr class="click" data-href="#/${m.g}/match/${encodeURIComponent(m.id)}"><td class="res"><i class="${m.res}"></i></td><td style="width:100px"><span class="tag gtag" style="--c:${GAMES[m.g].c}">${GAMES[m.g].name}</span></td><td class="main">${esc(m.title)}</td><td class="r mono">${esc(m.score)}</td><td class="r mono">${m.k ?? '—'}/${m.d ?? '—'}/${m.a ?? '—'}</td><td class="r dim">${ago(m.t)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="panel empty">Nothing yet</div>'}`]]);
   };

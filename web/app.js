@@ -1194,15 +1194,23 @@ const shopHist = acc => JSON.parse(localStorage.getItem('atShop:' + acc.toLowerC
 // Saves the shop when its offers differ from the last one kept. Returns the history and today's [skin, price] offers.
 const saveShop = d => {
   const offers = (d.skins?.SingleItemStoreOffers || []).map(o => [o.Rewards?.[0]?.ItemID || o.OfferID, o.Cost?.[VP]]), hist = shopHist(d.account), ids = offers.map(o => o[0]);
-  if (ids.length && hist[0]?.s.join() !== ids.join()) { hist.unshift({ t: Date.now(), s: ids, p: offers.map(o => o[1]) }); localStorage.setItem('atShop:' + d.account.toLowerCase(), JSON.stringify(hist.slice(0, 365))); }
+  if (ids.length && hist[0]?.s.join() !== ids.join()) {
+    hist.unshift({ t: Date.now(), s: ids, p: offers.map(o => o[1]) }); localStorage.setItem('atShop:' + d.account.toLowerCase(), JSON.stringify(hist.slice(0, 365)));
+    // New shop: alert once for wishlisted skins in it.
+    skinMap().then(m => { const hits = ids.filter(id => wish().some(w => w.id === m[id]?.s)).map(id => m[id].n); if (hits.length) toast(`★ Wishlist skin in your shop (${d.account}): ${hits.join(', ')}`, { ms: 30000, action: { label: 'Open shop', fn: () => go('#/shop') } }); });
+  }
   return { hist, offers };
 };
-const skinCard = (m, id, price, extra = '') => { const s = m[id] || { n: 'Unknown skin' }; return `<div class="skin" style="--c:${s.c || 'var(--gray)'}"${s.s ? ` data-act="skin" data-id="${s.s}" role="button" tabindex="0" title="See upgrades and animations"` : ''}>${s.i ? `<img src="${esc(s.i)}" alt="" loading="lazy">` : ''}<b>${esc(s.n)}</b><span class="mono">${price != null ? price.toLocaleString() + ' VP' : ''}${extra}</span></div>`; };
+// Wishlist: skins (not levels) as [{ id: skin uuid, n: name }].
+const wish = () => JSON.parse(localStorage.getItem('atWish') || '[]');
+const toggleWish = (id, n) => { const w = wish(), on = w.some(x => x.id === id); localStorage.setItem('atWish', JSON.stringify(on ? w.filter(x => x.id !== id) : [...w, { id, n }])); return !on; };
+const skinCard = (m, id, price, extra = '') => { const s = m[id] || { n: 'Unknown skin' }, w = s.s && wish().some(x => x.id === s.s); return `<div class="skin${w ? ' wished' : ''}" style="--c:${s.c || 'var(--gray)'}"${s.s ? ` data-act="skin" data-id="${s.s}" role="button" tabindex="0" title="See upgrades and animations"` : ''}>${s.i ? `<img src="${esc(s.i)}" alt="" loading="lazy">` : ''}<b>${w ? '<i class="star">★</i> ' : ''}${esc(s.n)}</b><span class="mono">${price != null ? price.toLocaleString() + ' VP' : ''}${extra}</span></div>`; };
+let shopLast; // last store answer for 60s: tab switches and wishlist stars don't re-ask Riot
 async function shopPage(ctx, pick) {
   head('Valorant shop', [['Library'], ['Valorant shop']], 'var(--valorant)');
   if (!isApp) return (view().innerHTML = '<div class="panel empty">The shop checker needs the All Tracker PC app (it uses your signed-in Riot Client).</div>');
   view().innerHTML = '<div class="panel pad"><div class="skel" style="width:30%"></div></div>';
-  const [d, m] = await Promise.all([api('/valshop', S.valRegion).catch(e => ({ err: e.message })), skinMap()]);
+  const [d, m] = await Promise.all([(shopLast && Date.now() - shopLast.t < 6e4 ? Promise.resolve(shopLast.d) : api('/valshop', S.valRegion).then(d => ((shopLast = { t: Date.now(), d }), d))).catch(e => ({ err: e.message })), skinMap()]);
   if (!ctx.alive()) return;
   // Accounts: tracked ones plus any with a saved shop. Only the one signed in to the Riot Client has a live shop.
   const saved = Object.keys(localStorage).filter(k => k.startsWith('atShop:')).map(k => k.slice(7));
@@ -1215,7 +1223,7 @@ async function shopPage(ctx, pick) {
     const why = d.err ? esc(d.err) : `Live shop shows for the account signed in to the Riot Client (${esc(d.account)}). Sign in to ${esc(acc)} there to check it now.`;
     return (view().innerHTML = tabs + `<div class="panel pad hint" style="margin-bottom:12px">${why} <button class="btn" data-href="#/shop/${encodeURIComponent(acc)}">Try again</button></div>` + (last ? `
       <div class="sec" style="margin-top:0"><span class="label">Last saved · ${esc(acc)}</span><span class="dim">${date(last.t)}</span></div>
-      <div class="shop">${last.s.map((id, i) => skinCard(m, id, last.p?.[i])).join('')}</div>${histTable(m, hist)}` : `<div class="panel empty">No saved shop for ${esc(acc)} yet.</div>`));
+      <div class="shop">${last.s.map((id, i) => skinCard(m, id, last.p?.[i])).join('')}</div>${wishPanel(m, hist)}${histTable(m, hist)}` : `<div class="panel empty">No saved shop for ${esc(acc)} yet.</div>${wishPanel(m, hist)}`));
   }
   const { hist, offers } = saveShop(d);
   const left = s => s > 86400 ? `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h left` : s > 0 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m left` : '';
@@ -1226,7 +1234,7 @@ async function shopPage(ctx, pick) {
     <div class="shop">${offers.map(([id, p]) => skinCard(m, id, p, seen(id) > 1 ? ` · seen ${seen(id)}×` : '')).join('') || '<span class="dim">No offers.</span>'}</div>
     ${night.length ? `<div class="sec"><span class="label">Night market</span><span class="dim">${left(d.night.BonusStoreRemainingDurationInSeconds)}</span></div>
       <div class="shop">${night.map(o => skinCard(m, o.Offer?.Rewards?.[0]?.ItemID, o.DiscountCosts?.[VP], ` · <s>${(o.Offer?.Cost?.[VP] ?? 0).toLocaleString()}</s> −${o.DiscountPercent}%`)).join('')}</div>` : ''}
-${histTable(m, hist)}`;
+${wishPanel(m, hist)}${histTable(m, hist)}`;
 }
 // Skin viewer: every upgrade level and chroma with its in-game video (or render when Riot has none). Fetched on open, not cached.
 async function skinView(id) {
@@ -1234,15 +1242,23 @@ async function skinView(id) {
   const lvl = s.levels.map((l, i) => ({ t: i ? `Level ${i + 1} · ${(l.levelItem || '').split('::')[1]?.replace(/([a-z])([A-Z])/g, '$1 $2') || 'Upgrade'}` : 'Base', v: l.streamedVideo, img: l.displayIcon || s.displayIcon }));
   const chr = s.chromas.map((c, i) => ({ t: c.displayName.replace(/^[\s\S]*\(|\)\s*$/g, '').replace(s.displayName, '').trim() || 'Standard', v: i ? c.streamedVideo : null, img: c.fullRender || c.displayIcon, sw: c.swatch }));
   const media = o => o.v ? `<video src="${esc(o.v)}" autoplay loop muted playsinline controls></video>` : `<img src="${esc(o.img || '')}" alt="">`;
-  dl.innerHTML = `<form method="dialog"><button class="ib" aria-label="Close">${icon('x')}</button></form><h2>${esc(s.displayName)}</h2><div class="sv-media">${media(lvl.find(l => l.v) || lvl[0])}</div>
+  const wl = on => `<button class="btn${on ? ' pri' : ''}" id="svWish" aria-pressed="${on}">${on ? '★ On wishlist' : '☆ Add to wishlist'}</button>`;
+  dl.innerHTML = `<form method="dialog"><button class="ib" aria-label="Close">${icon('x')}</button></form><div class="sv-top"><h2>${esc(s.displayName)}</h2>${wl(wish().some(x => x.id === id))}</div><div class="sv-media">${media(lvl.find(l => l.v) || lvl[0])}</div>
     <div class="label">Upgrades</div><div class="sv-row">${lvl.map((l, i) => `<button class="btn${l === (lvl.find(x => x.v) || lvl[0]) ? ' pri' : ''}" data-m="l${i}">${esc(l.t)}${l.v ? ' ▶' : ''}</button>`).join('')}</div>
     ${chr.length > 1 ? `<div class="label">Variants</div><div class="sv-row">${chr.map((c, i) => `<button class="btn sv-chroma" data-m="c${i}" title="${esc(c.t)}">${c.sw ? `<img src="${esc(c.sw)}" alt="">` : ''}${esc(c.t)}${c.v ? ' ▶' : ''}</button>`).join('')}</div>` : ''}`;
-  dl.onclick = e => { const b = e.target.closest('[data-m]'); if (e.target === dl) return dl.close(); if (!b) return;
+  dl.onclick = e => {
+    if (e.target.closest('#svWish')) { e.target.closest('#svWish').outerHTML = wl(toggleWish(id, s.displayName)); if (location.hash.startsWith('#/shop')) route(true); return; }
+    const b = e.target.closest('[data-m]'); if (e.target === dl) return dl.close(); if (!b) return;
     dl.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('pri', x === b)); const m = b.dataset.m;
     dl.querySelector('.sv-media').innerHTML = media((m[0] === 'l' ? lvl : chr)[+m.slice(1)]); };
   dl.onclose = () => (dl.innerHTML = ''); // stops the video
   dl.showModal();
 }
+// Wishlist panel: every starred skin with when it was last in this account's shop.
+const wishPanel = (m, hist) => { const w = wish(); if (!w.length) return `<div class="sec"><span class="label">Wishlist</span></div><div class="panel pad hint">Click a skin and press ☆ Add to wishlist. You get an alert when it shows up in your shop.</div>`;
+  const last = id => hist.find(h => h.s.some(l => m[l]?.s === id));
+  return `<div class="sec"><span class="label">Wishlist</span><span class="dim">${w.length} skin${w.length === 1 ? '' : 's'}</span></div>
+  <div class="panel tbl-wrap"><table class="tbl"><tbody>${w.map(x => `<tr><td class="main"><span class="link" data-act="skin" data-id="${esc(x.id)}" role="button" tabindex="0" style="cursor:pointer">★ ${esc(x.n)}</span></td><td class="dim">${last(x.id) ? 'last in your shop ' + date(last(x.id).t) : 'not seen in your saved shops'}</td><td class="r"><button class="btn" data-act="wish-del" data-id="${esc(x.id)}">Remove</button></td></tr>`).join('')}</tbody></table></div>`; };
 const histTable = (m, hist) => `<div class="sec"><span class="label">Shop history</span><span class="dim">${hist.length} shop${hist.length === 1 ? '' : 's'} saved</span></div>
   <div class="panel tbl-wrap"><table class="tbl"><tbody>${hist.map(h => `<tr><td class="mono" style="width:120px">${date(h.t)}</td><td><div class="shop mini">${h.s.map((id, i) => skinCard(m, id, h.p?.[i])).join('')}</div></td></tr>`).join('')}</tbody></table></div>
   <div class="hint" style="margin-top:10px">Saved automatically while the app runs and you are signed in to the Riot Client (Valorant itself can stay closed), and each time you open this page.</div>`;
@@ -1633,6 +1649,7 @@ document.addEventListener('click', async e => {
       case 'clear-recent': localStorage.removeItem(RECENT); return route();
       case 'compare': return compare(b.dataset.g, b.dataset.id, b);
       case 'skin': return skinView(b.dataset.id);
+      case 'wish-del': toggleWish(b.dataset.id); return route(true);
       case 'test': return testConn(b.dataset.g, $('#t-' + b.dataset.g));
       case 'update-check': return updateCheck(false);
       case 'update-install': return installUpdate();
@@ -1648,12 +1665,17 @@ document.addEventListener('click', async e => {
       case 'rep-delete': if (!confirm(`Delete ${r.name}? This cannot be undone.`)) return; await api('/replays/delete', r); toast('Deleted'); return loadReps(ctxNow());
       case 'clear-cache': clearCache(); Object.keys(mem).forEach(k => delete mem[k]); return toast('Cache cleared');
       case 'export': {
-        const blob = new Blob([JSON.stringify({ settings: S, crosshairs: JSON.parse(localStorage.getItem('atXhLib') || '[]'), history: Object.fromEntries(Object.keys(GAMES).map(g => [g, hist(g)])) }, null, 2)], { type: 'application/json' });
+        const blob = new Blob([JSON.stringify({ settings: S, crosshairs: JSON.parse(localStorage.getItem('atXhLib') || '[]'), history: Object.fromEntries(Object.keys(GAMES).map(g => [g, hist(g)])),
+          shops: Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('atShop:')).map(k => [k.slice(7), shopHist(k.slice(7))])), wishlist: wish() }, null, 2)], { type: 'application/json' });
         const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'all-tracker-backup.json' }); a.click(); return;
       }
       case 'import': {
         const i = Object.assign(document.createElement('input'), { type: 'file', accept: '.json' });
-        i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); if (d.settings) Object.assign(S, d.settings), saveS(); if (d.crosshairs) localStorage.setItem('atXhLib', JSON.stringify(d.crosshairs)); for (const [g, ms] of Object.entries(d.history || {})) if (GAMES[g]) saveHist(g, ms); toast('Imported'); route(); } catch { toast('Not a valid backup file', { bad: true }); } };
+        i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); if (d.settings) Object.assign(S, d.settings), saveS(); if (d.crosshairs) localStorage.setItem('atXhLib', JSON.stringify(d.crosshairs)); for (const [g, ms] of Object.entries(d.history || {})) if (GAMES[g]) saveHist(g, ms);
+          // Shops: merge with what's here, newest first, one entry per timestamp.
+          for (const [a, hs] of Object.entries(d.shops || {})) if (Array.isArray(hs)) { const all = [...shopHist(a), ...hs].filter((h, i, x) => h?.t && Array.isArray(h.s) && x.findIndex(y => y.t === h.t) === i).sort((x, y) => y.t - x.t); localStorage.setItem('atShop:' + a.toLowerCase(), JSON.stringify(all.slice(0, 365))); }
+          if (Array.isArray(d.wishlist)) localStorage.setItem('atWish', JSON.stringify([...wish(), ...d.wishlist.filter(x => x?.id && !wish().some(w => w.id === x.id))]));
+          toast('Imported'); route(); } catch { toast('Not a valid backup file', { bad: true }); } };
         return i.click();
       }
     }

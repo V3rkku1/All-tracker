@@ -574,3 +574,6 @@ dialog#skinDlg[open]{animation:pop .28s var(--ease)}dialog#skinDlg::backdrop{bac
 .upd-new{margin:14px 0 2px 26px;padding:12px 14px;background:var(--fill2);border-radius:10px;animation:in .3s var(--ease)}
 .upd-new ul{margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--mut);line-height:1.6}
 .upd-bar{margin:12px 0 2px 26px}.upd-bar i{display:block;height:100%;background:var(--blue);border-radius:3px;transition:width .3s var(--ease)}
+/* Wishlist: gold star on cards, header row in the skin viewer */
+.skin.wished{box-shadow:inset 0 0 0 1.5px var(--yellow)}.skin .star{color:var(--yellow);font-style:normal}
+.sv-top{display:flex;align-items:center;gap:12px;margin-right:48px}.sv-top h2{margin:0!important;flex:1}#skinDlg .sv-top{margin-bottom:14px}

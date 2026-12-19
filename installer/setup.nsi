@@ -7,6 +7,9 @@ Unicode true
 !ifndef EXE
   !define EXE "..\desktop\target\release\all-tracker.exe"
 !endif
+!ifndef ICON
+  !define ICON "..\desktop\icon.ico"
+!endif
 !define NAME "All Tracker"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AllTracker"
 
@@ -14,8 +17,8 @@ Name "${NAME}"
 OutFile "AllTracker-${VERSION}-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\All Tracker"
 RequestExecutionLevel user
-Icon "${__FILEDIR__}\..\desktop\icon.ico"
-UninstallIcon "${__FILEDIR__}\..\desktop\icon.ico"
+Icon "${ICON}"
+UninstallIcon "${ICON}"
 SetCompressor /SOLID lzma
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "${NAME}"

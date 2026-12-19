@@ -42,7 +42,7 @@ jobs:
         shell: bash
         run: |
           choco install nsis -y --no-progress
-          "/c/Program Files (x86)/NSIS/makensis.exe" -DVERSION=$VERSION -DEXE="$(cygpath -w "$PWD/desktop/target/release/all-tracker.exe")" installer/setup.nsi
+          "/c/Program Files (x86)/NSIS/makensis.exe" -DVERSION=$VERSION -DEXE="$(cygpath -w "$PWD/desktop/target/release/all-tracker.exe")" -DICON="$(cygpath -w "$PWD/desktop/icon.ico")" installer/setup.nsi
           cp desktop/target/release/all-tracker.exe "AllTracker-$VERSION-portable.exe"
       - name: Publish
         if: steps.v.outputs.skip != '1'

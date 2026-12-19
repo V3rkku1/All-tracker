@@ -16,6 +16,7 @@ const ICONS = {
   eyeoff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.9M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
+  share: '<path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>', compare: '<path d="M8 4v16M16 4v16M4 8h8M12 16h8"/>',
   star: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>', back: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
   grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
   target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>', val: '<path d="M4 5l8 14 3-5M14 5h6l-4 7"/>',
@@ -47,7 +48,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valRegion: 'eu', henrikKey: '', dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {} };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valRegion: 'eu', henrikKey: '', dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
@@ -373,6 +374,62 @@ function setupNeeded(g) {
   return `<div class="panel empty"><div>${GAMES[g].name} account not set up.</div><div class="hint" style="margin-top:6px">${{ cs2: 'Needs your Steam64 ID and a free Leetify API key.', valorant: 'Needs your Riot ID (name#tag) and a free HenrikDev API key.', deadlock: 'Needs your Steam ID. No key required.' }[g]}</div><a class="btn pri" href="#/settings">Open settings</a></div>`;
 }
 
+// ---------- friends: starred players, shown on Overview and Players with their latest rank and form.
+const isFriend = (g, id) => S.friends.some(f => f.g === g && f.id === id);
+function friendsGrid() {
+  if (!S.friends.length) return '';
+  return `<div class="ov fr">${S.friends.slice(0, 12).map(({ g, id, name }) => {
+    const d = cget(`prof:${g}:${id}`)?.data, l20 = d?.matches.slice(0, 20) || [];
+    return `<div class="gcard" style="--c:${GAMES[g].c}" data-href="#/p/${g}/${encodeURIComponent(id)}" title="Open ${esc(name)}"><div class="top"><span class="label" style="color:${GAMES[g].c}">${GAMES[g].name}</span>
+      <span class="row-flex" style="gap:6px">${myId(g) ? `<button class="ib" data-act="compare" data-g="${g}" data-id="${esc(id)}" title="Compare with me" aria-label="Compare with me">${icon('compare')}</button>` : ''}<button class="ib star on" data-act="friend" data-g="${g}" data-id="${esc(id)}" data-name="${esc(name)}" title="Remove friend" aria-label="Remove friend">${icon('star')}</button></span></div>
+      <div><div class="rank">${d ? esc(d.rank) : '<span class="skel" style="display:block;width:60%;height:24px"></span>'}</div><div class="dim" style="font-size:12.5px">${esc(d?.name || name)}</div></div>
+      ${d ? `<div class="nums"><div><span class="k">K/D</span><b>${kd(sum(l20, m => m.k), sum(l20, m => m.d))}</b></div><div><span class="k">Win</span><b>${f(l20.filter(m => m.res === 'W').length / Math.max(l20.length, 1) * 100)}%</b></div><div><span class="k">Last</span><b>${l20[0] ? ago(l20[0].t) : '—'}</b></div></div>${formStrip(d.matches)}` : ''}</div>`;
+  }).join('')}</div>`;
+}
+// Fetch friends' profiles (10 min cache) then repaint. Errors stay quiet: a friend's private profile shouldn't toast every refresh.
+function loadFriends(ctx, repaint) {
+  const due = S.friends.slice(0, 12).filter(x => x.g === 'deadlock' || ready(x.g));
+  if (due.length) Promise.allSettled(due.map(x => fetchC(`prof:${x.g}:${x.id}`, () => P[x.g].profile(x.id), 600))).then(() => ctx.alive() && repaint());
+}
+function toggleFriend(b) {
+  const { g, id, name } = b.dataset, on = isFriend(g, id);
+  S.friends = on ? S.friends.filter(x => !(x.g === g && x.id === id)) : [{ g, id, name }, ...S.friends]; saveS();
+  toast(on ? `Removed ${name} from friends` : `Added ${name} to friends`);
+  if (b.closest('.fr')) return route(true);
+  b.classList.toggle('on', !on); b.setAttribute('aria-pressed', !on); b.lastChild.textContent = on ? ' Add friend' : ' Friend';
+}
+
+// ---------- share card: PNG of the current profile, copied to the clipboard for Discord.
+let lastProf = null;
+async function shareCard() {
+  if (!lastProf) return;
+  const { g, d } = lastProf, W = 1200, H = 630, c = Object.assign(document.createElement('canvas'), { width: W, height: H }), x = c.getContext('2d');
+  const col = getComputedStyle(document.documentElement).getPropertyValue('--' + g).trim() || '#0a84ff', F = (w, px) => `${w} ${px}px -apple-system,"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif`;
+  x.fillStyle = '#0b0b0d'; x.fillRect(0, 0, W, H);
+  let gr = x.createRadialGradient(0, 0, 0, 0, 0, 900); gr.addColorStop(0, col + '66'); gr.addColorStop(1, col + '00'); x.fillStyle = gr; x.fillRect(0, 0, W, H);
+  gr = x.createRadialGradient(W, H, 0, W, H, 700); gr.addColorStop(0, col + '26'); gr.addColorStop(1, col + '00'); x.fillStyle = gr; x.fillRect(0, 0, W, H);
+  x.fillStyle = col; x.font = F(700, 26); x.fillText(GAMES[g].name.toUpperCase(), 64, 92);
+  x.fillStyle = '#fff'; x.font = F(700, 68); x.fillText(d.name.slice(0, 26), 64, 170);
+  x.fillStyle = 'rgba(235,235,245,.6)'; x.font = F(500, 28); x.fillText(String(d.rankSub || '').slice(0, 60), 64, 214);
+  const hid = S.hideTiles[g] || [], tiles = d.tiles.filter(t => !hid.includes(t[0])).slice(0, 4), tw = (W - 128 - 3 * 20) / 4;
+  tiles.forEach(([k, v, u, sub], i) => {
+    const tx = 64 + i * (tw + 20); x.fillStyle = 'rgba(255,255,255,.07)'; x.beginPath(); x.roundRect(tx, 262, tw, 170, 22); x.fill();
+    x.fillStyle = col; x.font = F(600, 22); x.fillText(k, tx + 24, 302);
+    x.fillStyle = '#fff'; let px = 54; x.font = F(700, px); while (x.measureText(v + (u || '')).width > tw - 48 && px > 26) x.font = F(700, (px -= 2));
+    x.fillText(v, tx + 24, 370); if (u) { const vw = x.measureText(v).width; x.fillStyle = 'rgba(235,235,245,.6)'; x.font = F(600, 24); x.fillText(u, tx + 30 + vw, 370); }
+    x.fillStyle = 'rgba(235,235,245,.38)'; x.font = F(500, 20); x.fillText(String(sub || '').slice(0, 22), tx + 24, 404);
+  });
+  const ms = d.matches.slice(0, 20).reverse(), w = ms.filter(m => m.res === 'W').length, l = ms.filter(m => m.res === 'L').length;
+  ms.forEach((m, i) => { x.fillStyle = m.res === 'W' ? '#30d158' : m.res === 'L' ? '#ff453a' : '#8e8e93'; const h = m.res === 'W' ? 54 : m.res === 'L' ? 34 : 24; x.beginPath(); x.roundRect(64 + i * 26, 540 - h, 16, h, 8); x.fill(); });
+  x.fillStyle = '#fff'; x.font = F(700, 30); x.fillText(`${w}W ${l}L`, 64 + Math.max(ms.length, 1) * 26 + 18, 536);
+  x.fillStyle = 'rgba(235,235,245,.45)'; x.font = F(500, 22); x.textAlign = 'right'; x.fillText(`All Tracker · ${new Date().toLocaleDateString()}`, W - 64, H - 46); x.textAlign = 'left';
+  x.fillText('Form · last ' + ms.length, 64, 470);
+  const blob = await new Promise(r => c.toBlob(r, 'image/png')), save = () => Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${d.name.replace(/[^\w#-]+/g, '_')}-${g}.png` }).click();
+  // Clipboard writes can stall without focus; fall back to a file after 8 s.
+  try { await Promise.race([navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]), sleep(8000).then(() => { throw new Error('timeout'); })]); toast('Stat card copied. Paste it in Discord.', { action: { label: 'Save image', fn: save } }); }
+  catch { save(); toast('Stat card saved as an image'); }
+}
+
 // Per-map (and per-agent) win rate + K/D from match history, with plain-language insights.
 function breakdown(g, ms) {
   if (ms.length < 3) return '';
@@ -422,7 +479,7 @@ function gamePage(ctx, g, rawId, me) {
     view().innerHTML = blocks('g:' + g, [['hero', 'Profile', `
       <div class="prof hero">${d.avatar ? `<img class="av" src="${esc(d.avatar)}" alt="">` : `<div class="av" data-sid="${esc(id)}" data-k="av"></div>`}
         <div><div class="name">${esc(d.name)}<span data-sid="${esc(id)}" data-k="vac"></span></div><div class="meta">${esc(d.rankSub)}</div></div>
-        <div class="acts">${me ? '' : `<button class="btn" data-act="compare" data-g="${g}" data-id="${esc(id)}">Compare with me</button>`}<a class="btn" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(tr.name)}</a></div></div>`],
+        <div class="acts">${me ? '' : `<button class="btn star${isFriend(g, id) ? ' on' : ''}" data-act="friend" data-g="${g}" data-id="${esc(id)}" data-name="${esc(d.name)}" aria-pressed="${isFriend(g, id)}">${icon('star')}<span> ${isFriend(g, id) ? 'Friend' : 'Add friend'}</span></button><button class="btn" data-act="compare" data-g="${g}" data-id="${esc(id)}">Compare with me</button>`}<button class="btn" data-act="share" title="Copy a stat card image">${icon('share')} Share</button><a class="btn" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(tr.name)}</a></div></div>`],
       ['stats', 'Stat tiles', readouts(d.tiles, g)],
       ['perf', 'Performance & form', `<div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Performance</span></div>${chart(d.series)}</div>
         <div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Form · last ${Math.min(d.matches.length, 20)}</span><span class="mono mut" style="font-size:12px">${d.matches.slice(0, 20).filter(m => m.res === 'W').length}W ${d.matches.slice(0, 20).filter(m => m.res === 'L').length}L</span></div>${formStrip(d.matches)}${formStats(d.matches)}</div></div>`],
@@ -430,7 +487,7 @@ function gamePage(ctx, g, rawId, me) {
       ['maps', g === 'deadlock' ? 'Heroes' : g === 'valorant' ? 'Maps & agents' : 'Maps', breakdown(g, d.matches)],
       ['matches', 'Matches', `<div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard</span></div>${matchTable(g, d.matches, statLabel[g])}`],
       ['mates', 'Played with recently', d.mates?.length ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']]);
-    steamFill(g); wireChart(d.series); countUp();
+    lastProf = { g, d }; steamFill(g); wireChart(d.series); countUp();
   });
 }
 
@@ -477,10 +534,12 @@ function playersPage(ctx) {
       <button class="btn pri" data-act="lookup">${icon('search')} Look up</button></div>
       <div class="hint" style="margin-top:10px">CS2: Steam64 ID or steamcommunity.com/profiles/… link. Valorant: name#tag. Deadlock: Steam ID or player name. Teammates and enemies: open any match and click a player.</div>
       <div id="pres"></div></div>
+    <div id="pfr">${S.friends.length ? `<div class="sec"><span class="label">Friends</span><span class="dim" style="font-size:12px">star a player on their page to add them</span></div>${friendsGrid()}` : ''}</div>
     ${recent.length ? `<div class="sec"><span class="label">Recent lookups</span><button class="btn" data-act="clear-recent">Clear</button></div>
       <div class="panel tbl-wrap"><table class="tbl"><tbody>${recent.map(r => `<tr class="click" data-href="#/p/${r.g}/${encodeURIComponent(r.id)}"><td style="width:110px"><span class="tag gtag" style="--c:${GAMES[r.g].c}">${GAMES[r.g].name}</span></td><td class="main mono">${esc(r.id)}</td><td class="r dim">${icon('search').replace('<svg', '<svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:1.6"')}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
   $('#pg').onclick = e => { const g = e.target.dataset.g; if (!g) return; sessionStorage.setItem('atPg', g); $('#pg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target)); };
   $('#pq').onkeydown = e => e.key === 'Enter' && lookup();
+  loadFriends(ctx, () => { const el = $('#pfr'); if (el && S.friends.length) el.innerHTML = `<div class="sec"><span class="label">Friends</span><span class="dim" style="font-size:12px">star a player on their page to add them</span></div>${friendsGrid()}`; });
 }
 async function lookup(q = $('#pq')?.value.trim(), g = sessionStorage.getItem('atPg') || 'cs2') {
   if (!q) return;
@@ -524,14 +583,15 @@ function overview(ctx) {
       return s.length ? `<tr><td><span class="tag gtag" style="--c:${GAMES[g].c}">${GAMES[g].name}</span></td><td class="mono r">${s.length}</td><td class="mono r"><span class="w">${W}</span> – <span class="l">${L}</span></td><td class="mono r">${kd(sum(s, m => m.k), sum(s, m => m.d))}</td><td class="mono r">${rr == null ? '—' : `<span class="${rr >= 0 ? 'w' : 'l'}">${rr > 0 ? '+' : ''}${rr} RR</span>`}</td></tr>` : '';
     }).join('');
     recent.sort((a, b) => b.t - a.t);
-    view().innerHTML = blocks('ov', [['cards', 'Game cards', `<div class="ov">${cards.join('')}</div>`], ['session', 'Session', `
+    view().innerHTML = blocks('ov', [['cards', 'Game cards', `<div class="ov">${cards.join('')}</div>`],
+      ['friends', 'Friends', S.friends.length ? `<div class="sec"><span class="label">Friends</span><a class="dim" href="#/players" style="font-size:12px">Players</a></div>${friendsGrid()}` : ''], ['session', 'Session', `
       <div class="sec"><span class="label">Session · since ${new Date(since).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span><span class="mono" style="font-size:12px"><span class="w">${sW}W</span> <span class="l">${sL}L</span></span></div>
       ${sess ? `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Game</th><th class="r">Matches</th><th class="r">W – L</th><th class="r">K/D</th><th class="r">Rank change</th></tr></thead><tbody>${sess}</tbody></table></div>` : '<div class="panel empty">No matches this session yet. Go play.</div>'}
 `], ['recent', 'Recent activity', `
       <div class="sec"><span class="label">Recent activity</span></div>
       ${recent.length ? `<div class="panel tbl-wrap"><table class="tbl"><tbody>${recent.slice(0, 10).map(m => `<tr class="click" data-href="#/${m.g}/match/${encodeURIComponent(m.id)}"><td class="res"><i class="${m.res}"></i></td><td style="width:100px"><span class="tag gtag" style="--c:${GAMES[m.g].c}">${GAMES[m.g].name}</span></td><td class="main">${esc(m.title)}</td><td class="r mono">${esc(m.score)}</td><td class="r mono">${m.k ?? '—'}/${m.d ?? '—'}/${m.a ?? '—'}</td><td class="r dim">${ago(m.t)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="panel empty">Nothing yet</div>'}`]]);
   };
-  paint();
+  paint(); loadFriends(ctx, paint);
   const due = Object.keys(GAMES).filter(ready);
   Promise.allSettled(due.map(g => fetchC(`prof:${g}:${myId(g)}`, () => P[g].profile(myId(g)), S.refresh).then(d => (checkNew(g, d), d)))).then(r => {
     paint(); markSync(Date.now());
@@ -875,6 +935,8 @@ document.addEventListener('click', async e => {
   try {
     switch (act) {
       case 'palette': return palOpen();
+      case 'friend': return toggleFriend(b);
+      case 'share': return await shareCard();
       case 'lay-edit': editMode = !editMode; $('#editBtn').classList.toggle('on', editMode); return route(true);
       case 'lay-reset': delete S.layouts[b.dataset.key]; if (b.dataset.key.startsWith('g:')) delete S.hideTiles[b.dataset.key.slice(2)]; saveS(); return route(true);
       case 'lay-reset-all': S.layouts = {}; S.hideTiles = {}; saveS(); return toast('Layouts reset');
@@ -884,7 +946,7 @@ document.addEventListener('click', async e => {
       case 'refresh': return refreshAll(false);
       case 'lookup': return lookup();
       case 'clear-recent': localStorage.removeItem(RECENT); return route();
-      case 'compare': return compare(b.dataset.g, b.dataset.id);
+      case 'compare': return compare(b.dataset.g, b.dataset.id, b);
       case 'test': return testConn(b.dataset.g, $('#t-' + b.dataset.g));
       case 'update-check': return updateCheck(false);
       case 'update-install': return installUpdate();
@@ -912,7 +974,7 @@ document.addEventListener('click', async e => {
   } catch (err) { toast(err.message, { bad: true }); }
 });
 
-async function compare(g, id) {
+async function compare(g, id, from) {
   const mineK = `prof:${g}:${myId(g)}`;
   if (!ready(g)) return toast('Set up your own account first', { bad: true });
   const [a, b] = await Promise.all([fetchC(mineK, () => P[g].profile(myId(g)), 300), fetchC(`prof:${g}:${id}`, () => P[g].profile(id), 300)]);
@@ -920,7 +982,8 @@ async function compare(g, id) {
   const box = document.createElement('div');
   box.className = 'panel'; box.style.marginTop = '16px';
   box.innerHTML = `<table class="tbl"><thead><tr><th>Stat</th><th class="r">You · ${esc(a.name)}</th><th class="r">${esc(b.name)}</th></tr></thead><tbody>${rows.map(r => `<tr><td class="mut">${esc(r[0])}</td><td class="r mono">${esc(r[1])}</td><td class="r mono">${esc(r[2])}</td></tr>`).join('')}</tbody></table>`;
-  $('.readouts').after(box);
+  box.classList.add('cmp'); view().querySelector('.cmp')?.remove();
+  (from?.closest('.fr') || view().querySelector('.readouts') || view().firstElementChild).after(box);
   box.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 

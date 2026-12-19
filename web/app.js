@@ -1310,16 +1310,19 @@ ${wishPanel(m, hist)}${histTable(m, hist)}`;
 }
 // Featured bundles: names/art from valorant-api.com (cached a week), skins as cards, other items counted.
 const SKIN_T = 'e7c63390-eda7-46e0-bb7a-a6abdacd2433';
+// Single-item prices: bundle discounts only apply to the whole bundle, one item costs its BasePrice.
+const ACC_T = { 'dd3bf334-87f3-40bd-b043-682a57a8dc3a': 'Buddy', '3f296c07-64c3-494c-923b-fe692a4fa1bd': 'Card', 'd5f120f8-ff8c-4aac-92ea-f2b5acbe9475': 'Spray', 'de7caa6b-adf7-4588-bbd1-143831e786c6': 'Title', '3ad1b2b2-acdb-4524-852f-954a76ddae0a': 'Variant' };
 async function bundlesPaint(m, bs, left, need) {
   const el = $('#bundles'); if (!el || !bs.length) return;
   const info = await Promise.all(bs.map(b => fetchC('vbundle:' + b.DataAssetID, () => get('https://valorant-api.com/v1/bundles/' + b.DataAssetID).then(x => x.data), 7 * 86400).catch(() => ({}))));
   if (!el.isConnected) return;
   el.innerHTML = bs.map((b, i) => {
-    const skins = (b.Items || []).filter(x => x.Item?.ItemTypeID === SKIN_T), rest = (b.Items || []).length - skins.length;
+    const skins = (b.Items || []).filter(x => x.Item?.ItemTypeID === SKIN_T), acc = (b.Items || []).filter(x => x.Item?.ItemTypeID !== SKIN_T);
     const cost = b.TotalDiscountedCost?.[VP] ?? b.Items?.reduce((a, x) => a + (x.DiscountedPrice || 0), 0), base = b.TotalBaseCost?.[VP];
     return `<div class="sec"><span class="label">Bundle · ${esc(info[i].displayName || 'Featured')}</span><span class="dim">${left(b.DurationRemainingInSeconds)}</span></div>
-      <div class="bundle panel"${info[i].displayIcon ? ` style="--img:url('${esc(info[i].displayIcon)}')"` : ''}><div class="bundle-h"><b class="mono">${cost ? cost.toLocaleString() + ' VP' : ''}</b>${cost && vpFmt ? ` <span class="cash mono">${esc(vpFmt(cost))}</span>` : ''}${base && base > cost ? ` <s class="dim">${base.toLocaleString()}</s>` : ''}${cost ? need(cost) : ''}${rest > 0 ? `<span class="dim"> · + ${rest} accessor${rest === 1 ? 'y' : 'ies'}</span>` : ''}${b.WholesaleOnly ? '<span class="dim"> · whole bundle only</span>' : ''}</div>
-      <div class="shop">${skins.map(x => skinCard(m, x.Item.ItemID, x.DiscountedPrice)).join('')}</div></div>`;
+      <div class="bundle panel"${info[i].displayIcon ? ` style="--img:url('${esc(info[i].displayIcon)}')"` : ''}><div class="bundle-h"><b class="mono">${cost ? cost.toLocaleString() + ' VP' : ''}</b>${cost && vpFmt ? ` <span class="cash mono">${esc(vpFmt(cost))}</span>` : ''}${base && base > cost ? ` <s class="dim">${base.toLocaleString()}</s>` : ''}${cost ? need(cost) : ''}${b.WholesaleOnly ? '<span class="dim"> · whole bundle only</span>' : ''}</div>
+      <div class="shop">${skins.map(x => b.WholesaleOnly ? skinCard(m, x.Item.ItemID, x.DiscountedPrice) : skinCard(m, x.Item.ItemID, x.BasePrice, (x.DiscountedPrice < x.BasePrice ? ` · ${x.DiscountedPrice.toLocaleString()} in bundle` : '') + need(x.BasePrice))).join('')}</div>
+      ${acc.length ? `<div class="hint" style="margin-top:10px">${b.WholesaleOnly ? 'Also in it' : 'Bought one by one'}: ${acc.map(x => `${ACC_T[x.Item?.ItemTypeID] || 'Item'}${b.WholesaleOnly ? '' : ' ' + (x.BasePrice ?? 0).toLocaleString() + ' VP'}`).join(' · ')}</div>` : ''}</div>`;
   }).join('');
 }
 // Skin viewer: every upgrade level and chroma with its in-game video (or render when Riot has none). Fetched on open, not cached.

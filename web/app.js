@@ -48,7 +48,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, musicDead: false, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, musicDead: false, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
@@ -287,7 +287,7 @@ const P = {
         skills: matches.length && { hits: sh, bars: [['ACS', sum(matches, m => m.acs) / matches.length, '', 0, 400], ['ADR', sum(matches, m => m.adr) / matches.length, '', 0, 250],
           ['Kills per match', sum(matches, m => m.k) / matches.length, '', 0, 30, 1], ['KDA', (sum(matches, m => m.k) + sum(matches, m => m.a)) / Math.max(sum(matches, m => m.d), 1), '', 0, 4, 2],
           ['Assists per match', sum(matches, m => m.a) / matches.length, '', 0, 12, 1], ['Deaths per match', sum(matches, m => m.d) / matches.length, '', 25, 8, 1]] },
-        matches, rr: (hist.data || []).map(x => ({ t: x.date_raw * 1000, d: x.mmr_change_to_last_game })),
+        matches, rr: (hist.data || []).map(x => ({ t: x.date_raw * 1000, d: x.mmr_change_to_last_game })), rrIn: c.ranking_in_tier,
         acts: Object.entries(mmr.data?.by_season || {}).filter(([, v]) => v?.number_of_games && !v.error).map(([s, v]) => ({ s, n: v.number_of_games, w: v.wins, r: v.final_rank_patched })).reverse(),
         mates: Object.entries(names).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id, n]) => ({ id, name: id, n })),
       };
@@ -592,7 +592,8 @@ function gamePage(ctx, g, rawId, me) {
       ['deep', 'Round stats', g === 'valorant' ? roundPanel(all.filter(m => m.deep?.n).map(m => m.deep)) : ''],
       ['perf', 'Performance & form', `<div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Performance</span>${all !== d.matches ? `<span class="dim mono" style="font-size:11px">${Math.min(all.length, 300)} saved matches</span>` : ''}</div>${chart(series)}</div>
         <div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Form · last ${Math.min(d.matches.length, 20)}</span><span class="mono mut" style="font-size:12px">${d.matches.slice(0, 20).filter(m => m.res === 'W').length}W ${d.matches.slice(0, 20).filter(m => m.res === 'L').length}L</span></div>${formStrip(d.matches)}${formStats(d.matches)}</div></div>`],
-      ['rrday', 'RR per day', g === 'valorant' && me ? rrDays(d.rr) : ''],
+      ['rrday', 'RR per day', g === 'valorant' && me ? rrNext(d) + rrDays(d.rr) : ''],
+      ['premier', 'Premier rating', g === 'cs2' ? premierView(all) : ''],
       ['accounts', 'All accounts', g === 'valorant' && me && valAccs().length > 1 ? accountsView() : ''],
       ['patch', 'Patch notes', g === 'deadlock' && me && all.length ? '<div id="dlp"></div>' : ''],
       ['goals', 'Goals', me ? goalsView(g, d) : ''],
@@ -772,10 +773,31 @@ function weekRecap() {
   const now = Date.now(), wk = 7 * 864e5, dl = (a, b, dg, u = '') => b == null || a == null ? '' : `<span class="delta ${a >= b ? 'w' : 'l'}">${a >= b ? '▲' : '▼'} ${Math.abs(a - b).toFixed(dg)}${u}</span>`;
   const st = ms => ms.length ? { n: ms.length, wr: ms.filter(m => m.res === 'W').length / ms.length * 100, kd: sum(ms, m => m.k) / Math.max(sum(ms, m => m.d), 1) } : null;
   const rows = Object.keys(GAMES).filter(ready).map(g => {
-    const h = hist(g), a = st(h.filter(m => m.t > now - wk)), b = st(h.filter(m => m.t <= now - wk && m.t > now - 2 * wk));
-    return a || b ? `<tr class="click" data-href="#/${g}"><td><span class="tag gtag" style="--c:${GAMES[g].c}">${GAMES[g].name}</span></td><td class="mono r">${a?.n ?? 0} <small class="dim">/ ${b?.n ?? 0}</small></td><td class="mono r">${a ? f(a.wr) + '%' : '—'} ${dl(a?.wr, b?.wr, 0, '%')}</td><td class="mono r">${a ? f(a.kd, 2) : '—'} ${dl(a?.kd, b?.kd, 2)}</td></tr>` : '';
+    const h = hist(g), wm = h.filter(m => m.t > now - wk), a = st(wm), b = st(h.filter(m => m.t <= now - wk && m.t > now - 2 * wk));
+    const best = wm.filter(m => m.res === 'W').sort((x, y) => (y.k - y.d) - (x.k - x.d))[0], pt = playWeek(g, now);
+    return a || b ? `<tr class="click" data-href="#/${g}"><td><span class="tag gtag" style="--c:${GAMES[g].c}">${GAMES[g].name}</span></td><td class="mono r">${pt ? hm(pt) : '—'}</td><td class="mono r">${a?.n ?? 0} <small class="dim">/ ${b?.n ?? 0}</small></td><td class="mono r">${a ? f(a.wr) + '%' : '—'} ${dl(a?.wr, b?.wr, 0, '%')}</td><td class="mono r">${a ? f(a.kd, 2) : '—'} ${dl(a?.kd, b?.kd, 2)}</td><td class="dim hide-s">${best ? `${esc(best.title)} · ${best.k}/${best.d}/${best.a ?? 0}` : ''}</td></tr>` : '';
   }).join('');
-  return rows ? `<div class="sec"><span class="label">This week</span><span class="dim" style="font-size:12px">last 7 days vs the 7 before</span></div><div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Game</th><th class="r">Matches</th><th class="r">Win rate</th><th class="r">K/D</th></tr></thead><tbody>${rows}</tbody></table></div>` : '';
+  return rows ? `<div class="sec"><span class="label">This week</span><span class="dim" style="font-size:12px">last 7 days vs the 7 before</span></div><div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Game</th><th class="r">Played</th><th class="r">Matches</th><th class="r">Win rate</th><th class="r">K/D</th><th class="hide-s">Best win</th></tr></thead><tbody>${rows}</tbody></table></div>` : '';
+}
+// Play seconds for a game in the 7 days before `end`.
+const playWeek = (g, end) => { const P = playGet(); return [...Array(7)].reduce((a, _, i) => a + (P[playDay(end - i * 864e5)]?.[g] || 0), 0); };
+// Monday (first start of a new week): toast last week's totals once.
+function mondayRecap() {
+  const d = new Date(), mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay() + 6) % 7).toLocaleDateString('sv');
+  if (S.recapWeek === mon) return;
+  const first = !S.recapWeek; S.recapWeek = mon; saveS(); if (first) return; // no recap on the very first run
+  const end = new Date(mon + 'T00:00').getTime(), ms = Object.keys(GAMES).filter(ready).flatMap(g => hist(g).filter(m => m.t < end && m.t >= end - 7 * 864e5));
+  const play = Object.keys(GAMES).reduce((a, g) => a + playWeek(g, end - 1), 0);
+  if (!ms.length && !play) return;
+  const w = ms.filter(m => m.res === 'W').length;
+  toast(`Last week: ${ms.length} match${ms.length === 1 ? '' : 'es'}, ${w}W ${ms.filter(m => m.res === 'L').length}L${play ? ' · ' + hm(play) + ' played' : ''}`, { ms: 20000, action: { label: 'See recap', fn: () => go('#/') } });
+}
+// CS2 Premier: current, peak and 30-day change from saved matches (Premier games carry the rating after the match).
+function premierView(all) {
+  const ms = all.filter(m => m.rank > 0); if (ms.length < 2) return '';
+  const cur = ms[0].rank, peak = Math.max(...ms.map(m => m.rank)), old = ms.find(m => m.t < Date.now() - 30 * 864e5) || ms.at(-1), ch = cur - old.rank;
+  return `<div class="sec"><span class="label">Premier rating</span><span class="dim" style="font-size:12px">${ms.length} Premier matches saved</span></div>` + readouts([['Now', cur.toLocaleString()], ['Peak', peak.toLocaleString(), '', cur === peak ? 'you are at your peak' : (peak - cur).toLocaleString() + ' below'],
+    ['30 days', (ch > 0 ? '+' : '') + ch.toLocaleString(), '', 'since ' + date(old.t)]]) + `<div class="panel pad" style="margin-top:12px">${spark(ms.slice(0, 60).map(m => m.rank).reverse())}</div>`;
 }
 // Valorant agents (with round stats) and kills by weapon.
 function arsenal(ms) {
@@ -810,6 +832,14 @@ async function fillAccRanks(root) {
     }, 21600).catch(() => '—');
     const b = el.querySelector('b'); if (b && el.isConnected) b.innerHTML = rankImg(r) + esc(r);
   }));
+}
+// RR left to the next rank and about how many wins that is at your average gain (Immortal+ has no 100 RR steps).
+function rrNext(d) {
+  const i = tierIdx(d.rank), wins = (d.rr || []).filter(x => x.d > 0);
+  if (i < 0 || i >= tierIdx('Immortal 1') || d.rrIn == null) return '';
+  const need = 100 - d.rrIn, avg = wins.length ? sum(wins, x => x.d) / wins.length : 0;
+  return `<div class="panel pad rrnext"><div>${rankImg(d.rank)}<b>${esc(d.rank)}</b> <span class="mono">${d.rrIn} RR</span></div><div class="bar grow"><i style="width:${d.rrIn}%"></i></div>
+    <div><b class="mono">${need} RR</b> to ${rankImg(TIERS[i + 1])}${esc(TIERS[i + 1])}${avg ? ` <span class="dim">· about ${Math.ceil(need / avg)} win${Math.ceil(need / avg) === 1 ? '' : 's'} at +${Math.round(avg)} per win</span>` : ''}</div></div>`;
 }
 function rrDays(rr = []) {
   const days = [...Array(14)].map((_, i) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - 13 + i); return { d, v: 0, n: 0 }; });
@@ -877,7 +907,7 @@ async function dlPatches(all) {
     <div class="panel pad">${hits.length ? hits.map(p => `<div class="patch"><div class="row-flex" style="justify-content:space-between"><a href="${esc(p.u)}" target="_blank" rel="noopener"><b>${esc(p.t)}</b></a><span class="dim mono" style="font-size:12px">${new Date(p.d).toLocaleDateString()}</span></div><ul>${p.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`).join('') : '<span class="dim">No changes to your heroes in the latest posts.</span>'}</div>`;
 }
 
-const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rrday', 'accounts', 'patch', 'goals']], ['matches', 'Matches', ['matches', 'mates']], ['stats', 'Stats', ['deep', 'skills', 'arsenal', 'pool', 'tiers', 'rankcmp', 'lanes', 'builds', 'maps']], ['all', 'All-time', ['records', 'acts', 'activity']]];
+const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rrday', 'premier', 'accounts', 'patch', 'goals']], ['matches', 'Matches', ['matches', 'mates']], ['stats', 'Stats', ['deep', 'skills', 'arsenal', 'pool', 'tiers', 'rankcmp', 'lanes', 'builds', 'maps']], ['all', 'All-time', ['records', 'acts', 'activity']]];
 // ---------- stat board: 4 headline cards (value, trend vs earlier, sparkline) + compact chips for the rest.
 const BIG = { cs2: ['K/D', 'ADR', 'HS', 'Win rate'], valorant: ['K/D', 'ACS', 'HS', 'Win rate'], deadlock: ['K/D', 'Souls/min', 'KDA', 'Win rate'] };
 const SPK = { HS: 'HS %' };
@@ -1427,6 +1457,7 @@ function settingsPage(ctx) {
       <label class="field"><span>Corners</span>${sel('corners', { round: 'Rounded', square: 'Square' })}</label>
       <label class="field"><span>Icon-only sidebar</span><input type="checkbox" class="switch" data-k="sideMini" ${S.sideMini ? 'checked' : ''}></label>
       <div class="field"><span>Page layouts</span><div class="row-flex"><span class="hint grow">Use the customise button on the overview or a game page.</span><button class="btn" data-act="lay-reset-all">Reset all layouts</button></div></div>
+      <label class="field"><span>Open Live when a match starts</span><input type="checkbox" class="switch" data-k="autoLive" ${S.autoLive ? 'checked' : ''}></label>
       <label class="field"><span>Auto refresh</span>${sel('refresh', { 30: 'Every 30 seconds', 60: 'Every minute', 120: 'Every 2 minutes', 300: 'Every 5 minutes' })}</label>
       <label class="field"><span>Session resets at</span>${sel('resetHour', Object.fromEntries([0, 3, 4, 5, 6, 8].map(h => [h, String(h).padStart(2, '0') + ':00'])))}</label></div></div>
     ${isApp ? `<div class="set"><div><h3>App</h3><p>Updates come from GitHub releases.</p></div><div class="fields">
@@ -1500,6 +1531,7 @@ async function installUpdate() {
 // ---------- live
 const live = {}, liveT = {};
 function setLive(g, data, ttl) {
+  if (data && !live[g] && S.autoLive && location.hash !== '#/live') go('#/live'); // match just started: Live is ready when you alt-tab
   data ? (live[g] = data, liveAt[g] = Date.now()) : delete live[g];
   clearTimeout(liveT[g]);
   if (data && ttl) liveT[g] = setTimeout(() => setLive(g), ttl);
@@ -1880,5 +1912,6 @@ setInterval(dlLive, 30000); // also while hidden: the game is usually in front
 dlLive();
 if (isApp && S.autoUpdate) setTimeout(() => updateCheck(true), 3000);
 riotLoad(); // sidebar + Ctrl+K switch items
+setTimeout(mondayRecap, 4000);
 setInterval(() => isApp && !riotOn() && riotSeen && riotPaint(), 3e4); // shows "not running" once the client closes
 window.addEventListener('storage', startLoop);

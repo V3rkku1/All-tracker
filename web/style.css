@@ -607,3 +607,4 @@ dialog#skinDlg[open]{animation:pop .28s var(--ease)}dialog#skinDlg::backdrop{bac
 .riot-nick{font:600 14px var(--sans);color:var(--txt);background:none;border:0;border-radius:5px;padding:1px 3px;margin-left:-3px;width:100%}
 .riot-nick:hover,.riot-nick:focus{background:var(--fill);outline:0}.riot-nick::placeholder{color:var(--txt)}
 .riot-b{display:flex;align-items:center;gap:4px}
+.rrnext{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px}.rrnext>div{display:flex;align-items:center;gap:6px}.rrnext .bar{min-width:120px}

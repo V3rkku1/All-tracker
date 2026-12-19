@@ -14,6 +14,8 @@ Name "${NAME}"
 OutFile "AllTracker-${VERSION}-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\All Tracker"
 RequestExecutionLevel user
+Icon "${__FILEDIR__}\..\desktop\icon.ico"
+UninstallIcon "${__FILEDIR__}\..\desktop\icon.ico"
 SetCompressor /SOLID lzma
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "${NAME}"

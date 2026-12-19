@@ -72,6 +72,20 @@ fn api(path: &str, body: &str) -> Resp {
     }
 }
 
+/// Windows 11 title bar in the app's colours (DWM caption/text/border; Windows 10 only takes dark mode).
+#[cfg(windows)]
+fn title_bar(hwnd: isize, light: bool) {
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, attr: u32, value: *const u32, size: u32) -> i32;
+    }
+    // COLORREF is 0x00BBGGRR.
+    let (dark, caption, text, border) = if light { (0, 0xf7f2f2, 0x000000, 0xdedada) } else { (1, 0x000000, 0xffffff, 0x2a2a2a) };
+    for (attr, v) in [(20, dark), (35, caption), (36, text), (34, border)] {
+        unsafe { DwmSetWindowAttribute(hwnd, attr, &v, 4) };
+    }
+}
+
 fn main() {
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -113,12 +127,22 @@ fn main() {
 
     let window = WindowBuilder::new()
         .with_title("All Tracker")
+        .with_theme(Some(tao::window::Theme::Dark))
         .with_inner_size(tao::dpi::LogicalSize::new(1240.0, 800.0))
         .with_min_inner_size(tao::dpi::LogicalSize::new(380.0, 600.0))
         .build(&event_loop)
         .unwrap();
 
-    let builder = WebViewBuilder::new().with_url(format!("http://{ADDR}/")).with_background_color((10, 10, 10, 255));
+    let builder = WebViewBuilder::new().with_url(format!("http://{ADDR}/")).with_background_color((0, 0, 0, 255));
+    #[cfg(windows)]
+    let builder = {
+        use tao::platform::windows::{IconExtWindows, WindowExtWindows};
+        window.set_window_icon(tao::window::Icon::from_resource(1, None).ok()); // id 1 = icon.ico embedded by build.rs
+        let hwnd = window.hwnd();
+        title_bar(hwnd, false);
+        // The page posts its resolved theme so the title bar follows it.
+        builder.with_ipc_handler(move |req| title_bar(hwnd, req.body() == "light"))
+    };
     #[cfg(not(target_os = "linux"))]
     let webview = builder.build(&window).unwrap();
     #[cfg(target_os = "linux")]

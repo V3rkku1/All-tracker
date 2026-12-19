@@ -37,7 +37,7 @@ kbd{font:500 11px var(--sans);color:var(--dim);background:var(--fill2);border-ra
 /* Sidebar: translucent material */
 #side{position:sticky;top:0;height:100vh;background:var(--mat);backdrop-filter:saturate(180%) blur(30px);-webkit-backdrop-filter:saturate(180%) blur(30px);border-right:.5px solid var(--sep);display:flex;flex-direction:column;padding:22px 12px 14px;z-index:6}
 .brand{font:700 17px var(--round);letter-spacing:-.02em;padding:0 10px 18px;display:flex;align-items:center;gap:8px}
-.brand span{width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,var(--orange),var(--red) 50%,var(--purple));color:transparent;font-size:0;flex:none;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.25)}
+.brand span{width:22px;height:22px;border-radius:7px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpolyline points='58,174 102,124 138,152 192,92' fill='none' stroke='%23fff' stroke-width='24' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='192' cy='92' r='20' fill='%23fff'/%3E%3C/svg%3E") center/100% no-repeat,linear-gradient(135deg,var(--orange),var(--red) 50%,var(--purple));color:transparent;font-size:0;flex:none;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.25)}
 #nav{display:flex;flex-direction:column;gap:2px}
 .nav-sec{font:600 11.5px var(--sans);color:var(--dim);padding:16px 10px 6px}
 .nav-i{position:relative;display:flex;align-items:center;gap:10px;padding:5px 8px;border-radius:9px;color:var(--txt);font-size:13.5px;font-weight:500;transition:background .15s}
@@ -99,7 +99,9 @@ select.in{padding-right:8px;cursor:pointer}
 .seg button.on{background:var(--card3);box-shadow:0 3px 8px rgba(0,0,0,.12),0 .5px 1px rgba(0,0,0,.12);font-weight:600}
 .tag{display:inline-block;font-size:11px;font-weight:600;border-radius:6px;padding:2px 7px;background:var(--fill2);color:var(--mut)}
 .gtag{color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent)}
-.empty{padding:48px 16px;text-align:center;color:var(--mut)}
+.empty{padding:48px 16px;text-align:center;color:var(--mut);display:flex;flex-direction:column;align-items:center;background:radial-gradient(50% 90% at 50% 0,color-mix(in srgb,var(--c,var(--accent)) 14%,transparent),transparent 70%),var(--card)}
+.tile-lg{width:52px;height:52px;border-radius:14px;margin-bottom:14px;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.22),0 8px 24px color-mix(in srgb,var(--c) 35%,transparent)}.tile-lg svg{width:28px;height:28px}
+.empty-t{font:600 17px var(--sans);color:var(--txt);letter-spacing:-.01em}
 .empty .btn{margin-top:16px}
 .err{color:var(--red);font-size:12.5px}
 .skel{background:linear-gradient(90deg,var(--fill2) 0,var(--fill) 50%,var(--fill2) 100%);background-size:200% 100%;animation:sk 1.2s infinite;border-radius:6px;height:14px}
@@ -507,7 +509,7 @@ html[data-theme=light] .ro,html[data-theme=light] .panel,html[data-theme=light] 
 /* First-run welcome */
 .welcome{padding:40px 32px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;background:radial-gradient(60% 120% at 50% 0,color-mix(in srgb,var(--accent) 22%,transparent),transparent 70%),var(--card)}
 .welcome h2{font:700 28px var(--round);letter-spacing:-.03em;margin:6px 0 0}.welcome p{max-width:460px;margin:0 0 10px;line-height:1.5}
-.brand-mark{width:56px;height:56px;border-radius:16px;background:linear-gradient(135deg,var(--orange),var(--red) 50%,var(--purple));box-shadow:0 10px 30px color-mix(in srgb,var(--red) 35%,transparent),inset 0 0 0 .5px rgba(255,255,255,.25)}
+.brand-mark{width:56px;height:56px;border-radius:16px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpolyline points='58,174 102,124 138,152 192,92' fill='none' stroke='%23fff' stroke-width='24' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='192' cy='92' r='20' fill='%23fff'/%3E%3C/svg%3E") center/100% no-repeat,linear-gradient(135deg,var(--orange),var(--red) 50%,var(--purple));box-shadow:0 10px 30px color-mix(in srgb,var(--red) 35%,transparent),inset 0 0 0 .5px rgba(255,255,255,.25)}
 .gdot{width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:2px}
 /* Live Valorant lobby */
 .charts.vlob{margin-top:14px}.vlob .panel{background:color-mix(in srgb,var(--bg) 35%,transparent)}

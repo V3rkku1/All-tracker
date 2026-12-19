@@ -56,6 +56,7 @@ const theme = () => {
   const r = document.documentElement;
   r.dataset.theme = S.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : S.theme;
   r.style.setProperty('--blue', ACCENT_HEX[S.accent] || ''); // empty = theme default blue
+  window.ipc?.postMessage(r.dataset.theme); // desktop app: title bar follows theme
   r.classList.toggle('compact', S.density === 'compact'); r.classList.toggle('mini', !!S.sideMini); r.classList.toggle('square', S.corners === 'square');
 };
 export const saveS = () => { localStorage.setItem('at2', JSON.stringify(S)); theme(); };
@@ -109,7 +110,7 @@ function paintErr(e) {
 
 // ---------- games + trackers
 const LEET = 'https://api-public.cs-prod.leetify.com', HEN = 'https://api.henrikdev.xyz/valorant', DLA = 'https://api.deadlock-api.com/v1';
-export const GAMES = { cs2: { name: 'CS2', c: 'var(--cs2)' }, valorant: { name: 'Valorant', c: 'var(--valorant)' }, deadlock: { name: 'Deadlock', c: 'var(--deadlock)' } };
+export const GAMES = { cs2: { name: 'CS2', c: 'var(--cs2)', ic: 'target' }, valorant: { name: 'Valorant', c: 'var(--valorant)', ic: 'val' }, deadlock: { name: 'Deadlock', c: 'var(--deadlock)', ic: 'hex' } };
 const kfmt = v => v == null ? '—' : (v / 1000).toFixed(1) + 'k';
 const id3 = v => { v = String(v).trim(); return /^\d{17}$/.test(v) ? String(BigInt(v) - 76561197960265728n) : v; };
 const steam64 = v => /^\d{17}$/.test(v) ? v : String(BigInt(v) + 76561197960265728n);
@@ -445,7 +446,7 @@ const statLabel = { cs2: 'Rating', valorant: 'ACS', deadlock: 'SPM' };
 
 // ---------- pages
 function setupNeeded(g) {
-  return `<div class="panel empty"><div>${GAMES[g].name} account not set up.</div><div class="hint" style="margin-top:6px">${{ cs2: 'Needs your Steam64 ID and a free Leetify API key.', valorant: 'Needs your Riot ID (name#tag) and a free HenrikDev API key.', deadlock: 'Needs your Steam ID. No key required.' }[g]}</div><a class="btn pri" href="#/settings">Open settings</a></div>`;
+  return `<div class="panel empty" style="--c:${GAMES[g].c}"><span class="tile tile-lg">${icon(GAMES[g].ic)}</span><div class="empty-t">${GAMES[g].name} account not set up</div><div class="hint" style="margin-top:6px">${{ cs2: 'Needs your Steam64 ID and a free Leetify API key.', valorant: 'Needs your Riot ID (name#tag) and a free HenrikDev API key.', deadlock: 'Needs your Steam ID. No key required.' }[g]}</div><a class="btn pri" href="#/settings">Open settings</a></div>`;
 }
 
 // ---------- friends: starred players, shown on Overview and Players with their latest rank and form.

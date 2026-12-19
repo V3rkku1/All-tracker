@@ -1255,11 +1255,55 @@ const LIVE_HOW = {
 };
 function livePage() { livePaint(); }
 function livePaint() {
-  const el = view(), g = liveGame();
+  const el = view(), g = liveGame(), d = g && live[g];
   head(g ? 'Live · ' + GAMES[g].name : 'Live', [['All Tracker'], ['Live']], g ? GAMES[g].c : 'var(--green)');
-  el.innerHTML = g ? `<div class="live-card" data-g="${g}">${liveHtml(live[g])}</div>`
-    : `<div class="panel pad"><b>Not in a match</b><p class="mut" style="margin:6px 0 14px">This shows up in the sidebar by itself when a match starts.</p>${Object.keys(GAMES).map(x => `<div class="row-flex" style="gap:8px;margin-top:8px;align-items:baseline"><span class="tag gtag" style="--c:${GAMES[x].c}">${GAMES[x].name}</span><span class="mut" style="font-size:13px">${LIVE_HOW[x][1]}</span></div>`).join('')}</div>`;
+  el.innerHTML = d ? `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}
+      <div class="charts bd" style="--g:2;margin-top:22px">${liveRecord(g, d.title)}${liveSession(g)}</div>`
+    : `<div class="sec" style="margin-top:0"><span class="label">Not in a match</span><span class="dim" style="font-size:12px">live data appears here by itself when a match starts</span></div>
+      <div class="ov">${Object.keys(GAMES).map(x => liveIdle(x)).join('')}</div>`;
   if (g === 'valorant') valRanks(live.valorant.vreg, el);
+}
+const pctW = ms => ms.length ? Math.round(ms.filter(m => m.res === 'W').length / ms.length * 100) + '%' : '—';
+// Your saved record on the live map (CS2, Valorant) or hero (Deadlock).
+function liveRecord(g, key) {
+  const what = g === 'deadlock' ? 'hero' : 'map', ms = hist(g).filter(m => (g === 'valorant' ? m.title.split(' · ')[0] : m.title) === key), [label, fn, dg] = STAT[g];
+  let extra = '';
+  if (g === 'valorant' && ms.length) { const by = {}; ms.forEach(m => { const a = m.title.split(' · ')[1]; if (a) { const r = (by[a] ??= { a, n: 0, w: 0 }); r.n++; r.w += m.res === 'W'; } }); const b = Object.values(by).filter(r => r.n >= 2).sort((x, y) => y.w / y.n - x.w / x.n)[0]; if (b) extra = `<div class="mut" style="font-size:13px">Best agent here: <b>${esc(b.a)}</b> · ${Math.round(b.w / b.n * 100)}% in ${b.n}</div>`; }
+  return `<div class="panel pad"><div class="row-flex" style="justify-content:space-between;margin-bottom:12px"><b>Your record on ${esc(key || 'this ' + what)}</b><span class="dim mono" style="font-size:12px">${ms.length} saved</span></div>
+    ${ms.length ? `<div class="lstat"><div><span class="dim">Win rate</span><b>${pctW(ms)}</b></div><div><span class="dim">K/D</span><b>${kd(sum(ms, m => m.k), sum(ms, m => m.d))}</b></div><div><span class="dim">Avg ${label}</span><b>${f(sum(ms, fn) / Math.max(ms.filter(m => Number.isFinite(fn(m))).length, 1), dg)}</b></div></div>${formStrip(ms)}${extra}`
+      : `<span class="dim">No saved matches on this ${what} yet.</span>`}</div>`;
+}
+// Today's session for one game (since the session reset hour).
+function liveSession(g) {
+  const d = ready(g) && cget(`prof:${g}:${myId(g)}`)?.data, since = sessionStart(), s = (d?.matches || []).filter(m => m.t >= since), W = s.filter(m => m.res === 'W').length, L = s.filter(m => m.res === 'L').length;
+  const rr = g === 'valorant' && d?.rr ? sum(d.rr.filter(x => x.t >= since), x => x.d) : null, ri = s.findIndex(m => m.res !== s[0]?.res), run = s.length ? (ri < 0 ? s.length : ri) : 0;
+  return `<div class="panel pad"><div class="row-flex" style="justify-content:space-between;margin-bottom:12px"><b>Today</b><span class="dim mono" style="font-size:12px">since ${new Date(since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>
+    ${s.length ? `<div class="lstat"><div><span class="dim">Record</span><b><span class="w">${W}</span>–<span class="l">${L}</span></b></div><div><span class="dim">K/D</span><b>${kd(sum(s, m => m.k), sum(s, m => m.d))}</b></div>${rr != null ? `<div><span class="dim">RR</span><b class="${rr >= 0 ? 'w' : 'l'}">${rr > 0 ? '+' : ''}${rr}</b></div>` : `<div><span class="dim">Matches</span><b>${s.length}</b></div>`}</div>
+      ${run >= 2 ? `<div class="note ${s[0].res === 'W' ? 'w' : 'l'}" style="margin:10px 0 0">${run} ${s[0].res === 'W' ? 'wins' : 'losses'} in a row${s[0].res === 'L' && run >= 3 ? ': maybe take a short break after this one' : ''}</div>` : ''}`
+      : '<span class="dim">First match of the day. Good luck.</span>'}</div>`;
+}
+function liveIdle(g) {
+  const d = ready(g) && cget(`prof:${g}:${myId(g)}`)?.data, m = d?.matches?.[0], s = (d?.matches || []).filter(x => x.t >= sessionStart());
+  return `<div class="gcard" style="--c:${GAMES[g].c}"><div class="top"><span class="label" style="color:${GAMES[g].c}">${GAMES[g].name}</span><span class="tag">waiting</span></div>
+    ${m ? `<div><span class="dim" style="font-size:12px">Last match · ${ago(m.t)}</span><div><b class="${m.res === 'W' ? 'w' : 'l'}">${m.res === 'W' ? 'Win' : m.res === 'L' ? 'Loss' : 'Draw'}</b> ${esc(m.title)} <span class="mono dim">${m.k ?? '-'}/${m.d ?? '-'}/${m.a ?? '-'}</span></div></div>
+      <div class="mut" style="font-size:12.5px">Today: ${s.length ? `${s.filter(x => x.res === 'W').length}W ${s.filter(x => x.res === 'L').length}L` : 'no matches yet'}</div>` : ''}
+    <div class="dim" style="font-size:12px">${LIVE_HOW[g][1]}</div></div>`;
+}
+// CS2 live: your numbers, health/armor/money and the round-by-round timeline from your side.
+const CS_END = { elimination: 'Elim', bomb: 'Bomb', defuse: 'Defuse', time: 'Time' };
+function csLive({ team, st, hp, wins, round, own }) {
+  // Sides swap after round 12 (MR12), then every 3 rounds in overtime.
+  const swaps = r => [12, 24, ...Array.from({ length: 10 }, (_, i) => 27 + 3 * i)].filter(p => r <= p && p < round).length, side = r => swaps(r) % 2 ? (team === 'CT' ? 'T' : 'CT') : team;
+  const rs = Object.entries(wins).map(([r, v]) => ({ r: +r, ct: v.startsWith('ct'), why: CS_END[Object.keys(CS_END).find(k => v.includes(k))] || '' })).sort((a, b) => a.r - b.r);
+  const bar = (v, max, c) => `<div class="sb-t"><i style="width:${Math.max(0, Math.min(v / max, 1)) * 100}%;background:${c}"></i></div>`;
+  const kdv = (st.kills ?? 0) / Math.max(st.deaths ?? 0, 1);
+  return `<div class="board" style="margin-top:22px">
+      <div class="big"><div class="k">K / D / A</div><div class="v">${st.kills ?? 0}<small>/${st.deaths ?? 0}/${st.assists ?? 0}</small></div><div class="row-flex"><span class="delta ${kdv >= 1 ? 'w' : 'l'}">${kdv.toFixed(2)} K/D</span><span class="dim">${st.mvps ?? 0} MVP · score ${st.score ?? 0}</span></div></div>
+      <div class="big"><div class="k">Health</div><div class="v">${hp.health ?? '—'}<small>HP</small></div>${bar(hp.health ?? 0, 100, (hp.health ?? 0) > 40 ? 'var(--win)' : 'var(--loss)')}<div class="dim" style="font-size:12px">${hp.armor ?? 0} armor${hp.helmet ? ' + helmet' : ''}${hp.flashed ? ' · flashed' : ''}${own ? '' : ' · you are dead (spectating)'}</div></div>
+      <div class="big"><div class="k">Money</div><div class="v">$${(hp.money ?? 0).toLocaleString()}</div><div class="dim" style="font-size:12px">${hp.money >= 4500 ? 'full buy ready' : hp.money >= 2000 ? 'half buy' : 'eco round'} · gear $${(hp.equip_value ?? 0).toLocaleString()}</div></div>
+      <div class="big"><div class="k">This round</div><div class="v">${hp.round_kills ?? 0}<small>kills</small></div><div class="dim" style="font-size:12px">${hp.round_killhs ?? 0} headshot${hp.round_killhs === 1 ? '' : 's'}</div></div></div>
+    ${rs.length ? `<div class="sec"><span class="label">Rounds</span><span class="dim" style="font-size:12px">green = your team won · ${team} side now</span></div>
+      <div class="panel pad"><div class="rtl">${rs.map(x => { const won = (x.ct ? 'CT' : 'T') === side(x.r); return `${x.r === 13 || (x.r > 24 && (x.r - 25) % 3 === 0) ? '<span class="rtl-gap"></span>' : ''}<div class="rd ${won ? 'W' : 'L'}" title="Round ${x.r}: ${won ? 'won' : 'lost'} (${x.why || 'ended'}) as ${side(x.r)}"><b>${side(x.r)}</b><small>${x.why}</small><i>${x.r}</i></div>`; }).join('')}</div></div>` : ''}`;
 }
 // Live Valorant lobby: your team in agent select, both teams in game. Ranks fill in from HenrikDev (cached 6h per player).
 let VAG = null; // agent uuid -> name, loaded on first live lobby
@@ -1276,13 +1320,18 @@ function valLobby(d) {
   return `<div class="charts bd vlob" style="--g:${e.length ? 2 : 1}">${team('Your team', a)}${team('Enemy team', e)}</div>`;
 }
 let gameOver = false;
+let gsiMe = {};
 window.gsi = d => {
-  const m = d.map, p = d.player || {}, st = p.match_stats || {}, hp = p.state || {};
-  if (!m) return setLive('cs2');
+  const m = d.map;
+  if (!m) { gsiMe = {}; return setLive('cs2'); }
   if (m.phase === 'gameover' && !gameOver) setTimeout(() => refreshAll(), 90000);
   gameOver = m.phase === 'gameover';
-  setLive('cs2', { tag: `${m.mode} · round ${(m.round ?? 0) + 1}`, title: (m.name || '').replace(/^de_/, ''), big: `${m.team_ct?.score ?? 0} : ${m.team_t?.score ?? 0}`,
-    sub: `${st.kills ?? 0}/${st.deaths ?? 0}/${st.assists ?? 0} · ${hp.health ?? '—'} HP · $${hp.money ?? '—'} · ${st.mvps ?? 0} MVP · ${p.team ?? ''}` }, 30000);
+  // When you're dead GSI reports the player you spectate: keep your own last numbers.
+  const own = d.player && (!d.provider?.steamid || d.player.steamid === d.provider.steamid);
+  if (own) gsiMe = { team: d.player.team, st: d.player.match_stats || {}, hp: d.player.state || {} };
+  const { team = 'CT', st = {}, hp = {} } = gsiMe, ct = m.team_ct?.score ?? 0, t = m.team_t?.score ?? 0, [us, them] = team === 'T' ? [t, ct] : [ct, t];
+  setLive('cs2', { tag: `${m.mode} · round ${(m.round ?? 0) + 1}`, title: (m.name || '').replace(/^de_/, ''), big: `${us} : ${them}`,
+    sub: `you : enemy · ${team} side${own ? '' : ' · spectating'}`, cs: { team, st, hp, wins: m.round_wins || {}, round: (m.round ?? 0) + 1, own } }, 30000);
 };
 const VMAPS = { Ascent: 'Ascent', Bonsai: 'Split', Triad: 'Haven', Duality: 'Bind', Port: 'Icebox', Foxtrot: 'Breeze', Canyon: 'Fracture', Pitt: 'Pearl', Jam: 'Lotus', Juliett: 'Sunset', Infinity: 'Abyss', Rook: 'Corrode', Range: 'The Range' };
 const findKey = (o, k) => o && typeof o === 'object' ? (k in o ? o[k] : Object.values(o).reduce((r, v) => r ?? findKey(v, k), undefined)) : undefined;
@@ -1350,8 +1399,8 @@ function nav() {
     const on = href === '#/' ? h === '#/' || h === '' : h === href || h.startsWith(href + '/') || (href === '#/players' && h.startsWith('#/p/'));
     return `<a class="nav-i${on ? ' on' : ''}" href="${href}" title="${t}" aria-label="${t}" style="--c:${g ? GAMES[g].c : col}"><span class="tile">${icon(ic)}</span><span class="grow">${t}</span>${live[g] ? '<span class="dot" title="Live"></span>' : ''}<kbd>${n}</kbd></a>`;
   }).join('')).join('');
-  const lg = liveGame(); // only one game can be live at a time: show it while it lasts
-  if (lg) $('#nav .nav-i').insertAdjacentHTML('afterend', `<a class="nav-i${h === '#/live' ? ' on' : ''}" href="#/live" title="Live" aria-label="Live" style="--c:var(--green)"><span class="tile">${icon('pulse')}</span><span class="grow">Live · ${GAMES[lg].name}</span><span class="dot"></span></a>`);
+  const lg = liveGame(); // only one game can be live at a time: name it while it lasts
+  $('#nav .nav-i').insertAdjacentHTML('afterend', `<a class="nav-i${h === '#/live' ? ' on' : ''}" href="#/live" title="Live" aria-label="Live" style="--c:var(--green)"><span class="tile">${icon('pulse')}</span><span class="grow">${lg ? 'Live · ' + GAMES[lg].name : 'Live'}</span>${lg ? '<span class="dot"></span>' : ''}</a>`);
 }
 const go = h => { location.hash = h; };
 let tok = 0;

@@ -531,3 +531,5 @@ html[data-theme=light] .ro,html[data-theme=light] .panel,html[data-theme=light] 
 .patch+.patch{margin-top:14px;padding-top:14px;border-top:.5px solid var(--sep)}.patch ul{margin:8px 0 0;padding-left:18px;color:var(--mut);font-size:13px;line-height:1.5}
 .it.have{box-shadow:inset 0 0 0 1.5px var(--win)}.it.miss{opacity:.55}
 .live-card{background:radial-gradient(120% 140% at 0 0,color-mix(in srgb,var(--green) 18%,transparent),transparent 60%),var(--card);border-radius:var(--r);padding:14px 18px}
+.lstat{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}.lstat div{display:flex;flex-direction:column;gap:2px}.lstat b{font:700 24px/1.1 var(--round);letter-spacing:-.02em}
+.live-card+.board .big{min-height:0;padding-bottom:16px}.live-card+.board .sb-t{margin:8px 0 6px}

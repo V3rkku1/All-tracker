@@ -70,6 +70,8 @@ export const api = (path, body) => fetch('/api' + path, { method: body ? 'POST' 
 const APP = isApp ? await api('/app').catch(() => ({})) : {};
 const key = g => { const [own, mine, b] = g === 'cs2' ? [S.ownLeet, S.leetifyKey] : [S.ownHen, S.henrikKey]; return (own || !APP.keys?.[g] ? mine : '') || APP.keys?.[g] || ''; };
 // Valorant accounts: the active one (S.valName) plus every other one added or seen in the Riot Client.
+// Adds an alt by Riot ID without making it the active account.
+const addValAcc = n => { n = (n || '').trim(); if (!n) return; if (!/^[^#]{3,16}#[^#]{2,5}$/.test(n)) return toast('Use name#tag, like Player#EUW', { bad: true }); S.valAccs = [...valAccs(), n]; saveS(); toast('Added ' + n); route(true); };
 const valAccs = () => [...new Map([...S.valAccs, S.valName].filter(n => n?.includes('#')).map(n => [n.toLowerCase(), n])).values()];
 if (APP.steam) { S.cs2Id ||= APP.steam; S.dlId ||= APP.steam; }
 S.valAccs = valAccs(); saveS();
@@ -607,7 +609,7 @@ function gamePage(ctx, g, rawId, me) {
       ['mates', 'Played with recently', d.mates?.length ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']];
     // Tabs keep the page short: each tab shows its own sections (still reorderable/hideable inside the tab).
     const tabs = GTABS.filter(([, , ids]) => ids.some(x => list.find(b => b[0] === x)?.[2])), cur = tabs.find(t => t[0] === sessionStorage.getItem('atTab:' + g)) || tabs[0];
-    const accs = me && g === 'valorant' && valAccs().length > 1 ? `<div class="seg accs" aria-label="Valorant account">${valAccs().map(n => `<button class="${n === S.valName ? 'on' : ''}" data-act="valacc" data-n="${esc(n)}" title="${esc(n)}">${esc(n.split('#')[0])}</button>`).join('')}</div>` : '';
+    const accs = me && g === 'valorant' ? `<div class="seg accs" aria-label="Valorant account">${valAccs().map(n => `<button class="${n === S.valName ? 'on' : ''}" data-act="valacc" data-n="${esc(n)}" title="${esc(n)}">${esc(n.split('#')[0])}</button>`).join('')}<button data-act="valacc-new" title="Add an alt account">+ Add alt</button></div>` : '';
     view().innerHTML = accs + heroHtml + `<div class="seg gtabs" role="tablist">${tabs.map(([t, l]) => `<button role="tab" aria-selected="${t === cur[0]}" class="${t === cur[0] ? 'on' : ''}" data-act="gtab" data-g="${g}" data-t="${t}">${l}</button>`).join('')}</div>`
       + blocks('g:' + g, list.filter(b => cur[2].includes(b[0])));
     view().querySelector('.heat')?.scrollTo(1e5, 0); // narrow screens: start at the latest weeks
@@ -1176,26 +1178,39 @@ const saveShop = d => {
   return { hist, offers };
 };
 const skinCard = (m, id, price, extra = '') => { const s = m[id] || { n: 'Unknown skin' }; return `<div class="skin" style="--c:${s.c || 'var(--gray)'}">${s.i ? `<img src="${esc(s.i)}" alt="" loading="lazy">` : ''}<b>${esc(s.n)}</b><span class="mono">${price != null ? price.toLocaleString() + ' VP' : ''}${extra}</span></div>`; };
-async function shopPage(ctx) {
+async function shopPage(ctx, pick) {
   head('Valorant shop', [['Library'], ['Valorant shop']], 'var(--valorant)');
   if (!isApp) return (view().innerHTML = '<div class="panel empty">The shop checker needs the All Tracker PC app (it uses your signed-in Riot Client).</div>');
   view().innerHTML = '<div class="panel pad"><div class="skel" style="width:30%"></div></div>';
   const [d, m] = await Promise.all([api('/valshop').catch(e => ({ err: e.message })), skinMap()]);
   if (!ctx.alive()) return;
-  if (d.err) return (view().innerHTML = `<div class="panel empty" style="--c:var(--valorant)"><div class="empty-t">${esc(d.err)}</div><button class="btn" data-href="#/shop">Try again</button></div>`);
+  // Accounts: tracked ones plus any with a saved shop. Only the one signed in to the Riot Client has a live shop.
+  const saved = Object.keys(localStorage).filter(k => k.startsWith('atShop:')).map(k => k.slice(7));
+  const accs = [...new Map([...valAccs(), d.account].filter(Boolean).map(n => [n.toLowerCase(), n])).values()];
+  saved.forEach(k => accs.some(n => n.toLowerCase() === k) || accs.push(k));
+  const acc = pick || d.account || S.valName, live = !d.err && acc.toLowerCase() === d.account?.toLowerCase();
+  const tabs = accs.length > 1 ? `<div class="seg accs">${accs.map(n => `<button class="${n.toLowerCase() === acc.toLowerCase() ? 'on' : ''}" data-href="#/shop/${encodeURIComponent(n)}" title="${esc(n)}">${esc(n.split('#')[0])}${n.toLowerCase() === d.account?.toLowerCase() ? ' · live' : ''}</button>`).join('')}</div>` : '';
+  if (!live) {
+    const hist = shopHist(acc), last = hist[0];
+    const why = d.err ? esc(d.err) : `Live shop shows for the account signed in to the Riot Client (${esc(d.account)}). Sign in to ${esc(acc)} there to check it now.`;
+    return (view().innerHTML = tabs + `<div class="panel pad hint" style="margin-bottom:12px">${why} <button class="btn" data-href="#/shop/${encodeURIComponent(acc)}">Try again</button></div>` + (last ? `
+      <div class="sec" style="margin-top:0"><span class="label">Last saved · ${esc(acc)}</span><span class="dim">${date(last.t)}</span></div>
+      <div class="shop">${last.s.map((id, i) => skinCard(m, id, last.p?.[i])).join('')}</div>${histTable(m, hist)}` : `<div class="panel empty">No saved shop for ${esc(acc)} yet.</div>`));
+  }
   const { hist, offers } = saveShop(d);
   const left = s => s > 86400 ? `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h left` : s > 0 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m left` : '';
   const seen = id => hist.filter(h => h.s.includes(id)).length;
   const night = d.night?.BonusStoreOffers || [];
-  view().innerHTML = `
+  view().innerHTML = tabs + `
     <div class="sec" style="margin-top:0"><span class="label">Today · ${esc(d.account)}</span><span class="dim">${left(d.skins?.SingleItemOffersRemainingDurationInSeconds)}</span></div>
     <div class="shop">${offers.map(([id, p]) => skinCard(m, id, p, seen(id) > 1 ? ` · seen ${seen(id)}×` : '')).join('') || '<span class="dim">No offers.</span>'}</div>
     ${night.length ? `<div class="sec"><span class="label">Night market</span><span class="dim">${left(d.night.BonusStoreRemainingDurationInSeconds)}</span></div>
       <div class="shop">${night.map(o => skinCard(m, o.Offer?.Rewards?.[0]?.ItemID, o.DiscountCosts?.[VP], ` · <s>${(o.Offer?.Cost?.[VP] ?? 0).toLocaleString()}</s> −${o.DiscountPercent}%`)).join('')}</div>` : ''}
-    <div class="sec"><span class="label">Shop history</span><span class="dim">${hist.length} shop${hist.length === 1 ? '' : 's'} saved</span></div>
-    <div class="panel tbl-wrap"><table class="tbl"><tbody>${hist.map(h => `<tr><td class="mono" style="width:120px">${date(h.t)}</td><td><div class="shop mini">${h.s.map((id, i) => skinCard(m, id, h.p?.[i])).join('')}</div></td></tr>`).join('')}</tbody></table></div>
-    <div class="hint" style="margin-top:10px">Saved automatically while the app runs with Valorant open, and each time you open this page.</div>`;
+${histTable(m, hist)}`;
 }
+const histTable = (m, hist) => `<div class="sec"><span class="label">Shop history</span><span class="dim">${hist.length} shop${hist.length === 1 ? '' : 's'} saved</span></div>
+  <div class="panel tbl-wrap"><table class="tbl"><tbody>${hist.map(h => `<tr><td class="mono" style="width:120px">${date(h.t)}</td><td><div class="shop mini">${h.s.map((id, i) => skinCard(m, id, h.p?.[i])).join('')}</div></td></tr>`).join('')}</tbody></table></div>
+  <div class="hint" style="margin-top:10px">Saved automatically while the app runs with Valorant open, and each time you open this page.</div>`;
 
 // ---------- settings
 function settingsPage(ctx) {
@@ -1215,6 +1230,7 @@ function settingsPage(ctx) {
     <div class="set"><div><h3>Valorant</h3><p>Stats from HenrikDev (free key via their Discord, docs.henrikdev.xyz). Live round score works in the PC app.</p></div><div class="fields">
       <label class="field"><span>Riot ID</span>${inp('valName', isApp ? 'found when the Riot Client is open' : 'name#tag')}</label>
       <div class="field"><span>Accounts</span><div class="row-flex">${valAccs().map(n => `<button class="btn${n === S.valName ? ' pri' : ''}" data-act="valacc-del" data-n="${esc(n)}" title="Stop tracking ${esc(n)}">${esc(n)} ×</button>`).join('') || '<span class="hint">Accounts you sign in to in the Riot Client are added automatically.</span>'}</div></div>
+      <div class="field"><span>Add alt</span><div class="row-flex"><input class="in grow" id="valAdd" placeholder="name#tag" autocomplete="off" spellcheck="false"><button class="btn" data-act="valacc-add">Add</button></div></div>
       <label class="field"><span>Region</span>${sel('valRegion', { eu: 'Europe', na: 'North America', ap: 'Asia Pacific', kr: 'Korea', latam: 'LATAM', br: 'Brazil' })}</label>
       ${keyField('valorant', 'ownHen', 'henrikKey', 'HenrikDev API key', 'HDEV-…')}
       <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="test" data-g="valorant">Test connection</button><span id="t-valorant"></span></div></div></div></div>
@@ -1465,7 +1481,7 @@ const ctxNow = () => { const t = tok; return { alive: () => t === tok }; };
 const ROUTES = [
   [/^\/$/, overview], [/^\/(cs2|valorant|deadlock)$/, (c, g) => gamePage(c, g, myId(g), true)], [/^\/(cs2|valorant|deadlock)\/match\/(.+)$/, matchPage],
   [/^\/players$/, playersPage], [/^\/p\/(cs2|valorant|deadlock)\/(.+)$/, (c, g, id) => gamePage(c, g, id, false)], [/^\/replays$/, replaysPage],
-  [/^\/tools(?:\/(crosshair|sens))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop$/, shopPage], [/^\/live$/, livePage],
+  [/^\/tools(?:\/(crosshair|sens))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(.+))?$/, (c, a) => shopPage(c, a && decodeURIComponent(a))], [/^\/live$/, livePage],
 ];
 function route(keepScroll, quiet) {
   tok++;
@@ -1528,6 +1544,8 @@ document.addEventListener('click', async e => {
       case 'friend': return toggleFriend(b);
       case 'goal-add': { const k = $('#gk').value, v = $('#gv').value.trim(), g = b.dataset.g; if (!Number.isFinite(goalNum(g, k, v)) || goalNum(g, k, v) < 0) return toast(k === 'Rank' ? 'Pick a rank like Immortal 1' : 'Enter a number', { bad: true }); const by = $('#gd').value ? Date.parse($('#gd').value + 'T23:59') : 0; S.goals.push({ g, k, v, ...(by ? { by } : {}) }); saveS(); if (lastProf?.g === g) checkGoals(g, lastProf.d); return route(true); }
       case 'valacc': S.valAccs = valAccs(); S.valName = b.dataset.n; saveS(); return route(true);
+      case 'valacc-new': return addValAcc(prompt('Add a Valorant alt account (name#tag)'));
+      case 'valacc-add': return addValAcc($('#valAdd').value);
       case 'valacc-del': S.valAccs = valAccs().filter(n => n !== b.dataset.n); if (S.valName === b.dataset.n) S.valName = S.valAccs[0] || ''; saveS(); return route(true);
       case 'gtab': sessionStorage.setItem('atTab:' + b.dataset.g, b.dataset.t); return route(true);
       case 'goal-del': S.goals.splice(+b.dataset.i, 1); saveS(); return route(true);

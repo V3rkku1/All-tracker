@@ -48,7 +48,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, musicDead: false, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
@@ -272,7 +272,7 @@ const P = {
         g.players.all_players.forEach(x => { if (x.puuid !== p.puuid && x.team === p.team) names[`${x.name}#${x.tag}`] = (names[`${x.name}#${x.tag}`] || 0) + 1; });
         return { id: g.metadata.matchid, t: g.metadata.game_start * 1000, res: team.has_won ? 'W' : team.has_won === false ? (team.rounds_won === team.rounds_lost ? 'T' : 'L') : 'T', title: `${g.metadata.map} · ${p.character}`,
           sub: g.metadata.mode, k: p.stats.kills, d: p.stats.deaths, a: p.stats.assists, score: `${team.rounds_won ?? '?'}:${team.rounds_lost ?? '?'}`, acs: p.stats.score / r, stat: f(p.stats.score / r),
-          adr: p.damage_made / r, shots: [p.stats.headshots, p.stats.bodyshots, p.stats.legshots], card: p.assets?.card?.small, deep: (({ rounds, ...d }) => d)(valDeep(g, p.puuid) || {}), wep: weapons(g, p.puuid) };
+          adr: p.damage_made / r, shots: [p.stats.headshots, p.stats.bodyshots, p.stats.legshots], card: p.assets?.card?.small, pl: g.players.all_players.filter(x => x.puuid !== p.puuid).map(x => [x.puuid, x.team === p.team ? 1 : 0]), deep: (({ rounds, ...d }) => d)(valDeep(g, p.puuid) || {}), wep: weapons(g, p.puuid) };
       });
       const c = mmr.data?.current_data || {}, sh = [0, 1, 2].map(i => sum(matches, m => m.shots[i]));
       const elo = (hist.data || []).map(x => x.elo).reverse();
@@ -995,11 +995,31 @@ function playersPage(ctx) {
       <div class="hint" style="margin-top:10px">CS2: Steam64 ID or steamcommunity.com/profiles/… link. Valorant: name#tag. Deadlock: Steam ID or player name. Teammates and enemies: open any match and click a player.</div>
       <div id="pres"></div></div>
     <div id="pfr">${S.friends.length ? `<div class="sec"><span class="label">Friends</span><span class="dim" style="font-size:12px">star a player on their page to add them</span></div>${friendsGrid()}` : ''}</div>
+    <div id="plb">${leaderboard()}</div>
+    <div class="sec"><span class="label">Compare two players</span><span class="dim" style="font-size:12px">uses the game picked above · leave the first empty for you</span></div>
+    <div class="panel pad"><div class="row-flex"><input class="in grow" id="cmpA" list="cmpL" placeholder="You" autocomplete="off"><span class="dim">vs</span><input class="in grow" id="cmpB" list="cmpL" placeholder="Steam64 ID, name#tag or Deadlock ID" autocomplete="off"><button class="btn pri" data-act="cmp-go">${icon('compare')} Compare</button></div>
+      <datalist id="cmpL">${[...S.friends, ...recent].filter((x, i, a) => a.findIndex(y => y.g === x.g && y.id === x.id) === i).map(x => `<option value="${esc(x.id)}" label="${esc((x.name || x.id) + ' · ' + GAMES[x.g].name)}">`).join('')}</datalist></div>
     ${recent.length ? `<div class="sec"><span class="label">Recent lookups</span><button class="btn" data-act="clear-recent">Clear</button></div>
       <div class="panel tbl-wrap"><table class="tbl"><tbody>${recent.map(r => `<tr class="click" data-href="#/p/${r.g}/${encodeURIComponent(r.id)}"><td style="width:110px"><span class="tag gtag" style="--c:${GAMES[r.g].c}">${GAMES[r.g].name}</span></td><td class="main mono">${esc(r.id)}</td><td class="r dim">${icon('search').replace('<svg', '<svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:1.6"')}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
   $('#pg').onclick = e => { const g = e.target.dataset.g; if (!g) return; sessionStorage.setItem('atPg', g); $('#pg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target)); };
   $('#pq').onkeydown = e => e.key === 'Enter' && lookup();
+  const lbMe = Object.keys(GAMES).filter(g => ready(g) && myId(g)).map(g => fetchC(`prof:${g}:${myId(g)}`, () => P[g].profile(myId(g)), 600).catch(() => {}));
   loadFriends(ctx, () => { const el = $('#pfr'); if (el && S.friends.length) el.innerHTML = `<div class="sec"><span class="label">Friends</span><span class="dim" style="font-size:12px">star a player on their page to add them</span></div>${friendsGrid()}`; });
+  Promise.allSettled(lbMe).then(() => ctx.alive() && $('#plb') && ($('#plb').innerHTML = leaderboard()));
+}
+// Friend leaderboard: you and your friends per game from cached profiles, last 20 matches, sortable.
+const lbRank = (g, d) => g === 'cs2' ? parseInt(String(d.rank).replace(/\D/g, '')) || 0 : g === 'valorant' ? (tierIdx(d.rank) + 1) * 100 + (d.rrIn || 0) : d.badge || 0;
+function leaderboard() {
+  const g = sessionStorage.getItem('atLb') || Object.keys(GAMES).find(x => S.friends.some(f => f.g === x)) || 'cs2', by = sessionStorage.getItem('atLbBy') || 'rank';
+  const ppl = [...(myId(g) ? [{ id: myId(g), me: true }] : []), ...S.friends.filter(f => f.g === g)].map(x => { const d = cget(`prof:${g}:${x.id}`)?.data, l = d?.matches.slice(0, 20) || [];
+    return d && { ...x, d, rank: lbRank(g, d), kd: sum(l, m => m.k) / Math.max(sum(l, m => m.d), 1), wr: l.length ? l.filter(m => m.res === 'W').length / l.length * 100 : -1, n: l.length }; }).filter(Boolean).sort((a, b) => b[by] - a[by]);
+  if (!S.friends.length) return '';
+  const th = (k, t) => `<th class="r"><button class="lb-h${by === k ? ' on' : ''}" data-act="lb-sort" data-k="${k}">${t}${by === k ? ' ▼' : ''}</button></th>`;
+  return `<div class="sec"><span class="label">Leaderboard</span><div class="seg">${Object.entries(GAMES).map(([x, v]) => `<button class="${x === g ? 'on' : ''}" data-act="lb-game" data-g="${x}">${v.name}</button>`).join('')}</div></div>
+    ${ppl.length ? `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Player</th>${th('rank', g === 'deadlock' ? 'Badge' : 'Rank')}${th('kd', 'K/D')}${th('wr', 'Win rate')}${th('n', 'Matches')}</tr></thead><tbody>
+    ${ppl.map((x, i) => `<tr class="click${x.me ? ' me' : ''}" data-href="#/${x.me ? g : `p/${g}/${encodeURIComponent(x.id)}`}"><td class="mono dim">${i + 1}</td><td class="main">${esc(x.d.name)}${x.me ? ' <span class="tag">you</span>' : ''}</td>
+      <td class="r">${g === 'valorant' ? rankImg(x.d.rank) + esc(x.d.rank) : g === 'deadlock' ? esc(x.d.tiles.find(t => t[0] === 'Badge')?.[1] || '—') : esc(x.d.rank)}</td><td class="r mono">${f(x.kd, 2)}</td><td class="r mono">${x.wr < 0 ? '—' : f(x.wr) + '%'}</td><td class="r mono">${x.n}</td></tr>`).join('')}</tbody></table></div>`
+    : `<div class="panel pad hint">No ${GAMES[g].name} friends loaded yet. Star a player on their page to add them.</div>`}`;
 }
 async function lookup(q = $('#pq')?.value.trim(), g = sessionStorage.getItem('atPg') || 'cs2') {
   if (!q) return;
@@ -1463,13 +1483,18 @@ function settingsPage(ctx) {
     ${isApp ? `<div class="set"><div><h3>App</h3><p>Updates come from GitHub releases.</p></div><div class="fields">
       <div class="field"><span>Version</span><span class="mono" id="ver">…</span></div>
       <label class="field"><span>Check on start</span><input type="checkbox" class="switch" data-k="autoUpdate" ${S.autoUpdate ? 'checked' : ''}></label>
-      <div id="upd" class="upd"></div></div></div>` : ''}
+      <div id="upd" class="upd"></div></div></div>
+    <div class="set"><div><h3>Discord status</h3><p>Shows the game, map, score and your rank on your Discord profile while you play.</p></div><div class="fields">
+      <label class="field"><span>Show on Discord</span><input type="checkbox" class="switch" data-k="discord" ${S.discord ? 'checked' : ''}></label>
+      <label class="field"><span>Application ID</span>${inp('discordId', '123456789012345678')}</label>
+      <div class="field"><span></span><span class="hint grow">Discord needs an app for the status name: open discord.com/developers/applications, press New Application, name it (e.g. "All Tracker", shown as "Playing All Tracker") and copy its Application ID here.</span><button class="btn" data-act="discord-test">Test</button></div></div></div>` : ''}
     <div class="set"><div><h3>Data</h3><p>Back up or move your settings and crosshair library.</p></div><div class="fields"><div class="row-flex">
       <button class="btn" data-act="export">${icon('download')} Export</button><button class="btn" data-act="import">${icon('upload')} Import</button><button class="btn" data-act="clear-cache">Clear cache</button></div></div></div>`;
   view().oninput = view().onchange = e => {
     const k = e.target.dataset.k; if (!k) return;
     S[k] = e.target.type === 'checkbox' ? e.target.checked : ['refresh', 'resetHour'].includes(k) ? +e.target.value : e.target.value.trim();
     if (k === 'ownLeet' || k === 'ownHen') { saveS(); return route(true); }
+    if (k === 'discord' || k === 'discordId') { saveS(); return discordSync(); }
     if (k === 'valName' && e.type === 'change') { S.valAccs = valAccs(); saveS(); return route(true); } // finished typing: keep it in the account list
     saveS();
   };
@@ -1530,12 +1555,25 @@ async function installUpdate() {
 
 // ---------- live
 const live = {}, liveT = {};
+// Discord Rich Presence from the newest live game. Discord allows ~5 updates per 20 s, so changes go out at most every 15 s.
+let dcSent = '', dcAt = 0, dcT, liveStart = {};
+function discordSync(force) {
+  if (!isApp || (!S.discord && !dcSent)) return;
+  const g = S.discord && S.discordId && liveGame(), d = g && live[g], rank = g && cget(`prof:${g}:${myId(g)}`)?.data?.rank;
+  const act = d ? { details: `${GAMES[g].name} · ${d.title}`.slice(0, 128), state: [d.big, rank && rank !== '—' && (g === 'deadlock' ? 'Main ' + rank : rank)].filter(Boolean).join(' · ').slice(0, 128), timestamps: { start: Math.floor((liveStart[g] || Date.now()) / 1e3) } } : null;
+  const k = JSON.stringify(act); if (k === dcSent && !force) return;
+  clearTimeout(dcT); const wait = 15e3 - (Date.now() - dcAt);
+  if (wait > 0 && !force) return (dcT = setTimeout(discordSync, wait));
+  dcAt = Date.now();
+  return api('/discord', { id: S.discordId || '0', activity: act }).then(() => (dcSent = k), e => { dcSent = k; if (force || S.discord) toast('Discord: ' + e.message, { bad: true }); });
+}
 function setLive(g, data, ttl) {
+  if (data && !live[g]) liveStart[g] = Date.now();
   if (data && !live[g] && S.autoLive && location.hash !== '#/live') go('#/live'); // match just started: Live is ready when you alt-tab
   data ? (live[g] = data, liveAt[g] = Date.now()) : delete live[g];
   clearTimeout(liveT[g]);
   if (data && ttl) liveT[g] = setTimeout(() => setLive(g), ttl);
-  paintLive(); nav();
+  paintLive(); nav(); discordSync();
 }
 const liveHtml = d => `<div class="live-h">Live · ${esc(d.tag)}</div><div class="live-b"><span class="big">${esc(d.title)}</span><span class="big">${esc(d.big)}</span><span class="mut">${esc(d.sub)}</span>${d.note ? `<span class="hint">${esc(d.note)}</span>` : ''}
     ${d.players ? `<span class="grow"></span><span class="row-flex">${d.players.map(p => `<a class="tag" href="#/p/deadlock/${p.id}" title="Look up">${esc(p.name)}</a>`).join('')}</span>` : ''}</div>${d.vplayers ? valLobby(d) : ''}`;
@@ -1634,13 +1672,21 @@ function csLive({ team, st, hp, wins, round, own }) {
 }
 // Live Valorant lobby: your team in agent select, both teams in game. Ranks fill in from HenrikDev (cached 6h per player).
 let VAG = null; // agent uuid -> name, loaded on first live lobby
+// Players you met before, from saved matches of all your accounts: puuid -> { w/a: games with/against, ww/aw: your wins, last }.
+let metMemo = { t: 0 };
+const metMap = () => { if (Date.now() - metMemo.t < 6e4) return metMemo.m;
+  const m = {}; for (const acc of valAccs()) for (const x of hist('valorant', acc)) for (const [id, ally] of x.pl || []) {
+    const r = (m[id] ??= { w: 0, a: 0, ww: 0, aw: 0, last: x }); r[ally ? 'w' : 'a']++; if (x.res === 'W') r[ally ? 'ww' : 'aw']++; if (x.t > r.last.t) r.last = x; }
+  return (metMemo = { t: Date.now(), m }).m; };
+const metTag = r => r ? ` <span class="tag met${r.a > r.w ? ' foe' : ''}" title="${[r.w && `With you ${r.w}× (${r.ww}W ${r.w - r.ww}L)`, r.a && `Against you ${r.a}× (you won ${r.aw})`, `last: ${r.last.title.split(' · ')[0]}, ${new Date(r.last.t).toLocaleDateString()}`].filter(Boolean).join(' · ')}">met ${r.w + r.a}×</span>` : '';
 function valLobby(d) {
+  const met = metMap();
   if (!VAG) { VAG = {}; fetchC('vagents', () => get('https://valorant-api.com/v1/agents?isPlayableCharacter=true').then(r => Object.fromEntries(r.data.map(a => [a.uuid.toLowerCase(), a.displayName]))), 604800).then(m => { VAG = m; paintLive(); }, () => {}); }
   const pc = {}; d.vplayers.forEach(p => p.party && (pc[p.party] = (pc[p.party] || 0) + 1));
   const parties = Object.keys(pc).filter(k => pc[k] > 1), pn = p => parties.indexOf(p.party) + 1;
   const pick = d.vstate === 'PREGAME', row = p => { const ag = VAG[String(p.agent).toLowerCase()], picking = pick && p.lock !== 'locked';
     return `<tr data-puuid="${esc(p.puuid)}" class="${p.me ? 'me' : ''}${p.name ? ' click' : ''}"${p.name ? ` data-href="#/p/valorant/${encodeURIComponent(p.name)}" title="Look up ${esc(p.name)}"` : ''}>
-      <td class="main">${p.agent ? `<img class="pav${picking ? ' picking' : ''}" src="https://media.valorant-api.com/agents/${esc(p.agent)}/displayicon.png" alt="" loading="lazy">` : '<span class="pav"></span>'}${pn(p) ? `<span class="party p${pn(p) % 4}" title="Party ${pn(p)}: queued together">${pn(p)}</span>` : ''}${esc(p.name || ag || 'Hidden')}${p.me ? ' <span class="tag">you</span>' : ''}<span class="dim">${!p.name ? ' · streamer mode' : ag ? ' · ' + esc(ag) : ''}${picking ? ' · picking' : ''}</span></td>
+      <td class="main">${p.agent ? `<img class="pav${picking ? ' picking' : ''}" src="https://media.valorant-api.com/agents/${esc(p.agent)}/displayicon.png" alt="" loading="lazy">` : '<span class="pav"></span>'}${pn(p) ? `<span class="party p${pn(p) % 4}" title="Party ${pn(p)}: queued together">${pn(p)}</span>` : ''}${esc(p.name || ag || 'Hidden')}${p.me ? ' <span class="tag">you</span>' : metTag(met[p.puuid])}<span class="dim">${!p.name ? ' · streamer mode' : ag ? ' · ' + esc(ag) : ''}${picking ? ' · picking' : ''}</span></td>
       <td class="r mono" data-c="Level">${p.level ?? '—'}</td><td class="r mono" data-c="Rank">—</td><td class="r mono" data-c="Peak">—</td><td class="r mono" data-c="K/D">—</td></tr>`; };
   const team = (n, ps) => ps.length ? `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>${n}</th><th class="r">Level</th><th class="r">Rank</th><th class="r">Peak</th><th class="r" title="last 10 competitive">K/D</th></tr></thead><tbody>${ps.map(row).join('')}</tbody></table></div>` : '';
   const a = d.vplayers.filter(p => p.ally), e = d.vplayers.filter(p => !p.ally);
@@ -1758,7 +1804,7 @@ const ctxNow = () => { const t = tok; return { alive: () => t === tok }; };
 const ROUTES = [
   [/^\/$/, overview], [/^\/(cs2|valorant|deadlock)$/, (c, g) => gamePage(c, g, myId(g), true)], [/^\/(cs2|valorant|deadlock)\/match\/(.+)$/, matchPage],
   [/^\/players$/, playersPage], [/^\/p\/(cs2|valorant|deadlock)\/(.+)$/, (c, g, id) => gamePage(c, g, id, false)], [/^\/replays$/, replaysPage],
-  [/^\/tools(?:\/(crosshair|sens|music))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(?!(?:collection|prices|stats)$)([^/]+))?(?:\/(collection|prices|stats))?$/, (c, a, v) => shopPage(c, a && decodeURIComponent(a), v)], [/^\/live$/, livePage],
+  [/^\/tools(?:\/(crosshair|sens|music))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(?!(?:collection|prices|stats)$)([^/]+))?(?:\/(collection|prices|stats))?$/, (c, a, v) => shopPage(c, a && decodeURIComponent(a), v)], [/^\/live$/, livePage], [/^\/compare\/(cs2|valorant|deadlock)\/([^/]+)\/([^/]+)$/, comparePage],
 ];
 function route(keepScroll, quiet) {
   tok++;
@@ -1846,6 +1892,14 @@ document.addEventListener('click', async e => {
       case 'skin': return skinView(b.dataset.id);
       case 'launch': return launchGame(b.dataset.g);
       case 'riot-save': return api('/riot/save').then(id => { toast('Saved login of ' + id); riotLoad(); if (location.hash.startsWith('#/shop')) route(true); }).catch(e => toast(e.message, { bad: true }));
+      case 'discord-test': return S.discordId ? api('/discord', { id: S.discordId, activity: { details: 'All Tracker', state: 'Discord status works' } }).then(() => { toast('Check your Discord profile: status set for 15 s'); setTimeout(() => discordSync(true), 15e3); }).catch(e => toast('Discord: ' + e.message, { bad: true })) : toast('Enter the Application ID first', { bad: true });
+      case 'lb-game': sessionStorage.setItem('atLb', b.dataset.g); return ($('#plb').innerHTML = leaderboard());
+      case 'lb-sort': sessionStorage.setItem('atLbBy', b.dataset.k); return ($('#plb').innerHTML = leaderboard());
+      case 'cmp-go': { const g = sessionStorage.getItem('atPg') || 'cs2', A = $('#cmpA').value.trim() || 'me', B = $('#cmpB').value.trim();
+        if (!B) return toast('Enter the second player', { bad: true }); if (A === 'me' && !myId(g)) return toast(`Set up your ${GAMES[g].name} account or enter two players`, { bad: true });
+        const n = x => x === 'me' ? x : g === 'valorant' ? (x.includes('#') ? x : null) : (x.match(/\d{17}|^\d+$/) || [])[0];
+        if (!n(A) || !n(B)) return toast(g === 'valorant' ? 'Valorant needs name#tag' : 'Use a Steam64 ID, profile link or Deadlock account ID', { bad: true });
+        return go(`#/compare/${g}/${encodeURIComponent(n(A))}/${encodeURIComponent(n(B))}`); }
       case 'riot-switch': return riotSwitch(b.dataset.n);
       case 'riot-forget': return api('/riot/forget', b.dataset.n).then(riotLoad).catch(e => toast(e.message, { bad: true }));
       case 'vp-price': return ($('#vpForm').hidden = !$('#vpForm').hidden);
@@ -1886,14 +1940,34 @@ document.addEventListener('click', async e => {
   } catch (err) { toast(err.message, { bad: true }); }
 });
 
+// Side-by-side stat tiles; the better number gets the win colour (lower is better for deaths, rank by tier for Valorant).
+function cmpTable(g, a, b, la = a.name, lb = b.name) {
+  const num = (k, v) => g === 'valorant' && /Rank|Peak/.test(k) ? tierIdx(v) : parseFloat(String(v).replace(/,/g, ''));
+  const rows = a.tiles.map((t, i) => { const u = b.tiles.find(x => x[0] === t[0]) || [], x = num(t[0], t[1]), y = num(t[0], u[1]), low = /death/i.test(t[0]);
+    const win = Number.isFinite(x) && Number.isFinite(y) && x !== y ? ((x > y) !== low ? 'a' : 'b') : '';
+    return `<tr><td class="mut">${esc(t[0])}</td><td class="r mono${win === 'a' ? ' w' : ''}">${esc(t[1] + (t[2] || ''))}</td><td class="r mono${win === 'b' ? ' w' : ''}">${esc((u[1] ?? '—') + (u[2] || ''))}</td></tr>`; });
+  return `<table class="tbl"><thead><tr><th>Stat</th><th class="r">${esc(la)}</th><th class="r">${esc(lb)}</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+}
+async function comparePage(ctx, g, ra, rb) {
+  const [ia, ib] = [ra, rb].map(x => decodeURIComponent(x || ''));
+  head('Compare', [['Players', '#/players'], ['Compare']], GAMES[g]?.c);
+  if (!GAMES[g] || !ib) return (view().innerHTML = '<div class="panel empty">Pick two players on the Players page.</div>');
+  view().innerHTML = '<div class="panel pad"><div class="skel" style="width:40%"></div></div>';
+  const id = x => x === 'me' ? myId(g) : x;
+  try {
+    const [a, b] = await Promise.all([ia, ib].map(x => fetchC(`prof:${g}:${id(x)}`, () => P[g].profile(id(x)), 300)));
+    if (!ctx.alive()) return;
+    const card = (d, x) => `<a class="panel pad cmp-p" href="#/${x === 'me' ? g : `p/${g}/${encodeURIComponent(x)}`}">${d.avatar ? `<img class="av" src="${esc(d.avatar)}" alt="">` : ''}<div><b>${esc(d.name)}</b><div class="dim">${g === 'valorant' ? rankImg(d.rank) : ''}${esc(d.rank)}</div></div></a>`;
+    view().innerHTML = `<div class="charts bd" style="--g:2">${card(a, ia)}${card(b, ib)}</div><div class="panel" style="margin-top:16px">${cmpTable(g, a, b)}</div>`;
+  } catch (e) { if (ctx.alive()) view().innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
 async function compare(g, id, from) {
   const mineK = `prof:${g}:${myId(g)}`;
   if (!ready(g)) return toast('Set up your own account first', { bad: true });
   const [a, b] = await Promise.all([fetchC(mineK, () => P[g].profile(myId(g)), 300), fetchC(`prof:${g}:${id}`, () => P[g].profile(id), 300)]);
-  const rows = a.tiles.map((t, i) => [t[0], t[1] + (t[2] || ''), (b.tiles[i]?.[1] ?? '—') + (b.tiles[i]?.[2] || '')]);
   const box = document.createElement('div');
   box.className = 'panel'; box.style.marginTop = '16px';
-  box.innerHTML = `<table class="tbl"><thead><tr><th>Stat</th><th class="r">You · ${esc(a.name)}</th><th class="r">${esc(b.name)}</th></tr></thead><tbody>${rows.map(r => `<tr><td class="mut">${esc(r[0])}</td><td class="r mono">${esc(r[1])}</td><td class="r mono">${esc(r[2])}</td></tr>`).join('')}</tbody></table>`;
+  box.innerHTML = cmpTable(g, a, b, 'You · ' + a.name);
   box.classList.add('cmp'); view().querySelector('.cmp')?.remove();
   (from?.closest('.fr') || view().querySelector('.readouts') || view().firstElementChild).after(box);
   box.scrollIntoView({ behavior: 'smooth', block: 'center' });

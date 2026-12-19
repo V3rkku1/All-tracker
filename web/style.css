@@ -608,3 +608,6 @@ dialog#skinDlg[open]{animation:pop .28s var(--ease)}dialog#skinDlg::backdrop{bac
 .riot-nick:hover,.riot-nick:focus{background:var(--fill);outline:0}.riot-nick::placeholder{color:var(--txt)}
 .riot-b{display:flex;align-items:center;gap:4px}
 .rrnext{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px}.rrnext>div{display:flex;align-items:center;gap:6px}.rrnext .bar{min-width:120px}
+.tag.met{background:color-mix(in srgb,var(--blue) 22%,transparent);color:var(--blue);margin-left:6px}.tag.met.foe{background:color-mix(in srgb,var(--orange) 22%,transparent);color:var(--orange)}
+.lb-h{background:none;border:0;color:inherit;font:inherit;cursor:pointer;padding:0}.lb-h.on{color:var(--txt)}
+.cmp-p{display:flex;align-items:center;gap:12px;color:inherit;text-decoration:none}.cmp-p .av{width:44px;height:44px;border-radius:50%}

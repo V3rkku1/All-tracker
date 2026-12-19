@@ -10,6 +10,7 @@ use tiny_http::{Header, Method, Response};
 use wry::WebViewBuilder;
 
 mod cs2;
+mod discord;
 mod media;
 mod replays;
 mod steam;
@@ -85,6 +86,7 @@ fn api(path: &str, body: &str) -> Resp {
         "/api/media" => done(media::set(body == r#""pause""#)),
         "/api/deadlock/running" => json(serde_json::json!(deadlock_running())),
         "/api/launch" => done(system::launch(body).map_err(String::from)),
+        "/api/discord" => done(discord::set(body).map_err(String::from)),
         "/api/riot/accounts" => json(serde_json::json!(system::riot_accounts())),
         "/api/riot/save" => system::riot_save().map_or_else(|e| text(e, 400), |id| json(serde_json::json!(id))),
         "/api/riot/switch" => done(system::riot_switch(body).map_err(String::from)),

@@ -259,7 +259,7 @@ const P = {
       const c = mmr.data?.current_data || {}, sh = [0, 1, 2].map(i => sum(matches, m => m.shots[i]));
       const elo = (hist.data || []).map(x => x.elo).reverse();
       return {
-        name: `${acc.name}#${acc.tag}`, avatar: acc.card?.small || matches[0]?.card, rank: c.currenttierpatched || 'Unranked', rankSub: c.ranking_in_tier != null ? `${c.ranking_in_tier} RR · level ${acc.account_level}` : `level ${acc.account_level}`,
+        name: `${acc.name}#${acc.tag}`, avatar: acc.card?.small || matches[0]?.card, banner: acc.card?.wide, rank: c.currenttierpatched || 'Unranked', rankSub: c.ranking_in_tier != null ? `${c.ranking_in_tier} RR · level ${acc.account_level}` : `level ${acc.account_level}`,
         tiles: [['Rank', c.currenttierpatched || 'Unranked', '', c.ranking_in_tier != null ? c.ranking_in_tier + ' RR' : '', rankImg(c.currenttierpatched)], ['Peak', mmr.data?.highest_rank?.patched_tier || '—', '', 'all time', rankImg(mmr.data?.highest_rank?.patched_tier)],
           ['K/D', kd(sum(matches, m => m.k), sum(matches, m => m.d)), '', `last ${matches.length}`], ['ACS', f(sum(matches, m => m.acs) / Math.max(matches.length, 1)), '', `last ${matches.length}`],
           ['ADR', f(sum(matches, m => m.adr) / Math.max(matches.length, 1)), '', `last ${matches.length}`], ['HS', f(sh[0] / Math.max(sh[0] + sh[1] + sh[2], 1) * 100), '%', 'of hits'],
@@ -350,9 +350,9 @@ let editMode = false;
 const lay = key => ((S.layouts[key] ??= { order: [], hidden: [] }));
 function blocks(key, list) { // list: [[id, label, html]]; empty html = section not available
   const L = lay(key), at = id => { const i = L.order.indexOf(id); return i < 0 ? 100 + list.findIndex(b => b[0] === id) : i; };
-  const items = list.filter(b => b[2]).sort((a, b) => at(a[0]) - at(b[0])).map(([id, label, html]) => {
+  let si = 0; const items = list.filter(b => b[2]).sort((a, b) => at(a[0]) - at(b[0])).map(([id, label, html]) => {
     const off = L.hidden.includes(id); if (off && !editMode) return '';
-    return `<section class="blk${off ? ' off' : ''}" data-blk="${id}"${editMode ? ' draggable="true"' : ''}>${editMode ? `<div class="blk-bar"><span class="grip" title="Drag to move">${icon('grip')}</span><b>${esc(label)}</b><span class="grow"></span>${ib('up', 'blk-up', 'Move up')}${ib('down', 'blk-down', 'Move down')}<button class="btn" data-act="blk-hide">${icon(off ? 'eye' : 'eyeoff')} ${off ? 'Show' : 'Hide'}</button></div>` : ''}${html}</section>`;
+    return `<section class="blk${off ? ' off' : ''}" style="--i:${si++}" data-blk="${id}"${editMode ? ' draggable="true"' : ''}>${editMode ? `<div class="blk-bar"><span class="grip" title="Drag to move">${icon('grip')}</span><b>${esc(label)}</b><span class="grow"></span>${ib('up', 'blk-up', 'Move up')}${ib('down', 'blk-down', 'Move down')}<button class="btn" data-act="blk-hide">${icon(off ? 'eye' : 'eyeoff')} ${off ? 'Show' : 'Hide'}</button></div>` : ''}${html}</section>`;
   }).join('');
   return `${editMode ? `<div class="edit-bar">${icon('sliders')}<span class="grow">Customising: drag sections or use the arrows, hide what you don't need, tap the eye on a stat tile to hide it.</span><button class="btn" data-act="lay-reset" data-key="${key}">Reset</button><button class="btn pri" data-act="lay-edit">Done</button></div>` : ''}<div class="blks" data-lay="${key}">${items}</div>`;
 }
@@ -457,7 +457,7 @@ function friendsGrid() {
     const d = cget(`prof:${g}:${id}`)?.data, l20 = d?.matches.slice(0, 20) || [];
     return `<div class="gcard" style="--c:${GAMES[g].c}" data-href="#/p/${g}/${encodeURIComponent(id)}" title="Open ${esc(name)}"><div class="top"><span class="label" style="color:${GAMES[g].c}">${GAMES[g].name}</span>
       <span class="row-flex" style="gap:6px">${myId(g) ? `<button class="ib" data-act="compare" data-g="${g}" data-id="${esc(id)}" title="Compare with me" aria-label="Compare with me">${icon('compare')}</button>` : ''}<button class="ib star on" data-act="friend" data-g="${g}" data-id="${esc(id)}" data-name="${esc(name)}" title="Remove friend" aria-label="Remove friend">${icon('star')}</button></span></div>
-      <div><div class="rank">${d ? esc(d.rank) : '<span class="skel" style="display:block;width:60%;height:24px"></span>'}</div><div class="dim" style="font-size:12.5px">${esc(d?.name || name)}</div></div>
+      <div><div class="rank">${d ? (g === 'valorant' ? rankImg(d.rank) : '') + esc(d.rank) : '<span class="skel" style="display:block;width:60%;height:24px"></span>'}</div><div class="dim" style="font-size:12.5px">${esc(d?.name || name)}</div></div>
       ${d ? `<div class="nums"><div><span class="k">K/D</span><b>${kd(sum(l20, m => m.k), sum(l20, m => m.d))}</b></div><div><span class="k">Win</span><b>${f(l20.filter(m => m.res === 'W').length / Math.max(l20.length, 1) * 100)}%</b></div><div><span class="k">Last</span><b>${l20[0] ? ago(l20[0].t) : '—'}</b></div></div>${formStrip(d.matches)}` : ''}</div>`;
   }).join('')}</div>`;
 }
@@ -552,8 +552,9 @@ function gamePage(ctx, g, rawId, me) {
     const all = me ? hist(g) : d.matches, series = me && all.length > d.matches.length ? [...d.series.filter(x => !SER[g].some(([l]) => l === x.label)), ...sers(g, all.slice(0, 300))] : d.series;
     const tr = tracker(g, g === 'cs2' ? id : g === 'deadlock' ? id : d.name);
     view().innerHTML = blocks('g:' + g, [['hero', 'Profile', `
-      <div class="prof hero">${d.avatar ? `<img class="av" src="${esc(d.avatar)}" alt="">` : `<div class="av" data-sid="${esc(id)}" data-k="av"></div>`}
+      <div class="prof hero${d.banner ? ' art' : ''}"${d.banner ? ` style="--art:url('${esc(d.banner)}')"` : ''}>${d.avatar ? `<img class="av" src="${esc(d.avatar)}" alt="">` : `<div class="av" data-sid="${esc(id)}" data-k="av"></div>`}
         <div><div class="name">${esc(d.name)}<span data-sid="${esc(id)}" data-k="vac"></span></div><div class="meta">${esc(d.rankSub)}</div></div>
+        <div class="hrank">${g === 'valorant' ? rankImg(d.rank) : ''}<div><span class="dim">${g === 'deadlock' ? 'Main' : 'Rank'}</span><b>${esc(d.rank)}</b></div></div>
         <div class="acts">${me ? '' : `<button class="btn star${isFriend(g, id) ? ' on' : ''}" data-act="friend" data-g="${g}" data-id="${esc(id)}" data-name="${esc(d.name)}" aria-pressed="${isFriend(g, id)}">${icon('star')}<span> ${isFriend(g, id) ? 'Friend' : 'Add friend'}</span></button><button class="btn" data-act="compare" data-g="${g}" data-id="${esc(id)}">Compare with me</button>`}<button class="btn" data-act="share" title="Copy a stat card image">${icon('share')} Share</button><a class="btn" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(tr.name)}</a></div></div>`],
       ['stats', 'Stat tiles', readouts(d.tiles, g)],
       ['deep', 'Round stats', d.deep ? `<div class="sec"><span class="label">Round stats</span><span class="dim" style="font-size:12px">from every round of the last ${d.matches.length} matches</span></div>${readouts(d.deep)}` : ''],
@@ -761,7 +762,7 @@ function overview(ctx) {
       sW += W; sL += L;
       d.matches.slice(0, 5).forEach(m => recent.push({ ...m, g }));
       cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/${g}"><div class="top"><span class="label" style="color:${GAMES[g].c}">${GAMES[g].name}</span>${live[g] ? '<span class="live-h">live</span>' : `<span class="dim mono" style="font-size:11px">${l20[0] ? ago(l20[0].t) : ''}</span>`}</div>
-        <div><div class="rank">${esc(d.rank)}</div><div class="mono dim" style="font-size:12px">${esc(d.name)}</div></div>
+        <div><div class="rank">${g === 'valorant' ? rankImg(d.rank) : ''}${esc(d.rank)}</div><div class="mono dim" style="font-size:12px">${esc(d.name)}</div></div>
         <div class="nums"><div><span class="k">K/D</span><b>${kd(sum(l20, m => m.k), sum(l20, m => m.d))}</b></div><div><span class="k">Win</span><b>${f(l20.filter(m => m.res === 'W').length / Math.max(l20.length, 1) * 100)}%</b></div><div><span class="k">${statLabel[g]}</span><b>${esc(l20[0]?.stat ?? '—')}</b></div></div>
         ${formStrip(d.matches)}</a>`);
       const rr = g === 'valorant' && d.rr ? sum(d.rr.filter(x => x.t >= since), x => x.d) : null;

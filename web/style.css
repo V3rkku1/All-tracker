@@ -395,3 +395,39 @@ dialog#pal::backdrop{background:rgba(0,0,0,.25)}
 .rk{width:20px;height:20px;vertical-align:-5px;margin-right:6px}
 .ro .v .rk{width:30px;height:30px;vertical-align:-4px;margin-right:8px}
 .tbl td.w{color:var(--win)}.tbl td.l{color:var(--loss)}
+/* ---------- Cooler pass: game-tinted ambient glow, art hero, lively tiles */
+body::before{content:"";position:fixed;inset:0 0 auto 248px;height:520px;pointer-events:none;z-index:0;background:radial-gradient(60% 100% at 30% 0,color-mix(in srgb,var(--accent) 22%,transparent),transparent 70%),radial-gradient(40% 80% at 90% 0,color-mix(in srgb,var(--accent) 8%,transparent),transparent 70%);transition:background .5s}
+#main{position:relative;z-index:1}
+#top{background:color-mix(in srgb,var(--bg) 55%,transparent)}
+.blk{animation:in .45s var(--ease) both;animation-delay:calc(var(--i,0) * 45ms)}
+#view:has(.blks){animation:none}
+
+.prof.hero{min-height:132px;box-shadow:inset 0 .5px 0 rgba(255,255,255,.08)}
+.prof.hero.art{background:linear-gradient(90deg,color-mix(in srgb,var(--card) 92%,transparent) 0,color-mix(in srgb,var(--card) 55%,transparent) 55%,color-mix(in srgb,var(--card) 25%,transparent)),var(--art) center/cover,var(--card)}
+.prof.hero.art::after{content:"";position:absolute;inset:0;background:radial-gradient(120% 160% at 0 0,color-mix(in srgb,var(--accent) 28%,transparent),transparent 55%);pointer-events:none}
+.prof.hero>*{position:relative;z-index:1}
+.hero .hrank{margin-left:auto;display:flex;align-items:center;gap:12px;padding:10px 16px 10px 12px;border-radius:16px;background:color-mix(in srgb,var(--bg) 35%,transparent);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.hero .hrank+.acts{margin-left:14px}
+.hero .hrank div{display:flex;flex-direction:column;line-height:1.15}
+.hero .hrank span{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em}
+.hero .hrank b{font:700 20px var(--round);letter-spacing:-.02em}
+.hero .hrank .rk{width:46px;height:46px;margin:0;filter:drop-shadow(0 4px 14px color-mix(in srgb,var(--accent) 45%,transparent))}
+@media (max-width:860px){.hero .hrank{display:none}}
+
+.ro{position:relative;overflow:hidden;box-shadow:inset 0 .5px 0 rgba(255,255,255,.07);transition:transform .25s var(--ease),box-shadow .25s}
+.ro::before{content:"";position:absolute;inset:0;background:radial-gradient(120% 90% at 0 0,color-mix(in srgb,var(--accent) 12%,transparent),transparent 55%);opacity:0;transition:opacity .25s;pointer-events:none}
+.ro:hover{transform:translateY(-2px);box-shadow:inset 0 .5px 0 rgba(255,255,255,.1),0 10px 30px -12px color-mix(in srgb,var(--accent) 55%,transparent)}
+.ro:hover::before{opacity:1}
+.ro .v{background:linear-gradient(180deg,var(--txt) 40%,color-mix(in srgb,var(--txt) 70%,var(--accent)));-webkit-background-clip:text;background-clip:text}
+.ro .v small,.ro .v .rk{-webkit-text-fill-color:initial}
+
+.panel,.gcard{box-shadow:inset 0 .5px 0 rgba(255,255,255,.07)}
+.gcard .rank .rk{width:30px;height:30px;vertical-align:-5px;margin-right:8px}
+.nav-i.on .tile{box-shadow:0 0 0 1px rgba(255,255,255,.12),0 4px 14px -2px var(--c)}
+.tbl tr.click{transition:background .15s}
+.tbl tr.click:hover{background:color-mix(in srgb,var(--accent) 8%,var(--hover))}
+.sec .label{position:relative}
+html[data-theme=light] .ro,html[data-theme=light] .panel,html[data-theme=light] .gcard,html[data-theme=light] .prof.hero{box-shadow:0 1px 2px rgba(0,0,0,.05),0 0 0 .5px rgba(0,0,0,.04)}
+@media (prefers-reduced-motion:reduce){.blk,.ro{animation:none;transition:none}}
+.mini body::before{left:72px}
+@media (max-width:860px){body::before{left:0}}

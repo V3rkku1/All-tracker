@@ -1385,10 +1385,15 @@ function checkNew(g, d) {
 }
 async function refreshAll(quiet = true) {
   const b = $('#refreshBtn'); b.classList.add('spin');
-  await Promise.allSettled(Object.keys(GAMES).filter(ready).map(g => fetchC(`prof:${g}:${myId(g)}`, () => P[g].profile(myId(g)), 0).then(d => checkNew(g, d))));
+  const ks = Object.keys(GAMES).filter(ready).map(g => [g, `prof:${g}:${myId(g)}`]), snap = () => ks.map(([, k]) => JSON.stringify(cget(k)?.data)).join();
+  const before = snap();
+  await Promise.allSettled(ks.map(([g, k]) => fetchC(k, () => P[g].profile(myId(g)), 0).then(d => checkNew(g, d))));
   dlLive();
   b.classList.remove('spin');
-  if (!quiet || /^#\/(cs2|valorant|deadlock)?$|^$|^#\/$/.test(location.hash)) route(true);
+  // Background refresh repaints only when data changed and you're not mid-edit: no flash, lost tabs or scroll jumps.
+  if (!quiet) return route(true);
+  if (snap() !== before && !editMode && !$('#pal').open && /^#\/(cs2|valorant|deadlock)?$|^$|^#\/$/.test(location.hash)) route(true, true);
+  else markSync(Date.now());
 }
 let loop;
 const startLoop = () => { clearInterval(loop); loop = setInterval(() => !document.hidden && refreshAll(), S.refresh * 1000); };
@@ -1417,7 +1422,7 @@ const ROUTES = [
   [/^\/players$/, playersPage], [/^\/p\/(cs2|valorant|deadlock)\/(.+)$/, (c, g, id) => gamePage(c, g, id, false)], [/^\/replays$/, replaysPage],
   [/^\/tools(?:\/(crosshair|sens))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/live$/, livePage],
 ];
-function route(keepScroll) {
+function route(keepScroll, quiet) {
   tok++;
   const h = location.hash.slice(1) || '/', ctx = ctxNow();
   view().oninput = view().onchange = null;
@@ -1426,7 +1431,7 @@ function route(keepScroll) {
   if (!keepScroll) window.scrollTo(0, 0);
   const r = ROUTES.find(([re]) => re.test(h));
   if (!r) return go('#/');
-  const el = view(); el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  const el = view(); el.style.animation = 'none'; if (!quiet) { void el.offsetWidth; el.style.animation = ''; }
   r[1](ctx, ...h.match(r[0]).slice(1));
 }
 window.addEventListener('hashchange', () => route());
@@ -1540,6 +1545,8 @@ $('#sideFoot').textContent = isApp ? '' : 'web version';
 if (isApp) api('/app').then(a => { if (!$('#sideFoot').innerHTML.includes('update')) $('#sideFoot').textContent = 'v' + a.version; }).catch(() => {});
 route();
 startLoop();
+// Startup splash: leave once the first page is up, at least long enough to finish its intro.
+setTimeout(() => { const b = $('#boot'); b?.classList.add('out'); setTimeout(() => b?.remove(), 600); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 1300);
 setInterval(() => !document.hidden && dlLive(), 60000);
 dlLive();
 if (isApp && S.autoUpdate) setTimeout(() => updateCheck(true), 3000);

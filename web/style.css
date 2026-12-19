@@ -540,3 +540,18 @@ html[data-theme=light] .ro,html[data-theme=light] .panel,html[data-theme=light] 
 .tbl th{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--dim)}
 .tbl thead tr{background:color-mix(in srgb,var(--fill2) 50%,transparent)}
 .blks>.blk:first-child>.chips:not(.blk-bar){margin-top:12px} /* first-section reset must not glue chips to tiles */
+/* Startup splash: logo pops in, rings ripple out in game colours, bar sweeps, then the app fades through. */
+#boot{position:fixed;inset:0;z-index:999;display:grid;place-content:center;justify-items:center;gap:18px;background:var(--bg);transition:opacity .5s var(--ease),filter .5s var(--ease),transform .5s var(--ease)}
+#boot.out{opacity:0;filter:blur(12px);transform:scale(1.06);pointer-events:none}
+#boot .brand-mark{position:relative;display:block;width:84px;height:84px;border-radius:24px;animation:bootPop .8s var(--ease) both}
+#boot>div{position:relative;width:84px;height:84px}
+#boot i{position:absolute;inset:0;border-radius:24px;border:2px solid var(--cs2);opacity:0;animation:bootRing 1.4s var(--ease) .25s both}
+#boot i:nth-child(2){border-color:var(--valorant);animation-delay:.4s}
+#boot i:nth-child(3){border-color:var(--deadlock);animation-delay:.55s}
+#boot b{font:700 22px var(--round);letter-spacing:-.02em;animation:bootUp .6s var(--ease) .3s both}
+#boot em{width:120px;height:3px;border-radius:3px;background:linear-gradient(90deg,var(--cs2),var(--valorant),var(--deadlock)) 0/0% no-repeat var(--fill2);animation:bootBar 1s var(--ease) .35s both}
+@keyframes bootPop{from{opacity:0;transform:scale(.4) rotate(-20deg)}60%{transform:scale(1.08) rotate(3deg)}to{opacity:1;transform:none}}
+@keyframes bootRing{from{opacity:.9;transform:scale(1)}to{opacity:0;transform:scale(2.6)}}
+@keyframes bootUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes bootBar{to{background-size:100%}}
+@media (prefers-reduced-motion:reduce){#boot,#boot *{animation:none!important;transition:none!important}}

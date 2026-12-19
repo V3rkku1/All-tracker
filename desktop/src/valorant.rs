@@ -1,8 +1,13 @@
 // Live Valorant via the Riot Client's local API (same one the client UI uses).
-// Gives map, queue and round score from your own presence. Riot exposes no live K/D locally.
+// Presence gives map, queue and round score. The lobby (all players, agents, levels) comes from Riot's
+// pregame/core-game endpoints with the tokens the local client hands out. Riot exposes no live K/D.
+// Kept light so games don't notice: one local call per poll in menus, remote calls only when the match changes
+// (every poll during agent select, since picks change), 15s back-off while the Riot Client is closed.
 use base64::Engine;
-use serde_json::Value;
-use std::{thread, time::Duration};
+use serde_json::{json, Value};
+use std::{collections::HashMap, thread, time::Duration};
+
+const PLATFORM: &str = "ew0KCSJwbGF0Zm9ybVR5cGUiOiAiUEMiLA0KCSJwbGF0Zm9ybU9TIjogIldpbmRvd3MiLA0KCSJwbGF0Zm9ybU9TVmVyc2lvbiI6ICIxMC4wLjE5MDQyLjEuMjU2LjY0Yml0IiwNCgkicGxhdGZvcm1DaGlwc2V0IjogIlVua25vd24iDQp9";
 
 fn lockfile() -> Option<(String, String)> {
     let p = std::path::Path::new(&std::env::var_os("LOCALAPPDATA")?).join(r"Riot Games\Riot Client\Config\lockfile");
@@ -12,36 +17,125 @@ fn lockfile() -> Option<(String, String)> {
     Some((f.get(2)?.to_string(), f.get(3)?.to_string()))
 }
 
-fn presence(agent: &ureq::Agent) -> Option<Value> {
-    let (port, pass) = lockfile()?;
-    let auth = format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("riot:{pass}")));
-    let get = |path: &str| -> Option<Value> {
-        agent.get(format!("https://127.0.0.1:{port}{path}")).header("Authorization", &auth).call().ok()?.body_mut().read_json().ok()
-    };
-    let puuid = get("/chat/v1/session")?["puuid"].as_str()?.to_string();
-    let pres = get("/chat/v4/presences")?;
-    let me = pres["presences"].as_array()?.iter().find(|p| p["puuid"] == puuid.as_str() && p["product"] == "valorant")?;
-    let raw = base64::engine::general_purpose::STANDARD.decode(me["private"].as_str()?).ok()?;
-    serde_json::from_slice(&raw).ok()
+/// One Riot Client run: port + password from the lockfile, plus what never changes while it runs.
+struct Client {
+    lock: (String, String),
+    auth: String,
+    puuid: String,
+    region: String,
+    shard: String,
+    version: String,
 }
 
-/// Polls every 5s and calls `send` with JSON (or "null" when not in Valorant).
+impl Client {
+    fn new(local: &ureq::Agent, lock: (String, String)) -> Option<Self> {
+        let auth = format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("riot:{}", lock.1)));
+        let mut c = Client { lock, auth, puuid: String::new(), region: String::new(), shard: String::new(), version: String::new() };
+        c.puuid = c.get(local, "/chat/v1/session")?["puuid"].as_str()?.to_string();
+        // Region from Valorant's launch args (-ares-deployment=eu); missing until Valorant itself starts.
+        if let Some(s) = c.get(local, "/product-session/v1/external-sessions").and_then(|v| v.as_object()?.values().find(|s| s["productId"] == "valorant").cloned()) {
+            c.version = s["version"].as_str().unwrap_or("").to_string();
+            let args = s["launchConfiguration"]["arguments"].as_array().cloned().unwrap_or_default();
+            c.region = args.iter().filter_map(|a| a.as_str()?.strip_prefix("-ares-deployment=")).next().unwrap_or("").to_string();
+            c.shard = match c.region.as_str() { "latam" | "br" => "na".into(), r => r.into() };
+        }
+        Some(c)
+    }
+    fn get(&self, local: &ureq::Agent, path: &str) -> Option<Value> {
+        local.get(format!("https://127.0.0.1:{}{path}", self.lock.0)).header("Authorization", &self.auth).call().ok()?.body_mut().read_json().ok()
+    }
+    fn presence(&self, local: &ureq::Agent) -> Option<Value> {
+        let pres = self.get(local, "/chat/v4/presences")?;
+        let me = pres["presences"].as_array()?.iter().find(|p| p["puuid"] == self.puuid.as_str() && p["product"] == "valorant")?;
+        let raw = base64::engine::general_purpose::STANDARD.decode(me["private"].as_str()?).ok()?;
+        serde_json::from_slice(&raw).ok()
+    }
+}
+
+/// Remote Riot calls with the client's own tokens (verified TLS, unlike the local self-signed API).
+struct Riot<'a> {
+    web: &'a ureq::Agent,
+    access: String,
+    ent: String,
+    c: &'a Client,
+}
+
+impl Riot<'_> {
+    fn h<B>(&self, r: ureq::RequestBuilder<B>) -> ureq::RequestBuilder<B> {
+        r.header("Authorization", format!("Bearer {}", self.access)).header("X-Riot-Entitlements-JWT", &self.ent)
+            .header("X-Riot-ClientPlatform", PLATFORM).header("X-Riot-ClientVersion", &self.c.version)
+    }
+    fn call(&self, url: &str, body: Option<&Value>) -> Option<Value> {
+        let r = match body { Some(b) => self.h(self.web.put(url)).send_json(b), None => self.h(self.web.get(url)).call() };
+        r.ok()?.body_mut().read_json().ok()
+    }
+    fn glz(&self, path: &str) -> Option<Value> {
+        self.call(&format!("https://glz-{}-1.{}.a.pvp.net{path}", self.c.region, self.c.shard), None)
+    }
+}
+
+/// Players in your agent select (your team only, Riot hides the enemy) or match (both teams).
+fn lobby(local: &ureq::Agent, web: &ureq::Agent, c: &Client, state: &str, mid: &mut String, names: &mut HashMap<String, String>) -> Option<Value> {
+    if c.region.is_empty() { return None; }
+    let t = c.get(local, "/entitlements/v1/token")?;
+    let r = Riot { web, access: t["accessToken"].as_str()?.into(), ent: t["token"].as_str()?.into(), c };
+    let kind = if state == "PREGAME" { "pregame" } else { "core-game" };
+    if mid.is_empty() { *mid = r.glz(&format!("/{kind}/v1/players/{}", c.puuid))?["MatchID"].as_str()?.to_string(); }
+    let m = r.glz(&format!("/{kind}/v1/matches/{mid}"))?;
+    let ps = if kind == "pregame" { m["AllyTeam"]["Players"].clone() } else { m["Players"].clone() };
+    let ps = ps.as_array()?;
+    // Names once per player per app run. Streamer-mode (incognito) names are never fetched or shown.
+    let want: Vec<&str> = ps.iter().filter(|p| p["PlayerIdentity"]["Incognito"] != true || p["Subject"] == c.puuid.as_str()).filter_map(|p| p["Subject"].as_str()).filter(|s| !names.contains_key(*s)).collect();
+    if !want.is_empty() {
+        for n in r.call(&format!("https://pd.{}.a.pvp.net/name-service/v2/players", c.shard), Some(&json!(want))).and_then(|v| v.as_array().cloned()).unwrap_or_default() {
+            if let (Some(s), Some(g), Some(t)) = (n["Subject"].as_str(), n["GameName"].as_str(), n["TagLine"].as_str()) { names.insert(s.into(), format!("{g}#{t}")); }
+        }
+    }
+    let my_team = if kind == "pregame" { m["AllyTeam"]["TeamID"].clone() } else { ps.iter().find(|p| p["Subject"] == c.puuid.as_str()).map_or(Value::Null, |p| p["TeamID"].clone()) };
+    Some(json!({
+        "state": state, "region": c.region,
+        "players": ps.iter().map(|p| {
+            let s = p["Subject"].as_str().unwrap_or("");
+            let id = &p["PlayerIdentity"];
+            json!({
+                "puuid": s, "me": s == c.puuid, "ally": kind == "pregame" || p["TeamID"] == my_team,
+                "agent": p["CharacterID"], "lock": p["CharacterSelectionState"],
+                "level": if id["HideAccountLevel"] == true { Value::Null } else { id["AccountLevel"].clone() },
+                "name": names.get(s),
+            })
+        }).collect::<Vec<_>>(),
+    }))
+}
+
+/// Polls every 5s and calls `send` with `valLive(presence, lobby)` (null when not in Valorant) on change.
 pub fn watch(send: impl Fn(String) + Send + 'static) {
     thread::spawn(move || {
         // Local client uses a self-signed cert on 127.0.0.1 only.
-        let agent: ureq::Agent = ureq::Agent::config_builder()
+        let local: ureq::Agent = ureq::Agent::config_builder()
             .tls_config(ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).disable_verification(true).build())
             .timeout_global(Some(Duration::from_secs(3)))
             .build()
             .into();
-        let mut last = String::new();
+        let web = crate::http();
+        let (mut client, mut last, mut names) = (None::<Client>, String::new(), HashMap::new());
+        let (mut seen, mut mid, mut lob) = (String::new(), String::new(), Value::Null);
         loop {
-            let now = presence(&agent).map_or("null".into(), |v| v.to_string());
+            let lock = lockfile();
+            if client.as_ref().is_some_and(|c| Some(&c.lock) != lock.as_ref() || c.region.is_empty()) { client = None; }
+            if client.is_none() { client = lock.and_then(|l| Client::new(&local, l)); }
+            let pres = client.as_ref().and_then(|c| c.presence(&local));
+            if pres.is_none() { client = None; }
+            let state = pres.as_ref().and_then(|p| p["matchPresenceData"]["sessionLoopState"].as_str().or(p["sessionLoopState"].as_str())).unwrap_or("MENUS").to_string();
+            if state != seen { mid.clear(); lob = Value::Null; seen = state.clone(); }
+            if let (Some(c), true) = (&client, state == "PREGAME" || (state == "INGAME" && lob.is_null())) {
+                if let Some(l) = lobby(&local, &web, c, &state, &mut mid, &mut names) { lob = l; } else { mid.clear(); }
+            }
+            let now = format!("{},{}", pres.map_or("null".into(), |v| v.to_string()), lob);
             if now != last {
                 send(format!("window.valLive&&valLive({now})"));
                 last = now;
             }
-            thread::sleep(Duration::from_secs(5));
+            thread::sleep(Duration::from_secs(if client.is_some() { 5 } else { 15 }));
         }
     });
 }

@@ -600,12 +600,13 @@ function matchPage(ctx, g, rawId) {
 }
 
 // Current (replaces rank-at-match) and peak rank per scoreboard player (one HenrikDev call each, cached 6h; 30 calls/min on a free key).
-async function valRanks(reg = S.valRegion) {
-  await Promise.all([...view().querySelectorAll('tr[data-puuid]')].map(async tr => {
+async function valRanks(reg = S.valRegion, root = view()) {
+  if (!S.henrikKey) return;
+  await Promise.all([...root.querySelectorAll('tr[data-puuid]')].map(async tr => {
     const m = await fetchC('vmmr:' + tr.dataset.puuid, () => get(`${HEN}/v2/by-puuid/mmr/${reg}/${tr.dataset.puuid}`, { Authorization: S.henrikKey }).then(r => r.data), 21600).catch(() => null);
     const c = m?.current_data || {}, set = (k, v, t) => { const td = tr.querySelector(`td[data-c="${k}"]`); if (td) { td.innerHTML = rankCell(v); if (t) (td.querySelector('img') || td).title = t; } };
     const r0 = tr.querySelector('td[data-c="Rank"]'), then = r0?.querySelector('img')?.title || r0?.textContent;
-    if (c.currenttierpatched) set('Rank', c.currenttierpatched, `${c.currenttierpatched} now${c.ranking_in_tier != null ? ', ' + c.ranking_in_tier + ' RR' : ''} · ${then} at this match`);
+    if (c.currenttierpatched) set('Rank', c.currenttierpatched, `${c.currenttierpatched} now${c.ranking_in_tier != null ? ', ' + c.ranking_in_tier + ' RR' : ''}${then && then !== '—' ? ` · ${then} at this match` : ''}`);
     set('Peak', m?.highest_rank?.patched_tier, `${m?.highest_rank?.patched_tier} peak${m?.highest_rank?.season ? ', season ' + m.highest_rank.season : ''}`);
   }));
 }
@@ -1076,7 +1077,20 @@ function paintLive() {
   const g = (location.hash.match(/^#\/(cs2|valorant|deadlock)$/) || [])[1], d = g && live[g], el = $('#live');
   el.hidden = !d;
   if (d) el.innerHTML = `<div class="live-h">Live · ${esc(d.tag)}</div><div class="live-b"><span class="big">${esc(d.title)}</span><span class="big">${esc(d.big)}</span><span class="mut">${esc(d.sub)}</span>
-    ${d.players ? `<span class="grow"></span><span class="row-flex">${d.players.map(p => `<a class="tag" href="#/p/deadlock/${p.id}" title="Look up">${esc(p.name)}</a>`).join('')}</span>` : ''}</div>`;
+    ${d.players ? `<span class="grow"></span><span class="row-flex">${d.players.map(p => `<a class="tag" href="#/p/deadlock/${p.id}" title="Look up">${esc(p.name)}</a>`).join('')}</span>` : ''}</div>${d.vplayers ? valLobby(d) : ''}`;
+  if (d?.vplayers) valRanks(d.vreg, el);
+}
+// Live Valorant lobby: your team in agent select, both teams in game. Ranks fill in from HenrikDev (cached 6h per player).
+let VAG = null; // agent uuid -> name, loaded on first live lobby
+function valLobby(d) {
+  if (!VAG) { VAG = {}; fetchC('vagents', () => get('https://valorant-api.com/v1/agents?isPlayableCharacter=true').then(r => Object.fromEntries(r.data.map(a => [a.uuid.toLowerCase(), a.displayName]))), 604800).then(m => { VAG = m; paintLive(); }, () => {}); }
+  const pick = d.vstate === 'PREGAME', row = p => { const ag = VAG[String(p.agent).toLowerCase()], picking = pick && p.lock !== 'locked';
+    return `<tr data-puuid="${esc(p.puuid)}" class="${p.me ? 'me' : ''}${p.name ? ' click' : ''}"${p.name ? ` data-href="#/p/valorant/${encodeURIComponent(p.name)}" title="Look up ${esc(p.name)}"` : ''}>
+      <td class="main">${p.agent ? `<img class="pav${picking ? ' picking' : ''}" src="https://media.valorant-api.com/agents/${esc(p.agent)}/displayicon.png" alt="" loading="lazy">` : '<span class="pav"></span>'}${esc(p.name || ag || 'Hidden')}${p.me ? ' <span class="tag">you</span>' : ''}<span class="dim">${!p.name ? ' · streamer mode' : ag ? ' · ' + esc(ag) : ''}${picking ? ' · picking' : ''}</span></td>
+      <td class="r mono">${p.level ?? '—'}</td><td class="r mono" data-c="Rank">—</td><td class="r mono" data-c="Peak">—</td></tr>`; };
+  const team = (n, ps) => ps.length ? `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>${n}</th><th class="r">Level</th><th class="r">Rank</th><th class="r">Peak</th></tr></thead><tbody>${ps.map(row).join('')}</tbody></table></div>` : '';
+  const a = d.vplayers.filter(p => p.ally), e = d.vplayers.filter(p => !p.ally);
+  return `<div class="charts bd vlob" style="--g:${e.length ? 2 : 1}">${team('Your team', a)}${team('Enemy team', e)}</div>`;
 }
 let gameOver = false;
 window.gsi = d => {
@@ -1090,14 +1104,14 @@ window.gsi = d => {
 const VMAPS = { Ascent: 'Ascent', Bonsai: 'Split', Triad: 'Haven', Duality: 'Bind', Port: 'Icebox', Foxtrot: 'Breeze', Canyon: 'Fracture', Pitt: 'Pearl', Jam: 'Lotus', Juliett: 'Sunset', Infinity: 'Abyss', Rook: 'Corrode', Range: 'The Range' };
 const findKey = (o, k) => o && typeof o === 'object' ? (k in o ? o[k] : Object.values(o).reduce((r, v) => r ?? findKey(v, k), undefined)) : undefined;
 let valWasIn = false;
-window.valLive = d => {
+window.valLive = (d, lob) => {
   const state = findKey(d, 'sessionLoopState'), inGame = state === 'INGAME';
   if (valWasIn && !inGame) setTimeout(() => refreshAll(), 60000);
   valWasIn = inGame;
   if (!d || !state || state === 'MENUS') return setLive('valorant');
   const mapId = String(findKey(d, 'matchMap') || '').split('/').pop();
   setLive('valorant', { tag: `${findKey(d, 'queueId') || 'custom'} · ${state === 'PREGAME' ? 'agent select' : 'in game'}`, title: VMAPS[mapId] || mapId || 'Loading',
-    big: inGame ? `${findKey(d, 'partyOwnerMatchScoreAllyTeam') ?? 0} : ${findKey(d, 'partyOwnerMatchScoreEnemyTeam') ?? 0}` : '—', sub: 'round score · you : enemy' });
+    big: inGame ? `${findKey(d, 'partyOwnerMatchScoreAllyTeam') ?? 0} : ${findKey(d, 'partyOwnerMatchScoreEnemyTeam') ?? 0}` : '—', sub: inGame ? 'round score · you : enemy' : 'enemy team shows when the match starts', vplayers: lob?.players, vstate: lob?.state, vreg: lob?.region });
 };
 async function dlLive() {
   if (!S.dlId) return;

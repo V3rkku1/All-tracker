@@ -24,7 +24,7 @@ Stats tracker for CS2, Valorant and Deadlock. Windows desktop app (Rust) with an
 - Player lookup for teammates and enemies: click any name on a scoreboard, or search in Players. Compare with yourself.
 - Friends list: star players to follow their rank and form on the Overview; one-click compare.
 - Share: copy a stat card image (rank, key stats, form) for Discord.
-- Live tracking: CS2 via Game State Integration, Valorant via the Riot Client local API, Deadlock via the active-matches API.
+- Live tracking: CS2 via Game State Integration, Valorant via the Riot Client local API (map, score, and a live lobby: your team in agent select, all 10 players in game with agent, level, current and peak rank; streamer-mode names stay hidden), Deadlock via the active-matches API.
 - Replay manager: download Deadlock replays by match ID or any `replay*.valve.net` link (CS2 share links from Leetify/Steam), list, launch, copy the `playdemo` console command, rename, delete, star, auto-delete old replays.
 - Tools: crosshair studio (CS2 `CS…` and legacy `CSGO-…` codes, Valorant `0;P;…` codes, live preview, saved library, pro crosshairs with source and date) and a sensitivity converter (cm/360, eDPI).
 - Customisable layout: reorder (drag or arrows) and hide sections, hide stat tiles, per page. Accent colour, compact density, square corners, icon-only sidebar.

@@ -156,7 +156,7 @@ select.in{padding-right:8px;cursor:pointer}
 .live-h::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--green);animation:pulse 1.6s infinite}
 @keyframes pulse{50%{opacity:.35}}
 .live-b{display:flex;gap:28px;align-items:baseline;margin-top:6px;flex-wrap:wrap}
-.live-b .big{font:600 24px var(--round);font-variant-numeric:tabular-nums}
+.live-b .big,.live-b .big:hover{font:600 24px var(--round);font-variant-numeric:tabular-nums;background:none;box-shadow:none;min-height:0;padding:0;border-radius:0;display:inline;transform:none;overflow:visible} /* .big is also the stat card */
 .live-b .mut{font-size:13px}
 
 /* Overview: widgets */
@@ -509,3 +509,6 @@ html[data-theme=light] .ro,html[data-theme=light] .panel,html[data-theme=light] 
 .welcome h2{font:700 28px var(--round);letter-spacing:-.03em;margin:6px 0 0}.welcome p{max-width:460px;margin:0 0 10px;line-height:1.5}
 .brand-mark{width:56px;height:56px;border-radius:16px;background:linear-gradient(135deg,var(--orange),var(--red) 50%,var(--purple));box-shadow:0 10px 30px color-mix(in srgb,var(--red) 35%,transparent),inset 0 0 0 .5px rgba(255,255,255,.25)}
 .gdot{width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:2px}
+/* Live Valorant lobby */
+.charts.vlob{margin-top:14px}.vlob .panel{background:color-mix(in srgb,var(--bg) 35%,transparent)}
+.pav.picking{opacity:.4;filter:grayscale(1)}

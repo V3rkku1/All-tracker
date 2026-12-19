@@ -10,6 +10,7 @@ use tiny_http::{Header, Method, Response};
 use wry::WebViewBuilder;
 
 mod cs2;
+mod media;
 mod replays;
 mod steam;
 mod update;
@@ -64,6 +65,7 @@ fn api(path: &str, body: &str) -> Resp {
         "/api/app" => json(serde_json::json!({ "version": update::VERSION, "keys": KEYS.iter().filter_map(|(g, k)| Some((g.to_string(), k.filter(|k| !k.is_empty())?.into()))).collect::<serde_json::Map<_, _>>(), "steam": cs2::steam_user() })),
         "/api/replays" => json(replays::list()),
         "/api/replays/download" => done(replays::download(body).map_err(String::from)),
+        "/api/media" => done(media::set(body == r#""pause""#)),
         "/api/downloads" => json(replays::downloads()),
         "/api/steam" => json(steam::profiles(body)),
         "/api/update" => json(update::check()),

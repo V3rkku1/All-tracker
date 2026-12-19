@@ -13,6 +13,7 @@ dependencies = [
  "tao",
  "tiny_http",
  "ureq",
+ "windows",
  "winresource",
  "wry",
 ]

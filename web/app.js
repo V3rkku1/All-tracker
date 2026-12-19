@@ -1294,9 +1294,13 @@ async function skinView(id) {
   dl.showModal();
 }
 // Wishlist panel: every starred skin with when it was last in this account's shop.
-const wishPanel = (m, hist) => { const w = wish(); if (!w.length) return `<div class="sec"><span class="label">Wishlist</span></div><div class="panel pad hint">Click a skin and press ☆ Add to wishlist. You get an alert when it shows up in your shop.</div>`;
+// Search box: every tiered skin (not Standard/Random), picking one opens the viewer with its ☆ button.
+const wishFind = m => { const sk = {}; for (const v of Object.values(m)) if (v.c) sk[v.n] = v.s;
+  return `<input class="in" id="wishFind" list="wishSkins" placeholder="Search any skin to add…" aria-label="Search skins" autocomplete="off" style="max-width:280px;margin-left:auto"><datalist id="wishSkins">${Object.keys(sk).sort().map(n => `<option value="${esc(n)}" data-id="${sk[n]}">`).join('')}</datalist>`; };
+document.addEventListener('change', e => { if (e.target.id !== 'wishFind') return; const o = [...$('#wishSkins').options].find(o => o.value === e.target.value); if (o) { e.target.value = ''; skinView(o.dataset.id); } });
+const wishPanel = (m, hist) => { const w = wish(); if (!w.length) return `<div class="sec"><span class="label">Wishlist</span>${wishFind(m)}</div><div class="panel pad hint">Search a skin above, or click one in your shop, and press ☆ Add to wishlist. You get an alert when it shows up in your shop.</div>`;
   const last = id => hist.find(h => h.s.some(l => m[l]?.s === id));
-  return `<div class="sec"><span class="label">Wishlist</span><span class="dim">${w.length} skin${w.length === 1 ? '' : 's'}</span></div>
+  return `<div class="sec"><span class="label">Wishlist</span><span class="dim">${w.length} skin${w.length === 1 ? '' : 's'}</span>${wishFind(m)}</div>
   <div class="panel tbl-wrap"><table class="tbl"><tbody>${w.map(x => `<tr><td class="main"><span class="link" data-act="skin" data-id="${esc(x.id)}" role="button" tabindex="0" style="cursor:pointer">★ ${esc(x.n)}</span></td><td class="dim">${last(x.id) ? 'last in your shop ' + date(last(x.id).t) : 'not seen in your saved shops'}</td><td class="r"><button class="btn" data-act="wish-del" data-id="${esc(x.id)}">Remove</button></td></tr>`).join('')}</tbody></table></div>`; };
 const histTable = (m, hist) => `<div class="sec"><span class="label">Shop history</span><span class="dim">${hist.length} shop${hist.length === 1 ? '' : 's'} saved</span></div>
   <div class="panel tbl-wrap"><table class="tbl"><tbody>${hist.map(h => `<tr><td class="mono" style="width:120px">${date(h.t)}</td><td><div class="shop mini">${h.s.map((id, i) => skinCard(m, id, h.p?.[i])).join('')}</div></td></tr>`).join('')}</tbody></table></div>

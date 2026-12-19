@@ -373,7 +373,7 @@ document.addEventListener('dragover', e => {
   e.preventDefault(); const r = t.getBoundingClientRect(); t.parentNode.insertBefore(dragEl, e.clientY > r.top + r.height / 2 ? t.nextSibling : t);
 });
 document.addEventListener('dragend', () => { if (dragEl) { dragEl.classList.remove('drag'); saveOrder(dragEl); dragEl = null; } });
-const formStrip = ms => `<div class="form" title="Oldest to newest">${ms.slice(0, 20).reverse().map(m => `<i class="${m.res}"></i>`).join('')}</div>`;
+const formStrip = ms => ms.length ? `<div class="form" title="Oldest to newest">${ms.slice(0, 20).reverse().map(m => `<i class="${m.res}"></i>`).join("")}</div>` : `<div class="dim" style="font-size:12px;padding:8px 0">No matches yet</div>`;
 // Per-match metric series, oldest first. Points with missing data are dropped.
 const ser = (ms, label, fn, dg = 0) => ({ label, dg, pts: ms.map(m => ({ v: fn(m), res: m.res, title: m.title, t: m.t })).filter(x => Number.isFinite(x.v)).reverse() });
 // Interactive performance chart: metric tabs, area line, W/L dots, hover readout. Dots are HTML so they stay round on a stretched SVG.
@@ -773,10 +773,10 @@ function arsenal(ms) {
   for (const m of ms) { const a = m.title.split(' · ')[1]; if (!a) continue; const r = (by[a] ??= { a, n: 0, w: 0, k: 0, d: 0, acs: 0, kast: 0, rn: 0, fb: 0, fd: 0 }); r.n++; r.w += m.res === 'W'; r.k += m.k; r.d += m.d; r.acs += m.acs; if (m.deep?.n) { r.kast += m.deep.kast; r.rn += m.deep.n; r.fb += m.deep.fb; r.fd += m.deep.fd || 0; } }
   const wep = {}; ms.forEach(m => Object.entries(m.wep || {}).forEach(([k, v]) => (wep[k] = (wep[k] || 0) + v)));
   const wl = Object.entries(wep).sort((a, b) => b[1] - a[1]).slice(0, 10), tk = Math.max(sum(Object.values(wep), x => x), 1);
-  return `<div class="sec"><span class="label">Agents & weapons</span><span class="dim" style="font-size:12px">${ms.length} matches</span></div><div class="charts bd" style="--g:2">
-    <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Agent</th><th class="r">Games</th><th class="r">Win</th><th class="r">K/D</th><th class="r">ACS</th><th class="r">KAST</th><th class="r">FB/game</th><th class="r">FD/game</th><th class="r" title="first bloods / (first bloods + first deaths)">Opening</th></tr></thead><tbody>
+  return `<div class="sec"><span class="label">Agents & weapons</span><span class="dim" style="font-size:12px">${ms.length} matches</span></div><div class="charts bd" style="--g:1">
+    <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Agent</th><th class="r">G</th><th class="r">Win</th><th class="r">K/D</th><th class="r">ACS</th><th class="r">KAST</th><th class="r" title="first bloods per game">FB</th><th class="r" title="first deaths per game">FD</th><th class="r" title="first bloods / (first bloods + first deaths)">Opening</th></tr></thead><tbody>
       ${Object.values(by).sort((a, b) => b.n - a.n).slice(0, 10).map(r => `<tr><td class="main">${esc(r.a)}</td><td class="r">${r.n}</td><td class="r ${r.w / r.n >= 0.5 ? 'w' : 'l'}">${Math.round(r.w / r.n * 100)}%</td><td class="r">${kd(r.k, r.d)}</td><td class="r">${f(r.acs / r.n)}</td><td class="r">${r.rn ? f(r.kast / r.rn * 100) + '%' : '—'}</td><td class="r">${r.rn ? f(r.fb / r.n, 1) : '—'}</td><td class="r">${r.rn ? f(r.fd / r.n, 1) : '—'}</td><td class="r ${r.fb >= r.fd ? 'w' : 'l'}">${r.fb + r.fd ? Math.round(r.fb / (r.fb + r.fd) * 100) + '%' : '—'}</td></tr>`).join('')}</tbody></table></div>
-    <div class="panel pad sbs">${wl.length ? wl.map(([w, n]) => `<div class="sb"><div class="row-flex" style="justify-content:space-between"><span>${esc(w)}</span><b class="mono">${n}<small> · ${Math.round(n / tk * 100)}%</small></b></div><div class="sb-t"><i style="width:${(n / wl[0][1] * 100).toFixed(1)}%;background:var(--accent)"></i></div></div>`).join('') : '<span class="dim">No weapon data yet</span>'}</div></div>`;
+    ${wl.length ? `<div class="panel pad sbs">${wl.map(([w, n]) => `<div class="sb"><div class="row-flex" style="justify-content:space-between"><span>${esc(w)}</span><b class="mono">${n}<small> · ${Math.round(n / tk * 100)}%</small></b></div><div class="sb-t"><i style="width:${(n / wl[0][1] * 100).toFixed(1)}%;background:var(--accent)"></i></div></div>`).join('')}</div>` : ''}</div>`;
 }
 
 // ---------- Valorant: all accounts (#1/#2), RR per day, agent pool, acts

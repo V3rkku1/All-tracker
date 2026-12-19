@@ -1059,10 +1059,15 @@ function replaysPage(ctx) {
   loadReps(ctx); pollDl();
 }
 async function loadReps(ctx) {
+  dlById = null;
   try { reps = await api('/replays'); } catch (e) { $('#rl').innerHTML = `<div class="pad err">${esc(e.message)}</div>`; return; }
   if (ctx.alive() && editing === null) repList();
   if (ctx.alive() && oldReps().length) cleanReps(true);
 }
+// Deadlock demos are named by match id: show hero and result from your saved matches.
+let dlById = null;
+const repLabel = r => { if (r.game !== 'deadlock') return ''; const id = (r.name.match(/(\d{6,})\.dem$/) || [])[1], m = id && (dlById ??= Object.fromEntries(hist('deadlock').map(x => [String(x.id), x])))[id];
+  return m ? `<b>${esc(m.title)}</b> <span class="${m.res === 'W' ? 'w' : 'l'}">${m.res === 'W' ? 'Win' : 'Loss'}</span> · ` : ''; };
 function repList() {
   const el = $('#rl'); if (!el) return;
   const gb = a => (sum(a, r => r.size) / 1e9).toFixed(1);
@@ -1073,7 +1078,7 @@ function repList() {
   const th = (key, label, cls = '') => `<th class="sort ${cls} ${k === key ? 'on' : ''}" data-sort="${key}">${label}${k === key ? (rf.desc ? ' ↓' : ' ↑') : ''}</th>`;
   el.innerHTML = rows.length ? `<table class="tbl"><thead><tr><th></th>${th('name', 'Name')}${th('size', 'Size', 'r')}${th('modified', 'Date', 'r hide-s')}<th class="r">Actions</th></tr></thead><tbody>
     ${rows.map(r => `<tr data-i="${r.i}"> <td style="width:118px"><button class="ib star${stars.has(repKey(r)) ? ' on' : ''}" data-act="rep-star" title="Star (never auto-delete)" aria-label="Star" aria-pressed="${stars.has(repKey(r))}">${icon('star')}</button> <span class="tag gtag" style="--c:${GAMES[r.game].c}">${GAMES[r.game].name}</span></td>
-      <td class="main">${editing === r.i ? `<input class="in" id="rn" value="${esc(r.name.replace(/\.dem$/, ''))}" style="width:100%;height:28px" aria-label="New name">` : `<span title="${esc(r.name)}">${esc(r.name.replace(/\.dem$/, ''))}</span>${r.dir ? ' <span class="dim">replays/</span>' : ''}`}</td>
+      <td class="main">${editing === r.i ? `<input class="in" id="rn" value="${esc(r.name.replace(/\.dem$/, ''))}" style="width:100%;height:28px" aria-label="New name">` : `${repLabel(r)}<span title="${esc(r.name)}"${repLabel(r) ? ' class="dim"' : ''}>${esc(r.name.replace(/\.dem$/, ''))}</span>${r.dir ? ' <span class="dim">replays/</span>' : ''}`}</td>
       <td class="r mono">${(r.size / 1e6).toFixed(0)} MB</td><td class="r mono dim hide-s">${date(r.modified * 1000)}</td>
       <td><div class="acts"><button class="btn" data-act="rep-copy" title="Copy playdemo command">${icon('terminal')} Copy command</button>${ib('play', 'rep-play', 'Launch game with replay (game must be closed)')}${ib('edit', 'rep-rename', 'Rename')}${ib('folder', 'rep-show', 'Show in folder')}<button class="ib danger" data-act="rep-delete" title="Delete" aria-label="Delete">${icon('trash')}</button></div></td></tr>`).join('')}
     </tbody></table>` : `<div class="empty">${reps.length ? 'No replays match' : 'No replays found in your CS2 or Deadlock folders'}</div>`;
@@ -1205,16 +1210,19 @@ async function testConn(g, out) {
 }
 async function updateCheck(silent) {
   if (!isApp) return;
+  const btn = $('[data-act="update-check"]'), busy = $('#upd');
+  if (!silent && btn) { btn.disabled = true; btn.textContent = 'Checking…'; if (busy) busy.innerHTML = ''; }
   try {
     const u = await api('/update');
     const out = $('#upd');
-    if (u.error) { if (out) out.innerHTML = `<span class="dim mono">${esc(u.error)}</span>`; return; }
+    if (u.error) { if (out) out.innerHTML = `<span class="err">Couldn't check: ${esc(u.error)}</span>`; else if (!silent) toast("Couldn't check for updates: " + u.error, { bad: true }); return; }
     if (u.newer) {
       $('#sideFoot').innerHTML = `v${esc(u.current)} · <a class="link" href="#/settings">update ${esc(u.latest)}</a>`;
       if (out) out.innerHTML = `<button class="btn pri" data-act="update-install">Install ${esc(u.latest)}</button>`;
       if (silent) toast(`Update ${u.latest} available`, { action: { label: 'Install', fn: installUpdate }, ms: 10000 });
-    } else if (out) out.innerHTML = '<span class="ok">Up to date</span>';
-  } catch (e) { if (!silent) toast(e.message, { bad: true }); }
+    } else if (out) out.innerHTML = `<span class="ok">Up to date</span> <span class="dim">· latest ${esc(u.latest)} · checked ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>`;
+  } catch (e) { const out = $('#upd'); if (out) out.innerHTML = `<span class="err">Couldn't check: ${esc(e.message)}</span>`; else if (!silent) toast(e.message, { bad: true }); }
+  finally { if (btn?.isConnected) { btn.disabled = false; btn.textContent = 'Check for updates'; } }
 }
 async function installUpdate() {
   toast('Downloading update… the app restarts when done', { ms: 15000 });

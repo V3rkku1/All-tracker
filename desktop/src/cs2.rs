@@ -55,13 +55,19 @@ pub fn game_dirs(rel: &str) -> Vec<PathBuf> {
         }
         libs.push(root);
     }
-    let mut dirs: Vec<_> = libs
+    let dirs: Vec<_> = libs
         .into_iter()
         .map(|l| l.join(rel))
         .filter(|d| d.is_dir())
         .collect();
-    dirs.sort();
-    dirs.dedup();
+    unique(dirs)
+}
+
+/// Same folder can come back spelled two ways (registry "c:/program files (x86)/steam" vs vdf "C:\\Program Files (x86)\\Steam"): compare real paths.
+fn unique(mut dirs: Vec<PathBuf>) -> Vec<PathBuf> {
+    let real = |p: &PathBuf| fs::canonicalize(p).unwrap_or_else(|_| p.clone());
+    dirs.sort_by_key(real);
+    dirs.dedup_by_key(|p| real(p));
     dirs
 }
 
@@ -89,6 +95,12 @@ pub fn install(port: u16) -> String {
 fn parse_token(cfg: &str) -> Option<String> {
     // "auth" { "token" "abc" }
     cfg.split("\"token\"").nth(1)?.split('"').nth(1).map(String::from)
+}
+
+#[test]
+fn same_dir_once() {
+    let d = std::env::temp_dir();
+    assert_eq!(unique(vec![d.clone(), d.join("."), d.clone()]).len(), 1);
 }
 
 #[test]

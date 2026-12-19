@@ -269,7 +269,6 @@ const P = {
         skills: matches.length && { hits: sh, bars: [['ACS', sum(matches, m => m.acs) / matches.length, '', 0, 400], ['ADR', sum(matches, m => m.adr) / matches.length, '', 0, 250],
           ['Kills per match', sum(matches, m => m.k) / matches.length, '', 0, 30, 1], ['KDA', (sum(matches, m => m.k) + sum(matches, m => m.a)) / Math.max(sum(matches, m => m.d), 1), '', 0, 4, 2],
           ['Assists per match', sum(matches, m => m.a) / matches.length, '', 0, 12, 1], ['Deaths per match', sum(matches, m => m.d) / matches.length, '', 25, 8, 1]] },
-        deep: valDeepTiles(matches.map(m => m.deep?.n && m.deep)),
         matches, rr: (hist.data || []).map(x => ({ t: x.date_raw * 1000, d: x.mmr_change_to_last_game })),
         mates: Object.entries(names).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id, n]) => ({ id, name: id, n })),
       };
@@ -556,8 +555,8 @@ function gamePage(ctx, g, rawId, me) {
         <div><div class="name">${esc(d.name)}<span data-sid="${esc(id)}" data-k="vac"></span></div><div class="meta">${esc(d.rankSub)}</div></div>
         <div class="hrank">${g === 'valorant' ? rankImg(d.rank) : ''}<div><span class="dim">${g === 'deadlock' ? 'Main' : 'Rank'}</span><b>${esc(d.rank)}</b></div></div>
         <div class="acts">${me ? '' : `<button class="btn star${isFriend(g, id) ? ' on' : ''}" data-act="friend" data-g="${g}" data-id="${esc(id)}" data-name="${esc(d.name)}" aria-pressed="${isFriend(g, id)}">${icon('star')}<span> ${isFriend(g, id) ? 'Friend' : 'Add friend'}</span></button><button class="btn" data-act="compare" data-g="${g}" data-id="${esc(id)}">Compare with me</button>`}<button class="btn" data-act="share" title="Copy a stat card image">${icon('share')} Share</button><a class="btn" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(tr.name)}</a></div></div>`],
-      ['stats', 'Stat tiles', readouts(d.tiles, g)],
-      ['deep', 'Round stats', d.deep ? `<div class="sec"><span class="label">Round stats</span><span class="dim" style="font-size:12px">from every round of the last ${d.matches.length} matches</span></div>${readouts(d.deep)}` : ''],
+      ['stats', 'Key stats', statBoard(g, d)],
+      ['deep', 'Round stats', g === 'valorant' ? roundPanel(all.filter(m => m.deep?.n).map(m => m.deep)) : ''],
       ['perf', 'Performance & form', `<div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Performance</span>${all !== d.matches ? `<span class="dim mono" style="font-size:11px">${Math.min(all.length, 300)} saved matches</span>` : ''}</div>${chart(series)}</div>
         <div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Form · last ${Math.min(d.matches.length, 20)}</span><span class="mono mut" style="font-size:12px">${d.matches.slice(0, 20).filter(m => m.res === 'W').length}W ${d.matches.slice(0, 20).filter(m => m.res === 'L').length}L</span></div>${formStrip(d.matches)}${formStats(d.matches)}</div></div>`],
       ['goals', 'Goals', me ? goalsView(g, d) : ''],
@@ -657,10 +656,12 @@ function records(g, all) {
   const at = m => `${m.title} · ${new Date(m.t).toLocaleDateString()}`, w = all.filter(m => m.res === 'W').length, l = all.filter(m => m.res === 'L').length;
   let run = 0, top = 0; for (const m of [...all].reverse()) { run = m.res === 'W' ? run + 1 : 0; top = Math.max(top, run); }
   const bs = best(fn), bk = best(m => m.k), bkd = best(m => m.k / Math.max(m.d, 1));
-  const tiles = [['Matches saved', all.length, '', 'since ' + new Date(all.at(-1).t).toLocaleDateString()], ['All-time K/D', kd(sum(all, m => m.k), sum(all, m => m.d)), '', sum(all, m => m.k).toLocaleString() + ' kills'],
-    ['All-time win rate', f(w / Math.max(w + l, 1) * 100), '%', `${w}W ${l}L`], ['Average ' + label, f(sum(all, fn) / all.filter(m => Number.isFinite(fn(m))).length, dg), '', 'all saved matches'],
-    ['Best ' + label, f(fn(bs), dg), '', at(bs)], ['Most kills', bk.k, '', at(bk)], ['Best K/D', kd(bkd.k, bkd.d), '', at(bkd)], ['Longest win streak', top, '', 'in saved matches']];
-  return `<div class="sec"><span class="label">All-time records</span><span class="dim" style="font-size:12px">saved on this PC from every match the app has seen</span></div>${readouts(tiles)}`;
+  const tot = [['Matches', all.length, 'since ' + new Date(all.at(-1).t).toLocaleDateString()], ['K/D', kd(sum(all, m => m.k), sum(all, m => m.d)), sum(all, m => m.k).toLocaleString() + ' kills'],
+    ['Win rate', f(w / Math.max(w + l, 1) * 100) + '%', `${w}W ${l}L`], ['Avg ' + label, f(sum(all, fn) / all.filter(m => Number.isFinite(fn(m))).length, dg), 'per match']];
+  const recs = [['Best ' + label, f(fn(bs), dg), bs], ['Most kills', bk.k, bk], ['Best K/D', kd(bkd.k, bkd.d), bkd], ['Longest win streak', top + ' wins', null]];
+  return `<div class="sec"><span class="label">All-time</span><span class="dim" style="font-size:12px">saved on this PC from every match the app has seen</span></div>
+    <div class="rec"><div class="panel pad tot">${tot.map(([k, v, s]) => `<div><span class="dim">${esc(k)}</span><b>${esc(v)}</b><small class="dim">${esc(s)}</small></div>`).join('')}</div>
+    <div class="panel recs">${recs.map(([k, v, m]) => `<div class="${m ? 'click' : ''}"${m ? ` data-href="#/${g}/match/${encodeURIComponent(m.id)}"` : ''}>${icon('star')}<span>${esc(k)}</span><b class="mono">${esc(v)}</b><small class="dim">${m ? esc(at(m)) : 'saved matches'}</small></div>`).join('')}</div></div>`;
 }
 // Valorant agents (with round stats) and kills by weapon.
 function arsenal(ms) {
@@ -673,6 +674,45 @@ function arsenal(ms) {
     <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Agent</th><th class="r">Games</th><th class="r">Win</th><th class="r">K/D</th><th class="r">ACS</th><th class="r">KAST</th><th class="r">FB/game</th></tr></thead><tbody>
       ${Object.values(by).sort((a, b) => b.n - a.n).slice(0, 10).map(r => `<tr><td class="main">${esc(r.a)}</td><td class="r">${r.n}</td><td class="r ${r.w / r.n >= 0.5 ? 'w' : 'l'}">${Math.round(r.w / r.n * 100)}%</td><td class="r">${kd(r.k, r.d)}</td><td class="r">${f(r.acs / r.n)}</td><td class="r">${r.rn ? f(r.kast / r.rn * 100) + '%' : '—'}</td><td class="r">${r.rn ? f(r.fb / r.n, 1) : '—'}</td></tr>`).join('')}</tbody></table></div>
     <div class="panel pad sbs">${wl.length ? wl.map(([w, n]) => `<div class="sb"><div class="row-flex" style="justify-content:space-between"><span>${esc(w)}</span><b class="mono">${n}<small> · ${Math.round(n / tk * 100)}%</small></b></div><div class="sb-t"><i style="width:${(n / wl[0][1] * 100).toFixed(1)}%;background:var(--accent)"></i></div></div>`).join('') : '<span class="dim">No weapon data yet</span>'}</div></div>`;
+}
+
+// ---------- stat board: 4 headline cards (value, trend vs earlier, sparkline) + compact chips for the rest.
+const BIG = { cs2: ['K/D', 'ADR', 'HS', 'Win rate'], valorant: ['K/D', 'ACS', 'HS', 'Win rate'], deadlock: ['K/D', 'Souls/min', 'KDA', 'Win rate'] };
+const SPK = { HS: 'HS %' };
+function spark(vs) {
+  if (vs.length < 2) return '';
+  const lo = Math.min(...vs), hi = Math.max(...vs), Y = v => 28 - ((v - lo) / (hi - lo || 1)) * 24, d = vs.map((v, i) => `${i ? 'L' : 'M'}${(i / (vs.length - 1) * 100).toFixed(1)} ${Y(v).toFixed(1)}`).join('');
+  return `<svg class="spk" viewBox="0 0 100 30" preserveAspectRatio="none"><path class="a" d="${d}L100 30L0 30Z"/><path class="l" d="${d}" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function statBoard(g, d) {
+  const hid = S.hideTiles[g] || [], tog = k => editMode ? `<button class="ib tile-t" data-act="tile-toggle" data-key="${g}" data-k="${esc(k)}" title="${hid.includes(k) ? 'Show' : 'Hide'}" aria-label="${hid.includes(k) ? 'Show' : 'Hide'} ${esc(k)}">${icon(hid.includes(k) ? 'eyeoff' : 'eye')}</button>` : '';
+  const show = t => editMode || !hid.includes(t[0]), off = k => hid.includes(k) ? ' off' : '';
+  const big = BIG[g].map(k => d.tiles.find(t => t[0] === k)).filter(Boolean).filter(show), chips = d.tiles.filter(t => !BIG[g].includes(t[0]) && (t[1] !== d.rank || t[0] === 'Peak')).filter(show);
+  const res = [...d.matches].reverse(), cum = res.map((m, i) => res.slice(0, i + 1).filter(x => x.res === 'W').length / (i + 1) * 100);
+  const vals = k => k === 'Win rate' ? cum : (d.series.find(x => x.label === (SPK[k] || k))?.pts || []).map(p => p.v);
+  return `<div class="board">${big.map(([k, v, u, sub]) => { const vs = vals(k), n = Math.min(5, Math.floor(vs.length / 2)), avg = a => a.reduce((x, y) => x + y, 0) / Math.max(a.length, 1);
+    const dl = k === 'Win rate' ? null : n ? avg(vs.slice(-n)) - avg(vs.slice(0, -n)) : null, dg = d.series.find(x => x.label === (SPK[k] || k))?.dg ?? 0;
+    return `<div class="big${off(k)}">${tog(k)}<div class="k">${esc(k)}</div><div class="v">${esc(v)}${u ? `<small>${esc(u)}</small>` : ''}</div>
+      <div class="row-flex" style="gap:8px">${dl != null && Number.isFinite(dl) ? `<span class="delta ${dl >= 0 ? 'w' : 'l'}">${dl >= 0 ? '▲' : '▼'} ${Math.abs(dl).toFixed(dg)}</span><span class="dim">last ${n} vs before</span>` : `<span class="dim">${esc(sub)}</span>`}</div>${spark(vs)}</div>`; }).join('')}</div>
+    ${chips.length ? `<div class="chips">${chips.map(([k, v, u, sub, img]) => `<div class="chip${off(k)}">${tog(k)}<span class="dim">${esc(k)}</span><b>${img || ''}${esc(v)}${u ? `<small>${esc(u)}</small>` : ''}</b>${sub ? `<small class="dim">${esc(sub)}</small>` : ''}</div>`).join('')}</div>` : ''}`;
+}
+// Valorant round stats as one panel: KAST ring, opening duels, clutches, multi-kills, win rate by buy.
+function roundPanel(ds) {
+  if (!ds.length) return '';
+  const t = k => sum(ds, d => d[k]), n = t('n'), kast = t('kast') / n * 100, fb = t('fb'), fd = t('fd'), cl = t('cl'), clw = t('clw'), mk = [0, 1, 2].map(i => sum(ds, d => d.mk[i]));
+  const buy = BUY.map((b, i) => [b, sum(ds, d => d.buy[i][0]), sum(ds, d => d.buy[i][1])]), c = 2 * Math.PI * 42;
+  const bar = (a, b) => `<div class="duo"><i class="w" style="flex:${a || 0.001}"></i><i class="l" style="flex:${b || 0.001}"></i></div>`;
+  return `<div class="sec"><span class="label">Round stats</span><span class="dim" style="font-size:12px">${n} rounds · ${ds.length} matches</span></div>
+  <div class="rp"><div class="panel pad rp-main">
+    <div class="kast"><svg viewBox="-50 -50 100 100"><circle r="42" class="trk"/><circle r="42" class="arc" stroke-dasharray="${c.toFixed(1)}" style="--c:${c.toFixed(1)};--o:${(c * (1 - kast / 100)).toFixed(1)}"/></svg><div><b>${f(kast)}<small>%</small></b><span>KAST</span></div></div>
+    <div class="rp-stats">
+      <div><div class="row-flex" style="justify-content:space-between"><span>Opening duels</span><b>${f(fb / Math.max(fb + fd, 1) * 100)}%</b></div>${bar(fb, fd)}<small class="dim">${fb} first bloods · ${fd} first deaths</small></div>
+      <div><div class="row-flex" style="justify-content:space-between"><span>Clutches</span><b>${clw}<small class="dim"> / ${cl}</small></b></div>${bar(clw, cl - clw)}<small class="dim">${f(clw / Math.max(cl, 1) * 100)}% won when last alive</small></div>
+      <div><div class="row-flex" style="justify-content:space-between"><span>Multi-kills</span><span class="dim">${t('pl')} plants · ${t('df')} defuses</span></div><div class="mks">${['3K', '4K', 'Ace'].map((l, i) => `<span class="${i === 2 && mk[2] ? 'ace' : ''}"><b>${mk[i]}</b>${l}</span>`).join('')}</div></div>
+    </div></div>
+  <div class="panel pad rp-buy"><div class="row-flex" style="justify-content:space-between;margin-bottom:12px"><b>Win rate by buy</b><span class="dim" style="font-size:12px">your team's loadout</span></div>
+    ${buy.map(([b, w, c]) => { const pc = c ? w / c * 100 : 0; return `<div class="sb"><div class="row-flex" style="justify-content:space-between"><span>${b}</span><b class="mono">${c ? Math.round(pc) + '<small>%</small>' : '—'} <small class="dim">${w}/${c}</small></b></div><div class="sb-t"><i style="width:${pc.toFixed(1)}%;background:${pc >= 55 ? 'var(--win)' : pc >= 45 ? 'var(--orange)' : 'var(--loss)'}"></i></div></div>`; }).join('')}
+  </div></div>`;
 }
 
 // ---------- goals: target a stat tile (or Valorant rank); progress from your latest profile, toast once when reached.

@@ -13,6 +13,12 @@ const ICONS = {
   ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   terminal: '<path d="m5 7 5 5-5 5M12 18h7"/>', save: '<path d="M5 3h11l3 3v15H5zM8 3v6h8V3M8 21v-7h8v7"/>', upload: '<path d="M12 20V8m0 0-4 4m4-4 4 4M5 4h14"/>',
   back: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>', val: '<path d="M4 5l8 14 3-5M14 5h6l-4 7"/>',
+  hex: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 8v8"/>', person: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+  film: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 9.5h4M3 14.5h4M17 9.5h4M17 14.5h4"/>',
+  wrench: '<path d="M14.5 6.5a4 4 0 0 0 5 5L12 19a2.1 2.1 0 0 1-3-3l7.5-7.5a4 4 0 0 0-5-5l2.5 2.5-1 2-2 1z"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
 };
 export const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 export const ib = (n, act, title, extra = '') => `<button class="ib" data-act="${act}" title="${title}" aria-label="${title}" ${extra}>${icon(n)}</button>`;
@@ -37,9 +43,11 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valRegion: 'eu', henrikKey: '', dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valRegion: 'eu', henrikKey: '', dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, theme: 'dark' };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
-export const saveS = () => localStorage.setItem('at2', JSON.stringify(S));
+const theme = () => (document.documentElement.dataset.theme = S.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : S.theme);
+export const saveS = () => { localStorage.setItem('at2', JSON.stringify(S)); theme(); };
+theme(); matchMedia('(prefers-color-scheme: light)').onchange = theme;
 
 // ---------- network + cache
 export const isApp = location.host === '127.0.0.1:3417';
@@ -217,9 +225,9 @@ const P = {
 
 // ---------- rendering pieces
 const view = () => $('#view');
-function head(title, crumbs = [], accent = 'var(--txt)') {
+function head(title, crumbs = [], accent = 'var(--blue)') {
   $('#title').textContent = title;
-  $('#crumb').innerHTML = crumbs.map(([t, h]) => h ? `<a href="${h}">${esc(t)}</a>` : esc(t)).join(' / ');
+  $('#crumb').innerHTML = crumbs.map(([t, h]) => h ? `<a href="${h}">${esc(t)}</a>` : esc(t)).join(' <span class="dim">›</span> ');
   document.documentElement.style.setProperty('--accent', accent);
   document.title = title + ' · All Tracker';
 }
@@ -500,7 +508,8 @@ function settingsPage(ctx) {
       <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="test" data-g="deadlock">Test connection</button><span id="t-deadlock"></span></div></div></div></div>
     <div class="set"><div><h3>Trackers</h3><p>Where "open profile" buttons take you.</p></div><div class="fields">
       <label class="field"><span>CS2</span>${sel('trackCs2', tr('cs2'))}</label><label class="field"><span>Valorant</span>${sel('trackVal', tr('valorant'))}</label><label class="field"><span>Deadlock</span>${sel('trackDl', tr('deadlock'))}</label></div></div>
-    <div class="set"><div><h3>General</h3><p>Refresh speed and when a session day starts.</p></div><div class="fields">
+    <div class="set"><div><h3>General</h3><p>Look, refresh speed and when a session day starts.</p></div><div class="fields">
+      <label class="field"><span>Appearance</span>${sel('theme', { dark: 'Dark', light: 'Light', system: 'Match system' })}</label>
       <label class="field"><span>Auto refresh</span>${sel('refresh', { 30: 'Every 30 seconds', 60: 'Every minute', 120: 'Every 2 minutes', 300: 'Every 5 minutes' })}</label>
       <label class="field"><span>Session resets at</span>${sel('resetHour', Object.fromEntries([0, 3, 4, 5, 6, 8].map(h => [h, String(h).padStart(2, '0') + ':00'])))}</label></div></div>
     ${isApp ? `<div class="set"><div><h3>App</h3><p>Updates come from GitHub releases.</p></div><div class="fields">
@@ -605,16 +614,17 @@ let loop;
 const startLoop = () => { clearInterval(loop); loop = setInterval(() => !document.hidden && refreshAll(), S.refresh * 1000); };
 
 // ---------- navigation
-const NAV = [['', [['Overview', '#/']]], ['Games', [['CS2', '#/cs2', 'cs2'], ['Valorant', '#/valorant', 'valorant'], ['Deadlock', '#/deadlock', 'deadlock']]],
-  ['Library', [['Players', '#/players'], ['Replays', '#/replays'], ['Tools', '#/tools']]], ['', [['Settings', '#/settings']]]];
+// [title, href, game, icon, tile color]
+const NAV = [['', [['Overview', '#/', '', 'grid', 'var(--blue)']]], ['Games', [['CS2', '#/cs2', 'cs2', 'target'], ['Valorant', '#/valorant', 'valorant', 'val'], ['Deadlock', '#/deadlock', 'deadlock', 'hex']]],
+  ['Library', [['Players', '#/players', '', 'person', 'var(--green)'], ['Replays', '#/replays', '', 'film', 'var(--indigo)'], ['Tools', '#/tools', '', 'wrench', 'var(--teal)']]], ['', [['Settings', '#/settings', '', 'gear', 'var(--gray)']]]];
 const flatNav = NAV.flatMap(s => s[1]);
 function nav() {
   const h = location.hash || '#/';
   let n = 0;
-  $('#nav').innerHTML = NAV.map(([sec, items]) => (sec ? `<div class="nav-sec">${sec}</div>` : '<div style="height:8px"></div>') + items.map(([t, href, g]) => {
+  $('#nav').innerHTML = NAV.map(([sec, items]) => (sec ? `<div class="nav-sec">${sec}</div>` : '<div style="height:8px"></div>') + items.map(([t, href, g, ic, col]) => {
     n++;
     const on = href === '#/' ? h === '#/' || h === '' : h === href || h.startsWith(href + '/') || (href === '#/players' && h.startsWith('#/p/'));
-    return `<a class="nav-i${on ? ' on' : ''}" href="${href}" style="${g ? `--c:${GAMES[g].c}` : ''}">${t}${live[g] ? '<span class="dot" title="Live"></span>' : ''}<kbd>${n}</kbd></a>`;
+    return `<a class="nav-i${on ? ' on' : ''}" href="${href}" style="--c:${g ? GAMES[g].c : col}"><span class="tile">${icon(ic)}</span><span class="grow">${t}</span>${live[g] ? '<span class="dot" title="Live"></span>' : ''}<kbd>${n}</kbd></a>`;
   }).join('')).join('');
 }
 const go = h => { location.hash = h; };

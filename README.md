@@ -1,6 +1,6 @@
 # All Tracker
 
-Stats tracker for CS2, Valorant and Deadlock. Windows desktop app (Rust) with a plain HTML/JS UI in `web/`.
+Stats tracker for CS2, Valorant and Deadlock. Windows desktop app (Rust) with an Apple-style HTML/JS UI in `web/` (dark, light or match system).
 
 - **CS2**: [Leetify](https://leetify.com/app/developer) public API (free key). Links to Leetify, csstats.gg, tracker.gg.
 - **Valorant**: [HenrikDev](https://docs.henrikdev.xyz) API (free key). Links to tracker.gg, op.gg.

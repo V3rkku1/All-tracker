@@ -586,3 +586,10 @@ dialog#skinDlg[open]{animation:pop .28s var(--ease)}dialog#skinDlg::backdrop{bac
 .skin .cash,.bundle .cash{color:var(--txt);font-size:12.5px;font-weight:600}.bundle .cash{margin-left:4px}
 .wallet .btn{height:auto;padding:6px 12px;font-size:12.5px}.vpform{margin-bottom:14px}
 .wallet span span{background:none;box-shadow:none;padding:0;font-size:inherit}
+/* Play time: per-game totals + 30-day stacked bars */
+.play-g{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:18px}
+.play-g>div{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:12px;background:var(--fill2);box-shadow:inset 3px 0 0 var(--c)}.play-g b{font-size:22px}
+.play-bars{display:grid;grid-template-columns:repeat(30,1fr);gap:4px;height:120px;align-items:end}
+.play-bars>div{height:100%;display:flex;flex-direction:column-reverse;border-radius:4px;overflow:hidden;background:var(--fill2)}
+.play-bars i{display:block;animation:grow .5s var(--ease);transform-origin:bottom}
+.play-x{display:flex;justify-content:space-between;margin-top:6px}

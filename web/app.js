@@ -1435,10 +1435,36 @@ function livePaint() {
   const el = view(), g = liveGame(), d = g && live[g];
   head(g ? 'Live · ' + GAMES[g].name : 'Live', [['All Tracker'], ['Live']], g ? GAMES[g].c : 'var(--green)');
   el.innerHTML = d ? `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}
-      <div class="charts bd" style="--g:2;margin-top:22px">${liveRecord(g, d.title)}${liveSession(g)}</div>`
+      <div class="charts bd" style="--g:2;margin-top:22px">${liveRecord(g, d.title)}${liveSession(g)}</div>${playPanel()}`
     : `<div class="sec" style="margin-top:0"><span class="label">Not in a match</span><span class="dim" style="font-size:12px">live data appears here by itself when a match starts</span></div>
-      <div class="ov">${Object.keys(GAMES).map(x => liveIdle(x)).join('')}</div>`;
+      <div class="ov">${Object.keys(GAMES).map(x => liveIdle(x)).join('')}</div>${playPanel()}`;
   if (g === 'valorant') valRanks(live.valorant.vreg, el);
+}
+// Play time: every minute the PC app adds the time since the last tick to each game that's running.
+// Days start at the session reset hour. Kept 400 days in localStorage.
+const playDay = t => new Date(t - S.resetHour * 36e5).toLocaleDateString('sv'); // YYYY-MM-DD
+const playGet = () => JSON.parse(localStorage.getItem('atPlay') || '{}');
+let playLast = Date.now();
+function playTick() {
+  const now = Date.now(), dt = Math.min(now - playLast, 12e4) / 1e3; playLast = now; // cap: sleep/hibernate gaps don't count
+  const on = { cs2: now - gsiAt < 3e4, valorant: valOn, deadlock: dlWasIn }, P = playGet(), day = (P[playDay(now)] ??= {});
+  if (!Object.values(on).some(Boolean)) return;
+  for (const g in on) if (on[g]) day[g] = Math.round((day[g] || 0) + dt);
+  const keep = Object.keys(P).sort().slice(-400); localStorage.setItem('atPlay', JSON.stringify(Object.fromEntries(keep.map(k => [k, P[k]]))));
+  if (location.hash === '#/live') livePaint();
+}
+if (isApp) setInterval(playTick, 6e4);
+const hm = sec => sec >= 3600 ? `${Math.floor(sec / 3600)}h ${Math.floor(sec % 3600 / 60)}m` : `${Math.floor(sec / 60)}m`;
+function playPanel() {
+  if (!isApp) return '';
+  const P = playGet(), days = [...Array(30)].map((_, i) => playDay(Date.now() - (29 - i) * 864e5)), gs = Object.keys(GAMES);
+  const tot = (ds, g) => ds.reduce((a, d) => a + (P[d]?.[g] || 0), 0), week = days.slice(-7), max = Math.max(3600, ...days.map(d => gs.reduce((a, g) => a + (P[d]?.[g] || 0), 0)));
+  const all = (ds) => gs.reduce((a, g) => a + tot(ds, g), 0);
+  return `<div class="sec"><span class="label">Play time</span><span class="dim">today ${hm(all(days.slice(-1)))} · this week ${hm(all(week))} · 30 days ${hm(all(days))}</span></div>
+    <div class="panel pad play"><div class="play-g">${gs.map(g => `<div style="--c:${GAMES[g].c}"><span class="dim">${GAMES[g].name}</span><b class="mono">${hm(tot(days.slice(-1), g))}</b><span class="hint">week ${hm(tot(week, g))}</span></div>`).join('')}</div>
+    <div class="play-bars">${days.map(d => `<div title="${d}: ${gs.map(g => `${GAMES[g].name} ${hm(P[d]?.[g] || 0)}`).join(', ')}">${gs.map(g => P[d]?.[g] ? `<i style="height:${(P[d][g] / max * 100).toFixed(1)}%;background:${GAMES[g].c}"></i>` : '').join('')}</div>`).join('')}</div>
+    <div class="play-x hint"><span>${days[0].slice(5)}</span><span>today</span></div>
+    <div class="hint" style="margin-top:8px">Counted while the app runs and a game is open (CS2 via game-state data, Valorant via the Riot Client, Deadlock by its process).</div></div>`;
 }
 const pctW = ms => ms.length ? Math.round(ms.filter(m => m.res === 'W').length / ms.length * 100) + '%' : '—';
 // Your saved record on the live map (CS2, Valorant) or hero (Deadlock).
@@ -1497,10 +1523,11 @@ function valLobby(d) {
   return `<div class="charts bd vlob" style="--g:${e.length ? 2 : 1}">${team('Your team', a)}${team('Enemy team', e)}</div>`;
 }
 let gameOver = false;
-let gsiMe = {}, quiet = false;
+let gsiMe = {}, quiet = false, gsiAt = 0, valOn = false;
 // Music pauses while you're alive in a live round, resumes on death, round end or leaving the match.
 const music = q => { q = !!(q && S.musicDead); if (isApp && q !== quiet) { quiet = q; api('/media', q ? 'pause' : 'play').catch(() => {}); } musicState(); };
 window.gsi = d => {
+  gsiAt = Date.now(); // CS2 posts at least every 10s while running
   const m = d.map;
   if (!m) { gsiMe = {}; music(false); return setLive('cs2'); }
   if (m.phase === 'gameover' && !gameOver) setTimeout(() => refreshAll(), 90000);
@@ -1531,6 +1558,7 @@ window.valMe = (name, region) => {
 };
 let valWasIn = false;
 window.valLive = (d, lob) => {
+  valOn = !!d; // Valorant running (presence exists), for play time
   const state = findKey(d, 'sessionLoopState'), inGame = state === 'INGAME';
   if (valWasIn && !inGame) setTimeout(() => refreshAll(), 60000);
   valWasIn = inGame;
@@ -1709,7 +1737,7 @@ document.addEventListener('click', async e => {
       case 'clear-cache': clearCache(); Object.keys(mem).forEach(k => delete mem[k]); return toast('Cache cleared');
       case 'export': {
         const blob = new Blob([JSON.stringify({ settings: S, crosshairs: JSON.parse(localStorage.getItem('atXhLib') || '[]'), history: Object.fromEntries(Object.keys(GAMES).map(g => [g, hist(g)])),
-          shops: Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('atShop:')).map(k => [k.slice(7), shopHist(k.slice(7))])), wishlist: wish() }, null, 2)], { type: 'application/json' });
+          shops: Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('atShop:')).map(k => [k.slice(7), shopHist(k.slice(7))])), wishlist: wish(), play: playGet() }, null, 2)], { type: 'application/json' });
         const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'all-tracker-backup.json' }); a.click(); return;
       }
       case 'import': {
@@ -1718,6 +1746,7 @@ document.addEventListener('click', async e => {
           // Shops: merge with what's here, newest first, one entry per timestamp.
           for (const [a, hs] of Object.entries(d.shops || {})) if (Array.isArray(hs)) { const all = [...shopHist(a), ...hs].filter((h, i, x) => h?.t && Array.isArray(h.s) && x.findIndex(y => y.t === h.t) === i).sort((x, y) => y.t - x.t); localStorage.setItem('atShop:' + a.toLowerCase(), JSON.stringify(all.slice(0, 365))); }
           if (Array.isArray(d.wishlist)) localStorage.setItem('atWish', JSON.stringify([...wish(), ...d.wishlist.filter(x => x?.id && !wish().some(w => w.id === x.id))]));
+          if (d.play && typeof d.play === 'object') { const P = playGet(); for (const [day, gs] of Object.entries(d.play)) for (const [g, v] of Object.entries(gs || {})) if (GAMES[g] && v > 0) (P[day] ??= {})[g] = Math.max(P[day][g] || 0, +v); localStorage.setItem('atPlay', JSON.stringify(P)); }
           toast('Imported'); route(); } catch { toast('Not a valid backup file', { bad: true }); } };
         return i.click();
       }

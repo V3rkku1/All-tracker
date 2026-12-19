@@ -132,19 +132,29 @@ fn local_agent() -> ureq::Agent {
         .into()
 }
 
-/// Today's daily shop and night market of the account signed in to the Riot Client (needs Valorant running for region/version).
-pub fn shop() -> Result<Value, &'static str> {
+/// Today's daily shop and night market of the account signed in to the Riot Client. Valorant need not run:
+/// without it, region comes from the app's settings and the client version from valorant-api.com.
+pub fn shop(region: &str) -> Result<Value, &'static str> {
     let local = local_agent();
-    let c = lockfile().and_then(|l| Client::new(&local, l)).ok_or("Open the Riot Client and sign in")?;
-    if c.region.is_empty() { return Err("Start Valorant to check your shop"); }
+    let mut c = lockfile().and_then(|l| Client::new(&local, l)).ok_or("Open the Riot Client and sign in")?;
+    if c.region.is_empty() {
+        // Region goes into a host name: only Riot's known regions.
+        if !["eu", "na", "ap", "kr", "latam", "br"].contains(&region) { return Err("Pick your Valorant region in Settings"); }
+        c.region = region.into();
+        c.shard = match region { "latam" | "br" => "na".into(), r => r.into() };
+    }
+    if c.version.is_empty() {
+        let v: Value = crate::http().get("https://valorant-api.com/v1/version").call().ok().and_then(|mut r| r.body_mut().read_json().ok()).unwrap_or_default();
+        c.version = v["data"]["riotClientVersion"].as_str().unwrap_or("").into();
+    }
     let t = c.get(&local, "/entitlements/v1/token").ok_or("Riot Client gave no token")?;
     let (Some(access), Some(ent)) = (t["accessToken"].as_str(), t["token"].as_str()) else { return Err("Riot Client gave no token") };
     let r = Riot { web: &crate::http(), access: access.into(), ent: ent.into(), c: &c };
-    let s = r.post(&format!("https://pd.{}.a.pvp.net/store/v3/storefront/{}", c.shard, c.puuid), &json!({})).ok_or("Riot store did not answer, try again")?;
+    let s = r.post(&format!("https://pd.{}.a.pvp.net/store/v3/storefront/{}", c.shard, c.puuid), &json!({})).ok_or("Riot store did not answer: check your region in Settings, or try again")?;
     Ok(json!({ "account": c.riot_id, "skins": s["SkinsPanelLayout"], "night": s["BonusStore"] }))
 }
 
-/// Polls every 5s and calls `send` with `valLive(presence, lobby)` (null when not in Valorant) on change, and `valMe(riotId, region)`.
+/// Polls every 5s while Valorant runs (15s otherwise) and calls `send` with `valLive(presence, lobby)` (null when not in Valorant) on change, and `valMe(riotId, region)`.
 pub fn watch(send: impl Fn(String) + Send + 'static) {
     thread::spawn(move || {
         let local = local_agent();
@@ -155,8 +165,9 @@ pub fn watch(send: impl Fn(String) + Send + 'static) {
             let lock = lockfile();
             if client.as_ref().is_some_and(|c| Some(&c.lock) != lock.as_ref() || c.region.is_empty()) { client = None; }
             if client.is_none() { client = lock.and_then(|l| Client::new(&local, l)); }
+            // No Valorant presence keeps the client: signed in to the Riot Client is enough for valMe and the shop.
             let pres = client.as_ref().and_then(|c| c.presence(&local));
-            if pres.is_none() { client = None; }
+            let in_game = pres.is_some();
             let state = pres.as_ref().and_then(|p| p["matchPresenceData"]["sessionLoopState"].as_str().or(p["sessionLoopState"].as_str())).unwrap_or("MENUS").to_string();
             if state != seen { mid.clear(); lob = Value::Null; seen = state.clone(); fails = 0; }
             // Give up after 3 failed tries per state (e.g. a mode without a lobby) instead of retrying all match.
@@ -170,7 +181,7 @@ pub fn watch(send: impl Fn(String) + Send + 'static) {
                 send(format!("window.valLive&&valLive({now})"));
                 last = now;
             }
-            thread::sleep(Duration::from_secs(if client.is_some() { 5 } else { 15 }));
+            thread::sleep(Duration::from_secs(if in_game { 5 } else { 15 }));
         }
     });
 }

@@ -1182,7 +1182,7 @@ async function shopPage(ctx, pick) {
   head('Valorant shop', [['Library'], ['Valorant shop']], 'var(--valorant)');
   if (!isApp) return (view().innerHTML = '<div class="panel empty">The shop checker needs the All Tracker PC app (it uses your signed-in Riot Client).</div>');
   view().innerHTML = '<div class="panel pad"><div class="skel" style="width:30%"></div></div>';
-  const [d, m] = await Promise.all([api('/valshop').catch(e => ({ err: e.message })), skinMap()]);
+  const [d, m] = await Promise.all([api('/valshop', S.valRegion).catch(e => ({ err: e.message })), skinMap()]);
   if (!ctx.alive()) return;
   // Accounts: tracked ones plus any with a saved shop. Only the one signed in to the Riot Client has a live shop.
   const saved = Object.keys(localStorage).filter(k => k.startsWith('atShop:')).map(k => k.slice(7));
@@ -1225,7 +1225,7 @@ async function skinView(id) {
 }
 const histTable = (m, hist) => `<div class="sec"><span class="label">Shop history</span><span class="dim">${hist.length} shop${hist.length === 1 ? '' : 's'} saved</span></div>
   <div class="panel tbl-wrap"><table class="tbl"><tbody>${hist.map(h => `<tr><td class="mono" style="width:120px">${date(h.t)}</td><td><div class="shop mini">${h.s.map((id, i) => skinCard(m, id, h.p?.[i])).join('')}</div></td></tr>`).join('')}</tbody></table></div>
-  <div class="hint" style="margin-top:10px">Saved automatically while the app runs with Valorant open, and each time you open this page.</div>`;
+  <div class="hint" style="margin-top:10px">Saved automatically while the app runs and you are signed in to the Riot Client (Valorant itself can stay closed), and each time you open this page.</div>`;
 
 // ---------- settings
 function settingsPage(ctx) {
@@ -1418,9 +1418,10 @@ const findKey = (o, k) => o && typeof o === 'object' ? (k in o ? o[k] : Object.v
 let riotSeen = '';
 let shopDone = '', shopTry = 0;
 window.valMe = (name, region) => {
-  // Region is only known once Valorant runs: then save today's shop (resets 00:00 UTC), retrying at most every 10 min.
+  // Signed in to the Riot Client is enough: save today's shop (resets 00:00 UTC), retrying at most every 10 min.
+  if (region && region !== S.valRegion) { S.valRegion = region; saveS(); } // the running game knows the real region
   const day = name + new Date().toISOString().slice(0, 10);
-  if (region && shopDone !== day && Date.now() - shopTry > 6e5) { shopTry = Date.now(); api('/valshop').then(d => { saveShop(d); shopDone = day; }).catch(() => {}); }
+  if (name && shopDone !== day && Date.now() - shopTry > 6e5) { shopTry = Date.now(); api('/valshop', S.valRegion).then(d => { saveShop(d); shopDone = day; }).catch(() => {}); }
   if (!name?.includes('#') || name === riotSeen) return;
   riotSeen = name;
   if (name.toLowerCase() === S.valName.toLowerCase()) return;

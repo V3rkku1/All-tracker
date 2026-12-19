@@ -48,7 +48,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, music: true, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, musicDead: false, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
@@ -1132,6 +1132,25 @@ async function pollDl() {
 const seenDl = new Set();
 
 // ---------- tools
+// CS2 music auto-pause: off by default. Pauses whatever plays (Spotify, browser…) while you're alive in a round.
+function musicTool() {
+  const html = `<div class="fields" style="max-width:none">
+      <label class="field"><span>Music only when dead</span><input type="checkbox" class="switch" id="mOn" ${S.musicDead ? 'checked' : ''} ${isApp ? '' : 'disabled'}></label>
+      <div class="field"><span>Status</span><span id="mState" class="mut"></span></div>
+      <div class="field"><span>Test</span><div class="row-flex"><button class="btn" id="mPause">Pause music</button><button class="btn" id="mPlay">Resume music</button><span class="hint">Resume only restarts what this app paused.</span></div></div></div>
+    <div class="panel pad" style="margin-top:14px"><div class="label">How it works</div><ul class="hint" style="margin:8px 0 0;padding-left:18px;line-height:1.7">
+      <li>While you're alive in a live CS2 round, music from any app (Spotify, YouTube in a browser, …) is paused.</li>
+      <li>It resumes when you die, the round ends, or you leave the match. Music you paused yourself stays paused.</li>
+      <li>Uses CS2 Game State Integration (set up automatically) and Windows media controls. CS2 only: Valorant doesn't report deaths.</li></ul></div>`;
+  return { html, mount() {
+    musicState();
+    if (!isApp) return ($('#mState').textContent = 'Needs the All Tracker PC app.');
+    $('#mOn').onchange = e => { S.musicDead = e.target.checked; saveS(); if (!S.musicDead) music(false); musicState(); };
+    $('#mPause').onclick = () => api('/media', 'pause').then(() => toast('Paused')).catch(e => toast(e.message, { bad: true }));
+    $('#mPlay').onclick = () => api('/media', 'play').then(() => toast('Resumed what was paused')).catch(e => toast(e.message, { bad: true }));
+  } };
+}
+const musicState = () => { const el = $('#mState'); if (!el || !isApp) return; el.textContent = !S.musicDead ? 'Off' : quiet ? 'Music paused: you\'re alive in a round' : live.cs2 ? 'Music playing: dead, round over or warmup' : 'On · waiting for a CS2 match'; };
 function sensTool() {
   const YAW = { CS2: 0.022, Valorant: 0.07, Deadlock: 0.044, 'Apex Legends': 0.022, 'Overwatch 2': 0.0066, 'Call of Duty': 0.0066, 'Team Fortress 2': 0.022 };
   const st = JSON.parse(localStorage.getItem('atSens') || '{"g":"CS2","s":1.2,"dpi":800}');
@@ -1155,10 +1174,11 @@ function sensTool() {
     calc();
   } };
 }
+const TOOLS = { crosshair: ['Crosshair studio', () => crosshairTool()], sens: ['Sensitivity converter', () => sensTool()], music: ['Music auto-pause', () => musicTool()] };
 function toolsPage(ctx, tab = 'crosshair') {
-  head(tab === 'sens' ? 'Sensitivity converter' : 'Crosshair studio', [['Library'], ['Tools']], 'var(--tools)');
-  const t = tab === 'sens' ? sensTool() : crosshairTool();
-  view().innerHTML = `<div class="seg" style="margin-bottom:16px"><button data-href="#/tools/crosshair" class="${tab !== 'sens' ? 'on' : ''}">Crosshair studio</button><button data-href="#/tools/sens" class="${tab === 'sens' ? 'on' : ''}">Sensitivity converter</button></div>${t.html}`;
+  head(TOOLS[tab][0], [['Library'], ['Tools']], 'var(--tools)');
+  const t = TOOLS[tab][1]();
+  view().innerHTML = `<div class="seg" style="margin-bottom:16px">${Object.entries(TOOLS).map(([k, [l]]) => `<button data-href="#/tools/${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div>${t.html}`;
   t.mount();
 }
 
@@ -1266,7 +1286,6 @@ function settingsPage(ctx) {
     ${isApp ? `<div class="set"><div><h3>App</h3><p>Updates come from GitHub releases.</p></div><div class="fields">
       <div class="field"><span>Version</span><span class="mono" id="ver">…</span></div>
       <label class="field"><span>Check on start</span><input type="checkbox" class="switch" data-k="autoUpdate" ${S.autoUpdate ? 'checked' : ''}></label>
-      <label class="field" title="Pauses Spotify, browser or any media player while you're alive in a CS2 round; resumes when you die or the round ends."><span>CS2: music only when dead</span><input type="checkbox" class="switch" data-k="music" ${S.music ? 'checked' : ''}></label>
       <div id="upd" class="upd"></div></div></div>` : ''}
     <div class="set"><div><h3>Data</h3><p>Back up or move your settings and crosshair library.</p></div><div class="fields"><div class="row-flex">
       <button class="btn" data-act="export">${icon('download')} Export</button><button class="btn" data-act="import">${icon('upload')} Import</button><button class="btn" data-act="clear-cache">Clear cache</button></div></div></div>`;
@@ -1425,7 +1444,7 @@ function valLobby(d) {
 let gameOver = false;
 let gsiMe = {}, quiet = false;
 // Music pauses while you're alive in a live round, resumes on death, round end or leaving the match.
-const music = q => { q = !!(q && S.music); if (isApp && q !== quiet) { quiet = q; api('/media', q ? 'pause' : 'play').catch(() => {}); } };
+const music = q => { q = !!(q && S.musicDead); if (isApp && q !== quiet) { quiet = q; api('/media', q ? 'pause' : 'play').catch(() => {}); } musicState(); };
 window.gsi = d => {
   const m = d.map;
   if (!m) { gsiMe = {}; music(false); return setLive('cs2'); }
@@ -1524,7 +1543,7 @@ const ctxNow = () => { const t = tok; return { alive: () => t === tok }; };
 const ROUTES = [
   [/^\/$/, overview], [/^\/(cs2|valorant|deadlock)$/, (c, g) => gamePage(c, g, myId(g), true)], [/^\/(cs2|valorant|deadlock)\/match\/(.+)$/, matchPage],
   [/^\/players$/, playersPage], [/^\/p\/(cs2|valorant|deadlock)\/(.+)$/, (c, g, id) => gamePage(c, g, id, false)], [/^\/replays$/, replaysPage],
-  [/^\/tools(?:\/(crosshair|sens))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(.+))?$/, (c, a) => shopPage(c, a && decodeURIComponent(a))], [/^\/live$/, livePage],
+  [/^\/tools(?:\/(crosshair|sens|music))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(.+))?$/, (c, a) => shopPage(c, a && decodeURIComponent(a))], [/^\/live$/, livePage],
 ];
 function route(keepScroll, quiet) {
   tok++;
@@ -1545,7 +1564,7 @@ let palItems = [], palSel = 0;
 function palOpen() { $('#palIn').value = ''; palRender(); $('#pal').showModal(); $('#palIn').focus(); }
 function palRender() {
   const q = $('#palIn').value.trim(), ql = q.toLowerCase();
-  const items = [...flatNav.map(([t, h]) => ({ t: 'Go to ' + t, h, k: 'page' })), { t: 'Crosshair studio', h: '#/tools/crosshair', k: 'tool' }, { t: 'Sensitivity converter', h: '#/tools/sens', k: 'tool' },
+  const items = [...flatNav.map(([t, h]) => ({ t: 'Go to ' + t, h, k: 'page' })), { t: 'Crosshair studio', h: '#/tools/crosshair', k: 'tool' }, { t: 'Sensitivity converter', h: '#/tools/sens', k: 'tool' }, { t: 'Music auto-pause', h: '#/tools/music', k: 'tool' },
     { t: 'Refresh all data', fn: () => refreshAll(false), k: 'action' }, ...(isApp ? [{ t: 'Check for updates', fn: () => (go('#/settings'), setTimeout(() => updateCheck(false), 50)), k: 'action' }] : []),
     ...(JSON.parse(localStorage.getItem('atXhLib') || '[]')).map(x => ({ t: 'Copy crosshair: ' + x.name, fn: () => copy(x.code, 'Crosshair code copied'), k: x.game }))].filter(i => i.t.toLowerCase().includes(ql));
   if (q.length > 2) {

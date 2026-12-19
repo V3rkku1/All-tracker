@@ -1574,6 +1574,7 @@ document.addEventListener('click', async e => {
       case 'blk-up': case 'blk-down': { const blk = b.closest('.blk'), sib = act === 'blk-up' ? blk.previousElementSibling : blk.nextElementSibling; if (!sib) return; blk.parentNode.insertBefore(blk, act === 'blk-up' ? sib : sib.nextSibling); saveOrder(blk); return; }
       case 'tile-toggle': { const h = (S.hideTiles[b.dataset.key] ??= []), k = b.dataset.k; S.hideTiles[b.dataset.key] = h.includes(k) ? h.filter(x => x !== k) : [...h, k]; saveS(); return route(true); }
       case 'refresh': return refreshAll(false);
+      case 'side-mini': S.sideMini = !S.sideMini; return saveS();
       case 'lookup': return lookup();
       case 'clear-recent': localStorage.removeItem(RECENT); return route();
       case 'compare': return compare(b.dataset.g, b.dataset.id, b);

@@ -66,8 +66,11 @@ fn deadlock_running() -> bool {
     {
         use std::os::windows::process::CommandExt;
         // CREATE_NO_WINDOW: no console flash from tasklist
-        let o = std::process::Command::new("tasklist").args(["/FI", "IMAGENAME eq deadlock.exe", "/NH"]).creation_flags(0x0800_0000).output();
-        return o.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase().contains("deadlock.exe"));
+        let out = |cmd: &str, args: &[&str]| std::process::Command::new(cmd).args(args).creation_flags(0x0800_0000).output().map(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase()).unwrap_or_default();
+        // Steam's RunningAppID (1422450 = Deadlock) also covers a renamed exe; tasklist covers Steam not updating it.
+        let app = out("reg", &["query", r"HKCU\Software\Valve\Steam", "/v", "RunningAppID"]);
+        let steam = app.split_whitespace().last().and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok()) == Some(1_422_450);
+        return steam || out("tasklist", &["/FI", "IMAGENAME eq deadlock.exe", "/NH"]).contains("deadlock.exe");
     }
     #[cfg(not(windows))]
     false

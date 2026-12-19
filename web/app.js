@@ -313,7 +313,9 @@ const P = {
   deadlock: {
     async profile(raw) {
       const id = id3(raw);
-      const [hist, prof, rank, hm] = await Promise.all([get(`${DLA}/players/${id}/match-history`), get(`${DLA}/players/steam?account_ids=${id}`).catch(() => []), get(`${DLA}/players/${id}/rank`).catch(() => null), heroMap()]);
+      // Stored history lags for accounts not friends with deadlock-api's bot: after a game, refetch from Steam once (1 per hour per IP).
+      const force = dlForce && Date.now() - (+localStorage.atDlForce || 0) > 36e5 ? (localStorage.atDlForce = Date.now(), dlForce = false, true) : false;
+      const [hist, prof, rank, hm] = await Promise.all([(force ? get(`${DLA}/players/${id}/match-history?force_refetch=true`).catch(() => get(`${DLA}/players/${id}/match-history`)) : get(`${DLA}/players/${id}/match-history`)), get(`${DLA}/players/steam?account_ids=${id}`).catch(() => []), get(`${DLA}/players/${id}/rank`).catch(() => null), heroMap()]);
       const p = prof[0] || {}, m = hist.slice(0, 30);
       const matches = m.map(x => ({ id: x.match_id, t: x.start_time * 1000, res: x.player_team === x.match_result ? 'W' : 'L', title: hm[x.hero_id] || 'Hero ' + x.hero_id, sub: `${Math.round(x.match_duration_s / 60)} min`,
         k: x.player_kills, d: x.player_deaths, a: x.player_assists, score: (x.net_worth / 1000).toFixed(1) + 'k', stat: f(x.net_worth / (x.match_duration_s / 60)), spm: x.net_worth / (x.match_duration_s / 60), hero: x.hero_id,
@@ -1631,13 +1633,13 @@ window.valLive = (d, lob) => {
     big: inGame ? `${findKey(d, 'partyOwnerMatchScoreAllyTeam') ?? 0} : ${findKey(d, 'partyOwnerMatchScoreEnemyTeam') ?? 0}` : '—', sub: inGame ? 'round score · you : enemy' : 'enemy team shows when the match starts', vplayers: lob?.players, vstate: lob?.state, vreg: lob?.region });
 };
 // Deadlock live: the PC app sees the game running; deadlock-api adds heroes and players only for the top-200 matches (in-game watch tab).
-let dlWasIn = false, dlStart = 0;
+let dlWasIn = false, dlStart = 0, dlForce = false;
 async function dlLive() {
   if (!S.dlId) return;
   const id = +id3(S.dlId);
   const [ms, running] = await Promise.all([get(`${DLA}/matches/active?account_ids=${id}`).catch(() => []), isApp ? api('/deadlock/running').catch(() => false) : false]);
   const m = ms.find(m => m.players.some(p => p.account_id === id));
-  if (dlWasIn && !running && !m) setTimeout(() => refreshAll(), 60000); // game closed: its last match shows up in stats soon after
+  if (dlWasIn && !running && !m) { dlForce = true; setTimeout(() => refreshAll(), 60000); } // game closed: pull its last match from Steam
   dlWasIn = running || !!m;
   if (!dlWasIn) return (dlStart = 0, setLive('deadlock'));
   dlStart ||= Date.now();

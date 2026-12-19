@@ -34,6 +34,9 @@ jobs:
         working-directory: desktop
         env:
           AT_REPO: ${{ github.repository }}
+          # Built-in API keys from repo secrets (Settings > Secrets and variables > Actions). Empty = users enter their own.
+          AT_LEETIFY_KEY: ${{ secrets.LEETIFY_API_KEY }}
+          AT_HENRIK_KEY: ${{ secrets.HENRIK_API_KEY }}
       - name: Installer
         if: steps.v.outputs.skip != '1'
         shell: bash

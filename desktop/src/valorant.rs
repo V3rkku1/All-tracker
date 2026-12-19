@@ -22,6 +22,7 @@ struct Client {
     lock: (String, String),
     auth: String,
     puuid: String,
+    riot_id: String,
     region: String,
     shard: String,
     version: String,
@@ -30,8 +31,10 @@ struct Client {
 impl Client {
     fn new(local: &ureq::Agent, lock: (String, String)) -> Option<Self> {
         let auth = format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("riot:{}", lock.1)));
-        let mut c = Client { lock, auth, puuid: String::new(), region: String::new(), shard: String::new(), version: String::new() };
-        c.puuid = c.get(local, "/chat/v1/session")?["puuid"].as_str()?.to_string();
+        let mut c = Client { lock, auth, puuid: String::new(), riot_id: String::new(), region: String::new(), shard: String::new(), version: String::new() };
+        let s = c.get(local, "/chat/v1/session")?;
+        c.puuid = s["puuid"].as_str()?.to_string();
+        if let (Some(n), Some(t)) = (s["game_name"].as_str(), s["game_tag"].as_str()) { c.riot_id = format!("{n}#{t}"); }
         // Region from Valorant's launch args (-ares-deployment=eu); missing until Valorant itself starts.
         if let Some(s) = c.get(local, "/product-session/v1/external-sessions").and_then(|v| v.as_object()?.values().find(|s| s["productId"] == "valorant").cloned()) {
             c.version = s["version"].as_str().unwrap_or("").to_string();
@@ -108,7 +111,7 @@ fn lobby(local: &ureq::Agent, web: &ureq::Agent, c: &Client, state: &str, mid: &
     }))
 }
 
-/// Polls every 5s and calls `send` with `valLive(presence, lobby)` (null when not in Valorant) on change.
+/// Polls every 5s and calls `send` with `valLive(presence, lobby)` (null when not in Valorant) on change, and `valMe(riotId, region)`.
 pub fn watch(send: impl Fn(String) + Send + 'static) {
     thread::spawn(move || {
         // Local client uses a self-signed cert on 127.0.0.1 only.
@@ -132,6 +135,8 @@ pub fn watch(send: impl Fn(String) + Send + 'static) {
             if let (Some(c), true) = (&client, fails < 3 && (state == "PREGAME" || (state == "INGAME" && lob.is_null()))) {
                 if let Some(l) = lobby(&local, &web, c, &state, &mut mid, &mut names) { lob = l; fails = 0; } else { mid.clear(); fails += 1; }
             }
+            // Signed-in account, every poll: the page acts once per account and may not be loaded on the first send.
+            if let Some(c) = client.as_ref().filter(|c| !c.riot_id.is_empty()) { send(format!("window.valMe&&valMe({},{})", json!(c.riot_id), json!(c.region))); }
             let now = format!("{},{}", pres.map_or("null".into(), |v| v.to_string()), lob);
             if now != last {
                 send(format!("window.valLive&&valLive({now})"));

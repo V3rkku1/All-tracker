@@ -23,6 +23,25 @@ fn steam_roots() -> Vec<PathBuf> {
     roots
 }
 
+/// Steam64 ID of the account last signed in to Steam on this PC (loginusers.vdf, "MostRecent" "1").
+pub fn steam_user() -> Option<String> {
+    steam_roots().iter().find_map(|r| most_recent(&fs::read_to_string(r.join("config/loginusers.vdf")).ok()?))
+}
+
+fn most_recent(vdf: &str) -> Option<String> {
+    let (mut id, mut first) = (None, None);
+    for l in vdf.lines().map(str::trim) {
+        let k = l.trim_matches('"');
+        if k.len() == 17 && k.starts_with("7656") && k.bytes().all(|b| b.is_ascii_digit()) {
+            id = Some(k.to_string());
+            first = first.or(id.clone());
+        } else if l.replace(char::is_whitespace, "").eq_ignore_ascii_case("\"mostrecent\"\"1\"") {
+            return id;
+        }
+    }
+    first
+}
+
 /// Existing `<library>/<rel>` dirs across all Steam libraries.
 pub fn game_dirs(rel: &str) -> Vec<PathBuf> {
     let mut libs = vec![];
@@ -70,6 +89,14 @@ pub fn install(port: u16) -> String {
 fn parse_token(cfg: &str) -> Option<String> {
     // "auth" { "token" "abc" }
     cfg.split("\"token\"").nth(1)?.split('"').nth(1).map(String::from)
+}
+
+#[test]
+fn finds_recent_user() {
+    let vdf = "\"users\"\n{\n\t\"76561198000000001\"\n\t{\n\t\t\"MostRecent\"\t\t\"0\"\n\t}\n\t\"76561198000000002\"\n\t{\n\t\t\"AccountName\"\t\t\"x\"\n\t\t\"MostRecent\"\t\t\"1\"\n\t}\n}";
+    assert_eq!(most_recent(vdf).as_deref(), Some("76561198000000002"));
+    assert_eq!(most_recent("\"76561198000000009\"\n{\n}").as_deref(), Some("76561198000000009"));
+    assert_eq!(most_recent(""), None);
 }
 
 #[test]

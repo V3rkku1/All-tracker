@@ -48,7 +48,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valRegion: 'eu', henrikKey: '', dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
@@ -66,6 +66,13 @@ theme(); matchMedia('(prefers-color-scheme: light)').onchange = theme;
 export const isApp = location.host === '127.0.0.1:3417';
 export const api = (path, body) => fetch('/api' + path, { method: body ? 'POST' : 'GET', headers: { 'X-AT': '1' }, body: body && JSON.stringify(body) })
   .then(async r => { if (!r.ok) throw new Error(await r.text()); return (r.headers.get('content-type') || '').includes('json') ? r.json() : r.text(); });
+// PC app: built-in API keys (a key typed in Settings wins) and the Steam account signed in on this PC fills empty IDs.
+const APP = isApp ? await api('/app').catch(() => ({})) : {};
+const key = g => (g === 'cs2' ? S.leetifyKey : S.henrikKey) || APP.keys?.[g] || '';
+// Valorant accounts: the active one (S.valName) plus every other one added or seen in the Riot Client.
+const valAccs = () => [...new Map([...S.valAccs, S.valName].filter(n => n?.includes('#')).map(n => [n.toLowerCase(), n])).values()];
+if (APP.steam) { S.cs2Id ||= APP.steam; S.dlId ||= APP.steam; }
+S.valAccs = valAccs(); saveS();
 async function get(url, headers) {
   const r = await fetch(url, { headers, signal: AbortSignal.timeout(20000) });
   if (r.status === 401 || r.status === 403) throw new Error('API key rejected (' + r.status + ')');
@@ -122,7 +129,7 @@ const TRACKERS = {
 const trackerKey = { cs2: 'trackCs2', valorant: 'trackVal', deadlock: 'trackDl' };
 const tracker = (g, id) => { const t = TRACKERS[g][S[trackerKey[g]]] || Object.values(TRACKERS[g])[0]; return { name: t[0], url: t[1](id) }; };
 const myId = g => ({ cs2: S.cs2Id, valorant: S.valName, deadlock: S.dlId })[g];
-const ready = g => ({ cs2: S.cs2Id && S.leetifyKey, valorant: S.valName.includes('#') && S.henrikKey, deadlock: S.dlId })[g];
+const ready = g => ({ cs2: S.cs2Id && key('cs2'), valorant: S.valName.includes('#') && key('valorant'), deadlock: S.dlId })[g];
 
 let heroes;
 let items;
@@ -190,7 +197,7 @@ const sers = (g, ms) => SER[g].map(([l, fn, dg]) => ser(ms, l, fn, dg));
 const P = {
   cs2: {
     async profile(id) {
-      const h = { Authorization: 'Bearer ' + S.leetifyKey };
+      const h = { Authorization: 'Bearer ' + key('cs2') };
       const [p, ms] = await Promise.all([get(`${LEET}/v3/profile?steam64_id=${id}`, h), get(`${LEET}/v3/profile/matches?steam64_id=${id}`, h).catch(() => null)]);
       const names = {};
       const matches = ms?.length ? ms.slice(0, 30).map(m => {
@@ -225,7 +232,7 @@ const P = {
       };
     },
     async match(id) {
-      const m = await get(`${LEET}/v2/matches/${id}`, { Authorization: 'Bearer ' + S.leetifyKey });
+      const m = await get(`${LEET}/v2/matches/${id}`, { Authorization: 'Bearer ' + key('cs2') });
       const teams = [...new Set(m.stats.map(s => s.initial_team_number))].map(tn => {
         const score = m.team_scores.find(t => t.team_number === tn)?.score, other = m.team_scores.find(t => t.team_number !== tn)?.score;
         return { name: `Team ${tn === 2 ? 'A' : 'B'}`, score, won: score > other, players: m.stats.filter(s => s.initial_team_number === tn).sort((a, b) => b.leetify_rating - a.leetify_rating).map(s => ({
@@ -237,7 +244,7 @@ const P = {
   },
   valorant: {
     async profile(nt) {
-      const [n, t] = nt.split('#').map(encodeURIComponent), h = { Authorization: S.henrikKey };
+      const [n, t] = nt.split('#').map(encodeURIComponent), h = { Authorization: key('valorant') };
       const acc = await get(`${HEN}/v1/account/${n}/${t}`, h).then(r => r.data);
       const reg = acc.region || S.valRegion;
       const [mmr, ms, hist] = await Promise.all([get(`${HEN}/v2/mmr/${reg}/${n}/${t}`, h).catch(() => ({})), get(`${HEN}/v3/matches/${reg}/${n}/${t}?size=10&mode=competitive`, h), get(`${HEN}/v1/mmr-history/${reg}/${n}/${t}`, h).catch(() => ({}))]);
@@ -275,7 +282,7 @@ const P = {
       };
     },
     async match(id) {
-      const g = cget('valmatch:' + id)?.data || (await get(`${HEN}/v2/match/${id}`, { Authorization: S.henrikKey })).data;
+      const g = cget('valmatch:' + id)?.data || (await get(`${HEN}/v2/match/${id}`, { Authorization: key('valorant') })).data;
       const r = g.metadata.rounds_played || 1;
       // Premade groups: party ids shared by 2+ players get a number.
       const pc = {}; g.players.all_players.forEach(p => (pc[p.party_id] = (pc[p.party_id] || 0) + 1));
@@ -573,7 +580,8 @@ function gamePage(ctx, g, rawId, me) {
       ['mates', 'Played with recently', d.mates?.length ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']];
     // Tabs keep the page short: each tab shows its own sections (still reorderable/hideable inside the tab).
     const tabs = GTABS.filter(([, , ids]) => ids.some(x => list.find(b => b[0] === x)?.[2])), cur = tabs.find(t => t[0] === sessionStorage.getItem('atTab:' + g)) || tabs[0];
-    view().innerHTML = heroHtml + `<div class="seg gtabs" role="tablist">${tabs.map(([t, l]) => `<button role="tab" aria-selected="${t === cur[0]}" class="${t === cur[0] ? 'on' : ''}" data-act="gtab" data-g="${g}" data-t="${t}">${l}</button>`).join('')}</div>`
+    const accs = me && g === 'valorant' && valAccs().length > 1 ? `<div class="seg accs" aria-label="Valorant account">${valAccs().map(n => `<button class="${n === S.valName ? 'on' : ''}" data-act="valacc" data-n="${esc(n)}" title="${esc(n)}">${esc(n.split('#')[0])}</button>`).join('')}</div>` : '';
+    view().innerHTML = accs + heroHtml + `<div class="seg gtabs" role="tablist">${tabs.map(([t, l]) => `<button role="tab" aria-selected="${t === cur[0]}" class="${t === cur[0] ? 'on' : ''}" data-act="gtab" data-g="${g}" data-t="${t}">${l}</button>`).join('')}</div>`
       + blocks('g:' + g, list.filter(b => cur[2].includes(b[0])));
     view().querySelector('.heat')?.scrollTo(1e5, 0); // narrow screens: start at the latest weeks
     lastProf = { g, d }; steamFill(g); wireChart(series); countUp(); if ($('#dlb')) dlBuilds(id3(id), d.matches);
@@ -603,9 +611,9 @@ function matchPage(ctx, g, rawId) {
 
 // Current (replaces rank-at-match) and peak rank per scoreboard player (one HenrikDev call each, cached 6h; 30 calls/min on a free key).
 async function valRanks(reg = S.valRegion, root = view()) {
-  if (!S.henrikKey) return;
+  if (!key('valorant')) return;
   await Promise.all([...root.querySelectorAll('tr[data-puuid]')].map(async tr => {
-    const m = await fetchC('vmmr:' + tr.dataset.puuid, () => get(`${HEN}/v2/by-puuid/mmr/${reg}/${tr.dataset.puuid}`, { Authorization: S.henrikKey }).then(r => r.data), 21600).catch(() => null);
+    const m = await fetchC('vmmr:' + tr.dataset.puuid, () => get(`${HEN}/v2/by-puuid/mmr/${reg}/${tr.dataset.puuid}`, { Authorization: key('valorant') }).then(r => r.data), 21600).catch(() => null);
     const c = m?.current_data || {}, set = (k, v, t) => { const td = tr.querySelector(`td[data-c="${k}"]`); if (td) { td.innerHTML = rankCell(v); if (t) (td.querySelector('img') || td).title = t; } };
     const r0 = tr.querySelector('td[data-c="Rank"]'), then = r0?.querySelector('img')?.title || r0?.textContent;
     if (c.currenttierpatched) set('Rank', c.currenttierpatched, `${c.currenttierpatched} now${c.ranking_in_tier != null ? ', ' + c.ranking_in_tier + ' RR' : ''}${then && then !== '—' ? ` · ${then} at this match` : ''}`);
@@ -651,7 +659,8 @@ async function dlBuilds(id, ms) {
 }
 
 // ---------- match history: the APIs only return recent matches, so every match of yours we see is kept locally (per game, newest first).
-const HK = g => 'atHist:' + g;
+const HK = g => 'atHist:' + g + (g === 'valorant' && S.valName ? ':' + S.valName.toLowerCase() : ''); // one history per Valorant account
+if (S.valName && localStorage.getItem('atHist:valorant')) { localStorage.setItem(HK('valorant'), localStorage.getItem('atHist:valorant')); localStorage.removeItem('atHist:valorant'); }
 const hist = g => { try { return Object.values(JSON.parse(localStorage.getItem(HK(g)) || '{}')).sort((a, b) => b.t - a.t); } catch { return []; } };
 function saveHist(g, ms) {
   const h = Object.fromEntries(hist(g).map(m => [m.id, m])); let n = 0;
@@ -1009,13 +1018,14 @@ function settingsPage(ctx) {
   const tr = g => Object.fromEntries(Object.entries(TRACKERS[g]).map(([k, v]) => [k, v[0]]));
   view().innerHTML = `
     <div class="set"><div><h3>CS2</h3><p>Stats from Leetify. Get a free key at leetify.com/app/developer.</p></div><div class="fields">
-      <label class="field"><span>Steam64 ID</span>${inp('cs2Id', '7656119…')}</label>
-      <label class="field"><span>Leetify API key</span>${inp('leetifyKey', 'key', 'password')}</label>
+      <label class="field"><span>Steam64 ID</span>${inp('cs2Id', isApp ? 'found from Steam' : '7656119…')}</label>
+      <label class="field"><span>Leetify API key</span>${inp('leetifyKey', APP.keys?.cs2 ? 'built in (optional: your own key)' : 'key', 'password')}</label>
       <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="test" data-g="cs2">Test connection</button><span id="t-cs2"></span></div></div></div></div>
     <div class="set"><div><h3>Valorant</h3><p>Stats from HenrikDev (free key via their Discord, docs.henrikdev.xyz). Live round score works in the PC app.</p></div><div class="fields">
-      <label class="field"><span>Riot ID</span>${inp('valName', 'name#tag')}</label>
+      <label class="field"><span>Riot ID</span>${inp('valName', isApp ? 'found when the Riot Client is open' : 'name#tag')}</label>
+      <div class="field"><span>Accounts</span><div class="row-flex">${valAccs().map(n => `<button class="btn${n === S.valName ? ' pri' : ''}" data-act="valacc-del" data-n="${esc(n)}" title="Stop tracking ${esc(n)}">${esc(n)} ×</button>`).join('') || '<span class="hint">Accounts you sign in to in the Riot Client are added automatically.</span>'}</div></div>
       <label class="field"><span>Region</span>${sel('valRegion', { eu: 'Europe', na: 'North America', ap: 'Asia Pacific', kr: 'Korea', latam: 'LATAM', br: 'Brazil' })}</label>
-      <label class="field"><span>HenrikDev API key</span>${inp('henrikKey', 'HDEV-…', 'password')}</label>
+      <label class="field"><span>HenrikDev API key</span>${inp('henrikKey', APP.keys?.valorant ? 'built in (optional: your own key)' : 'HDEV-…', 'password')}</label>
       <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="test" data-g="valorant">Test connection</button><span id="t-valorant"></span></div></div></div></div>
     <div class="set"><div><h3>Deadlock</h3><p>Stats from deadlock-api.com. No key needed.</p></div><div class="fields">
       <label class="field"><span>Steam ID</span>${inp('dlId', 'Steam64 or account ID')}</label>
@@ -1040,6 +1050,7 @@ function settingsPage(ctx) {
   view().oninput = view().onchange = e => {
     const k = e.target.dataset.k; if (!k) return;
     S[k] = e.target.type === 'checkbox' ? e.target.checked : ['refresh', 'resetHour'].includes(k) ? +e.target.value : e.target.value.trim();
+    if (k === 'valName' && e.type === 'change') { S.valAccs = valAccs(); saveS(); return route(true); } // finished typing: keep it in the account list
     saveS();
   };
   if (isApp) api('/app').then(a => ($('#ver').textContent = 'v' + a.version)).catch(() => {});
@@ -1105,6 +1116,15 @@ window.gsi = d => {
 };
 const VMAPS = { Ascent: 'Ascent', Bonsai: 'Split', Triad: 'Haven', Duality: 'Bind', Port: 'Icebox', Foxtrot: 'Breeze', Canyon: 'Fracture', Pitt: 'Pearl', Jam: 'Lotus', Juliett: 'Sunset', Infinity: 'Abyss', Rook: 'Corrode', Range: 'The Range' };
 const findKey = (o, k) => o && typeof o === 'object' ? (k in o ? o[k] : Object.values(o).reduce((r, v) => r ?? findKey(v, k), undefined)) : undefined;
+// PC app: the account signed in to the Riot Client (sent every poll) is added and made active once per sign-in.
+let riotSeen = '';
+window.valMe = (name, region) => {
+  if (!name?.includes('#') || name === riotSeen) return;
+  riotSeen = name;
+  if (name.toLowerCase() === S.valName.toLowerCase()) return;
+  S.valAccs = [...valAccs(), name]; S.valName = name; if (region) S.valRegion = region; saveS();
+  toast('Valorant: tracking ' + name); route(true);
+};
 let valWasIn = false;
 window.valLive = (d, lob) => {
   const state = findKey(d, 'sessionLoopState'), inGame = state === 'INGAME';
@@ -1133,7 +1153,8 @@ const seen = JSON.parse(localStorage.getItem('atSeen') || '{}');
 function checkNew(g, d) {
   saveHist(g, d.matches); checkGoals(g, d);
   const m = d.matches[0]; if (!m) return;
-  if (seen[g] && seen[g] !== m.id) toast(`New ${GAMES[g].name} match: ${m.res === 'W' ? 'win' : m.res === 'L' ? 'loss' : 'draw'} · ${m.title} · ${m.k ?? '-'}/${m.d ?? '-'}/${m.a ?? '-'}`, { ms: 6000 });
+  if (g === 'valorant') g += ':' + S.valName.toLowerCase(); // per account, so switching doesn't announce old matches
+  if (seen[g] && seen[g] !== m.id) toast(`New ${GAMES[g.split(':')[0]].name} match: ${m.res === 'W' ? 'win' : m.res === 'L' ? 'loss' : 'draw'} · ${m.title} · ${m.k ?? '-'}/${m.d ?? '-'}/${m.a ?? '-'}`, { ms: 6000 });
   seen[g] = m.id; localStorage.setItem('atSeen', JSON.stringify(seen));
 }
 async function refreshAll(quiet = true) {
@@ -1228,6 +1249,8 @@ document.addEventListener('click', async e => {
       case 'palette': return palOpen();
       case 'friend': return toggleFriend(b);
       case 'goal-add': { const k = $('#gk').value, v = $('#gv').value.trim(), g = b.dataset.g; if (!Number.isFinite(goalNum(g, k, v)) || goalNum(g, k, v) < 0) return toast(k === 'Rank' ? 'Pick a rank like Immortal 1' : 'Enter a number', { bad: true }); S.goals.push({ g, k, v }); saveS(); if (lastProf?.g === g) checkGoals(g, lastProf.d); return route(true); }
+      case 'valacc': S.valAccs = valAccs(); S.valName = b.dataset.n; saveS(); return route(true);
+      case 'valacc-del': S.valAccs = valAccs().filter(n => n !== b.dataset.n); if (S.valName === b.dataset.n) S.valName = S.valAccs[0] || ''; saveS(); return route(true);
       case 'gtab': sessionStorage.setItem('atTab:' + b.dataset.g, b.dataset.t); return route(true);
       case 'goal-del': S.goals.splice(+b.dataset.i, 1); saveS(); return route(true);
       case 'share': return await shareCard();

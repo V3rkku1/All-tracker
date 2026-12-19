@@ -36,6 +36,9 @@ const FILES: &[(&str, &str, &str)] = files! {
     "/vendor/csgo-sharecode/match.js" => "text/javascript",
 };
 
+// Shared API keys baked in at build time (CI secrets), never in the repo. Anyone with the exe can extract them.
+const KEYS: [(&str, Option<&str>); 2] = [("cs2", option_env!("AT_LEETIFY_KEY")), ("valorant", option_env!("AT_HENRIK_KEY"))];
+
 type Resp = Response<std::io::Cursor<Vec<u8>>>;
 
 /// Shared HTTPS client (system TLS: schannel on Windows).
@@ -58,7 +61,7 @@ fn json(v: serde_json::Value) -> Resp {
 fn api(path: &str, body: &str) -> Resp {
     let done = |r: Result<(), String>| r.map_or_else(|e| text(e, 400), |_| text("ok", 200));
     match path {
-        "/api/app" => json(serde_json::json!({ "version": update::VERSION })),
+        "/api/app" => json(serde_json::json!({ "version": update::VERSION, "keys": KEYS.iter().filter_map(|(g, k)| Some((g.to_string(), k.filter(|k| !k.is_empty())?.into()))).collect::<serde_json::Map<_, _>>(), "steam": cs2::steam_user() })),
         "/api/replays" => json(replays::list()),
         "/api/replays/download" => done(replays::download(body).map_err(String::from)),
         "/api/downloads" => json(replays::downloads()),

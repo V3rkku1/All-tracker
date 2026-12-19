@@ -68,13 +68,13 @@ pub fn act(action: &str, body: &str) -> Result<(), &'static str> {
     }
 }
 
-fn spawn(mut c: Command) -> Result<(), &'static str> {
+pub fn spawn(mut c: Command) -> Result<(), &'static str> {
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // CREATE_NO_WINDOW
     c.spawn().map(drop).map_err(|_| "could not launch")
 }
 
-fn opener(url: &str) -> Command {
+pub fn opener(url: &str) -> Command {
     #[cfg(windows)]
     let mut c = Command::new("rundll32");
     #[cfg(windows)]

@@ -13,6 +13,7 @@ mod cs2;
 mod media;
 mod replays;
 mod steam;
+mod system;
 mod update;
 mod valorant;
 
@@ -80,6 +81,7 @@ fn api(path: &str, body: &str) -> Resp {
         "/api/replays/download" => done(replays::download(body).map_err(String::from)),
         "/api/media" => done(media::set(body == r#""pause""#)),
         "/api/deadlock/running" => json(serde_json::json!(deadlock_running())),
+        "/api/launch" => done(system::launch(body).map_err(String::from)),
         "/api/valshop" => valorant::shop(&serde_json::from_str::<String>(body).unwrap_or_default()).map_or_else(|e| text(e, 400), json),
         "/api/downloads" => json(replays::downloads()),
         "/api/steam" => json(steam::profiles(body)),

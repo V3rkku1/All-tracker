@@ -1490,8 +1490,9 @@ function liveIdle(g) {
   return `<div class="gcard" style="--c:${GAMES[g].c}"><div class="top"><span class="label" style="color:${GAMES[g].c}">${GAMES[g].name}</span><span class="tag">waiting</span></div>
     ${m ? `<div><span class="dim" style="font-size:12px">Last match · ${ago(m.t)}</span><div><b class="${m.res === 'W' ? 'w' : 'l'}">${m.res === 'W' ? 'Win' : m.res === 'L' ? 'Loss' : 'Draw'}</b> ${esc(m.title)} <span class="mono dim">${m.k ?? '-'}/${m.d ?? '-'}/${m.a ?? '-'}</span></div></div>
       <div class="mut" style="font-size:12.5px">Today: ${s.length ? `${s.filter(x => x.res === 'W').length}W ${s.filter(x => x.res === 'L').length}L` : 'no matches yet'}</div>` : ''}
-    <div class="dim" style="font-size:12px">${LIVE_HOW[g][1]}</div></div>`;
+    <div class="dim" style="font-size:12px">${LIVE_HOW[g][1]}</div>${isApp ? `<button class="btn" data-act="launch" data-g="${g}" style="align-self:flex-start">${icon('play')} Launch ${GAMES[g].name}</button>` : ''}</div>`;
 }
+const launchGame = g => api('/launch', g).then(() => toast(`Starting ${GAMES[g].name}…`)).catch(e => toast(e.message, { bad: true }));
 // CS2 live: your numbers, health/armor/money and the round-by-round timeline from your side.
 const CS_END = { elimination: 'Elim', bomb: 'Bomb', defuse: 'Defuse', time: 'Time' };
 function csLive({ team, st, hp, wins, round, own }) {
@@ -1655,7 +1656,9 @@ function palOpen() { $('#palIn').value = ''; palRender(); $('#pal').showModal();
 function palRender() {
   const q = $('#palIn').value.trim(), ql = q.toLowerCase();
   const items = [...flatNav.map(([t, h]) => ({ t: 'Go to ' + t, h, k: 'page' })), { t: 'Crosshair studio', h: '#/tools/crosshair', k: 'tool' }, { t: 'Sensitivity converter', h: '#/tools/sens', k: 'tool' }, { t: 'Music auto-pause', h: '#/tools/music', k: 'tool' },
-    { t: 'Refresh all data', fn: () => refreshAll(false), k: 'action' }, ...(isApp ? [{ t: 'Check for updates', fn: () => (go('#/settings'), setTimeout(() => updateCheck(false), 50)), k: 'action' }] : []),
+    { t: 'Refresh all data', fn: () => refreshAll(false), k: 'action' },
+    ...(isApp ? Object.keys(GAMES).map(g => ({ t: 'Launch ' + GAMES[g].name, fn: () => launchGame(g), k: 'game' })) : []),
+    ...valAccs().filter(n => n !== S.valName).map(n => ({ t: 'Switch Valorant account: ' + n, fn: () => { S.valName = n; saveS(); toast('Valorant: ' + n); location.hash.startsWith('#/valorant') ? route(true) : go('#/valorant'); }, k: 'account' })), ...(isApp ? [{ t: 'Check for updates', fn: () => (go('#/settings'), setTimeout(() => updateCheck(false), 50)), k: 'action' }] : []),
     ...(JSON.parse(localStorage.getItem('atXhLib') || '[]')).map(x => ({ t: 'Copy crosshair: ' + x.name, fn: () => copy(x.code, 'Crosshair code copied'), k: x.game }))].filter(i => i.t.toLowerCase().includes(ql));
   if (q.length > 2) {
     if (q.includes('#')) items.unshift({ t: `Look up ${q} (Valorant)`, h: `#/p/valorant/${encodeURIComponent(q)}`, k: 'player' });
@@ -1716,6 +1719,7 @@ document.addEventListener('click', async e => {
       case 'clear-recent': localStorage.removeItem(RECENT); return route();
       case 'compare': return compare(b.dataset.g, b.dataset.id, b);
       case 'skin': return skinView(b.dataset.id);
+      case 'launch': return launchGame(b.dataset.g);
       case 'vp-price': return ($('#vpForm').hidden = !$('#vpForm').hidden);
       case 'vp-preset': $('#vpCur').value = b.dataset.c; $('#vpP').value = b.dataset.p; $('#vpN').value = b.dataset.v; return;
       case 'vp-save': { const p = +$('#vpP').value, v = +$('#vpN').value; if (!(p > 0 && v > 0)) return toast('Enter a price and a VP amount above 0', { bad: true });

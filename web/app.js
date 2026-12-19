@@ -131,13 +131,14 @@ const tracker = (g, id) => { const t = TRACKERS[g][S[trackerKey[g]]] || Object.v
 const myId = g => ({ cs2: S.cs2Id, valorant: S.valName, deadlock: S.dlId })[g];
 const ready = g => ({ cs2: S.cs2Id && key('cs2'), valorant: S.valName.includes('#') && key('valorant'), deadlock: S.dlId })[g];
 
-let heroes;
-let items;
-// Shop upgrades only (abilities and weapons share the id space). Empty map if the assets host is down.
-const itemMap = () => (items ??= get('https://assets.deadlock-api.com/v2/items').then(a => Object.fromEntries(a.filter(i => i.type === 'upgrade').map(i => [i.id, { n: i.name, c: i.cost, s: i.item_slot_type }]))).catch(() => ({})));
-// Names cached a week; assets host flaky, so fall back to the API mirror, then stale cache. Failures are not memoized.
-const heroMap = () => (heroes ??= fetchC('dlheroes', () => get('https://assets.deadlock-api.com/v2/heroes').catch(() => get(`${DLA}/assets/heroes`)).then(a => Object.fromEntries(a.map(h => [h.id, h.name]))), 7 * 86400)
-  .catch(() => cget('dlheroes')?.data || (heroes = null, {})));
+let heroes, items;
+// Names cached a week. Assets host is flaky: fall back to the API mirror, then stale cache. Failures are not memoized.
+const asset = (k, url, alt, map, reset) => fetchC(k, () => get(url).catch(() => get(alt)).then(map), 7 * 86400).catch(() => cget(k)?.data || (reset(), {}));
+// Shop upgrades only (abilities and weapons share the id space).
+const itemMap = () => (items ??= asset('dlitems', 'https://assets.deadlock-api.com/v2/items', `${DLA}/assets/items/by-type/upgrade`,
+  a => Object.fromEntries(a.filter(i => i.type === 'upgrade').map(i => [i.id, { n: i.name, c: i.cost, s: i.item_slot_type }])), () => (items = null)));
+const heroMap = () => (heroes ??= asset('dlheroes', 'https://assets.deadlock-api.com/v2/heroes', `${DLA}/assets/heroes`,
+  a => Object.fromEntries(a.map(h => [h.id, h.name])), () => (heroes = null)));
 // Match ratings are fractions (0.0257 = +2.57); profile ranks.leetify is already scaled (-0.92), so pass scaled=true.
 const fmtLeet = (r, scaled) => { if (r == null) return '—'; const v = scaled ? r : r * 100; return (v >= 0 ? '+' : '') + v.toFixed(2); };
 
@@ -274,7 +275,7 @@ const P = {
         tiles: [['Rank', c.currenttierpatched || 'Unranked', '', c.ranking_in_tier != null ? c.ranking_in_tier + ' RR' : '', rankImg(c.currenttierpatched)], ['Peak', mmr.data?.highest_rank?.patched_tier || '—', '', 'all time', rankImg(mmr.data?.highest_rank?.patched_tier)],
           ['K/D', kd(sum(matches, m => m.k), sum(matches, m => m.d)), '', `last ${matches.length}`], ['ACS', f(sum(matches, m => m.acs) / Math.max(matches.length, 1)), '', `last ${matches.length}`],
           ['ADR', f(sum(matches, m => m.adr) / Math.max(matches.length, 1)), '', `last ${matches.length}`], ['HS', f(sh[0] / Math.max(sh[0] + sh[1] + sh[2], 1) * 100), '%', 'of hits'],
-          ['Win rate', f(matches.filter(m => m.res === 'W').length / Math.max(matches.length, 1) * 100), '%', `last ${matches.length}`], ['Last game', c.mmr_change_to_last_game != null ? (c.mmr_change_to_last_game > 0 ? '+' : '') + c.mmr_change_to_last_game : '—', 'RR', 'rank change']],
+          ['Win rate', f(matches.filter(m => m.res === 'W').length / Math.max(matches.length, 1) * 100), '%', `last ${matches.length}`], ['Last game', c.mmr_change_to_last_game != null ? (c.mmr_change_to_last_game > 0 ? '+' : '') + c.mmr_change_to_last_game : '—', c.mmr_change_to_last_game != null ? 'RR' : '', 'rank change']].map(t => matches.length || !['K/D', 'ACS', 'ADR', 'HS', 'Win rate'].includes(t[0]) ? t : [t[0], '—', '', 'no recent matches']), // no fake 0.00
         series: [...(elo.length > 1 ? [{ label: 'Rank rating', dg: 0, pts: (hist.data || []).map(x => ({ v: x.elo, res: x.mmr_change_to_last_game > 0 ? 'W' : 'L', title: `${x.currenttierpatched} ${x.ranking_in_tier} RR`, t: x.date_raw * 1000 })).reverse() }] : []),
           ...sers('valorant', matches)],
         skills: matches.length && { hits: sh, bars: [['ACS', sum(matches, m => m.acs) / matches.length, '', 0, 400], ['ADR', sum(matches, m => m.adr) / matches.length, '', 0, 250],
@@ -449,7 +450,7 @@ function countUp() {
 }
 function matchTable(g, ms, statLabel) {
   if (!ms.length) return '<div class="panel empty">No matches yet</div>';
-  return `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th></th><th>Match</th><th class="hide-s">Mode</th><th class="r">Score</th><th class="r">K / D / A</th><th class="r">${statLabel}</th><th class="r hide-s">When</th></tr></thead><tbody>
+  return `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th></th><th>Match</th><th class="hide-s">${g === 'deadlock' ? 'Length' : 'Mode'}</th><th class="r">Score</th><th class="r">K / D / A</th><th class="r">${statLabel}</th><th class="r hide-s">When</th></tr></thead><tbody>
     ${ms.map(m => `<tr class="click" data-href="#/${g}/match/${encodeURIComponent(m.id)}"><td class="res"><i class="${m.res}"></i></td><td class="main">${esc(m.title)}</td><td class="mut hide-s">${esc(m.sub)}</td>
       <td class="r mono">${esc(m.score)}</td><td class="r mono">${m.k ?? '—'} / ${m.d ?? '—'} / ${m.a ?? '—'}</td><td class="r mono">${esc(m.stat)}</td><td class="r dim hide-s">${ago(m.t)}</td></tr>`).join('')}</tbody></table></div>`;
 }
@@ -469,7 +470,7 @@ function friendsGrid() {
     return `<div class="gcard" style="--c:${GAMES[g].c}" data-href="#/p/${g}/${encodeURIComponent(id)}" title="Open ${esc(name)}"><div class="top"><span class="label" style="color:${GAMES[g].c}">${GAMES[g].name}</span>
       <span class="row-flex" style="gap:6px">${myId(g) ? `<button class="ib" data-act="compare" data-g="${g}" data-id="${esc(id)}" title="Compare with me" aria-label="Compare with me">${icon('compare')}</button>` : ''}<button class="ib star on" data-act="friend" data-g="${g}" data-id="${esc(id)}" data-name="${esc(name)}" title="Remove friend" aria-label="Remove friend">${icon('star')}</button></span></div>
       <div><div class="rank">${d ? (g === 'valorant' ? rankImg(d.rank) : '') + esc(d.rank) : '<span class="skel" style="display:block;width:60%;height:24px"></span>'}</div><div class="dim" style="font-size:12.5px">${esc(d?.name || name)}</div></div>
-      ${d ? `<div class="nums"><div><span class="k">K/D</span><b>${kd(sum(l20, m => m.k), sum(l20, m => m.d))}</b></div><div><span class="k">Win</span><b>${f(l20.filter(m => m.res === 'W').length / Math.max(l20.length, 1) * 100)}%</b></div><div><span class="k">Last</span><b>${l20[0] ? ago(l20[0].t) : '—'}</b></div></div>${formStrip(d.matches)}` : ''}</div>`;
+      ${d ? `<div class="nums"><div><span class="k">K/D</span><b>${l20.length ? kd(sum(l20, m => m.k), sum(l20, m => m.d)) : '—'}</b></div><div><span class="k">Win</span><b>${l20.length ? f(l20.filter(m => m.res === 'W').length / l20.length * 100) + '%' : '—'}</b></div><div><span class="k">Last</span><b>${l20[0] ? ago(l20[0].t) : '—'}</b></div></div>${formStrip(d.matches)}` : ''}</div>`;
   }).join('')}</div>`;
 }
 // Fetch friends' profiles (10 min cache) then repaint. Errors stay quiet: a friend's private profile shouldn't toast every refresh.
@@ -661,7 +662,7 @@ async function leetRanks(root = view()) {
   }));
 }
 // Valorant rank badge from valorant-api.com, by name: tier numbers shifted when Ascendant was added (old peaks would get the wrong icon).
-const rankImg = name => { const t = tierIdx(name) + 3; return t > 2 ? `<img class="rk" src="https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/${t}/smallicon.png" alt="" loading="lazy">` : ''; };
+const rankImg = name => { const t = tierIdx(name) + 3; return t > 2 ? `<img class="rk" src="https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/${t}/smallicon.png" alt="" loading="lazy" onerror="this.remove()">` : ''; };
 // Scoreboard cell: icon only, name on hover; plain text when there's no icon (unranked).
 const rankCell = name => rankImg(name).replace('<img', `<img title="${esc(name)}"`) || esc(name || '—');
 const END = { Eliminated: 'Elim', 'Bomb defused': 'Defuse', 'Bomb detonated': 'Spike', 'Round timer expired': 'Time' };
@@ -998,7 +999,7 @@ function overview(ctx) {
       d.matches.slice(0, 5).forEach(m => recent.push({ ...m, g }));
       cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/${g}"><div class="top"><span class="label" style="color:${GAMES[g].c}">${GAMES[g].name}</span>${live[g] ? '<span class="live-h">live</span>' : `<span class="dim mono" style="font-size:11px">${l20[0] ? ago(l20[0].t) : ''}</span>`}</div>
         <div><div class="rank">${g === 'valorant' ? rankImg(d.rank) : ''}${esc(d.rank)}</div><div class="mono dim" style="font-size:12px">${esc(d.name)}</div></div>
-        <div class="nums"><div><span class="k">K/D</span><b>${kd(sum(l20, m => m.k), sum(l20, m => m.d))}</b></div><div><span class="k">Win</span><b>${f(l20.filter(m => m.res === 'W').length / Math.max(l20.length, 1) * 100)}%</b></div><div><span class="k">${statLabel[g]}</span><b>${esc(l20[0]?.stat ?? '—')}</b></div></div>
+        <div class="nums"><div><span class="k">K/D</span><b>${l20.length ? kd(sum(l20, m => m.k), sum(l20, m => m.d)) : '—'}</b></div><div><span class="k">Win</span><b>${l20.length ? f(l20.filter(m => m.res === 'W').length / l20.length * 100) + '%' : '—'}</b></div><div><span class="k">${statLabel[g]}</span><b>${esc(l20[0]?.stat ?? '—')}</b></div></div>
         ${g === 'valorant' && valAccs().length > 1 ? `<div class="accrow">${valAccs().filter(n => n !== S.valName).map(n => `<span data-vacc="${esc(n)}" title="${esc(n)}">${esc(n.split('#')[0])} <b>…</b></span>`).join('')}</div>` : ''}
         ${formStrip(d.matches)}</a>`);
       const rr = g === 'valorant' && d.rr ? sum(d.rr.filter(x => x.t >= since), x => x.d) : null;

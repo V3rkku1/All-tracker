@@ -21,7 +21,7 @@
   --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable Text","Segoe UI",Inter,system-ui,sans-serif;
   --round:ui-rounded,"SF Pro Rounded",-apple-system,"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
   --mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
-  --r:14px;--ease:cubic-bezier(.32,.72,0,1)
+  --r:18px;--ease:cubic-bezier(.32,.72,0,1)
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -351,6 +351,7 @@ dialog#pal::backdrop{background:rgba(0,0,0,.25)}
 .compact .ro{min-height:84px;padding:11px 13px 12px}.compact .ro .v{font-size:25px;margin-top:8px}
 .compact .readouts,.compact .ov,.compact .charts{gap:8px}
 .compact .tbl td{padding:7px 12px}.compact .tbl th{padding:8px 12px 6px}
+.blk>div[id]>.sec:first-child{margin-top:32px}.compact .blk>div[id]>.sec:first-child{margin-top:22px}.gtabs+.blks>.blk:first-child>div[id]>.sec:first-child{margin-top:22px} /* async-filled sections */
 .compact .pad{padding:14px}.compact .sec{margin:22px 0 8px}.compact .blk>.sec:first-child{margin-top:22px}
 .compact .prof.hero{padding:16px}.compact .pc-plot{height:140px}
 .square{--r:6px}
@@ -424,7 +425,8 @@ body::before{content:"";position:fixed;inset:0 0 auto 248px;height:520px;pointer
 .ro .v{background:linear-gradient(180deg,var(--txt) 40%,color-mix(in srgb,var(--txt) 70%,var(--accent)));-webkit-background-clip:text;background-clip:text}
 .ro .v small,.ro .v .rk{-webkit-text-fill-color:initial}
 
-.panel,.gcard{box-shadow:inset 0 .5px 0 rgba(255,255,255,.07)}
+.panel,.gcard,.big{box-shadow:inset 0 0 0 1px rgba(255,255,255,.045),inset 0 1px 0 rgba(255,255,255,.06)}
+[data-theme=light] .panel,[data-theme=light] .gcard,[data-theme=light] .big{box-shadow:0 0 0 .5px var(--sep),0 1px 3px rgba(0,0,0,.04)}
 .gcard .rank .rk{width:30px;height:30px;vertical-align:-5px;margin-right:8px}
 .nav-i.on .tile{box-shadow:0 0 0 1px rgba(255,255,255,.12),0 4px 14px -2px var(--c)}
 .tbl tr.click{transition:background .15s}
@@ -533,3 +535,8 @@ html[data-theme=light] .ro,html[data-theme=light] .panel,html[data-theme=light] 
 .live-card{background:radial-gradient(120% 140% at 0 0,color-mix(in srgb,var(--green) 18%,transparent),transparent 60%),var(--card);border-radius:var(--r);padding:14px 18px}
 .lstat{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}.lstat div{display:flex;flex-direction:column;gap:2px}.lstat b{font:700 24px/1.1 var(--round);letter-spacing:-.02em}
 .live-card+.board .big{min-height:0;padding-bottom:16px}.live-card+.board .sb-t{margin:8px 0 6px}
+
+/* Modern pass: quieter uppercase table headers, softer hover. */
+.tbl th{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--dim)}
+.tbl thead tr{background:color-mix(in srgb,var(--fill2) 50%,transparent)}
+.blks>.blk:first-child>.chips:not(.blk-bar){margin-top:12px} /* first-section reset must not glue chips to tiles */

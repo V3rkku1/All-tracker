@@ -512,3 +512,5 @@ html[data-theme=light] .ro,html[data-theme=light] .panel,html[data-theme=light] 
 /* Live Valorant lobby */
 .charts.vlob{margin-top:14px}.vlob .panel{background:color-mix(in srgb,var(--bg) 35%,transparent)}
 .pav.picking{opacity:.4;filter:grayscale(1)}
+.gtabs+.blks>.blk:first-child>.sec:first-child{margin-top:22px}
+.sec{flex-wrap:wrap;gap:4px 12px}

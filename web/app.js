@@ -574,6 +574,7 @@ function gamePage(ctx, g, rawId, me) {
     const tabs = GTABS.filter(([, , ids]) => ids.some(x => list.find(b => b[0] === x)?.[2])), cur = tabs.find(t => t[0] === sessionStorage.getItem('atTab:' + g)) || tabs[0];
     view().innerHTML = heroHtml + `<div class="seg gtabs" role="tablist">${tabs.map(([t, l]) => `<button role="tab" aria-selected="${t === cur[0]}" class="${t === cur[0] ? 'on' : ''}" data-act="gtab" data-g="${g}" data-t="${t}">${l}</button>`).join('')}</div>`
       + blocks('g:' + g, list.filter(b => cur[2].includes(b[0])));
+    view().querySelector('.heat')?.scrollTo(1e5, 0); // narrow screens: start at the latest weeks
     lastProf = { g, d }; steamFill(g); wireChart(series); countUp(); if ($('#dlb')) dlBuilds(id3(id), d.matches);
   });
 }

@@ -101,7 +101,8 @@ fn lobby(local: &ureq::Agent, web: &ureq::Agent, c: &Client, state: &str, mid: &
                 "puuid": s, "me": s == c.puuid, "ally": kind == "pregame" || p["TeamID"] == my_team,
                 "agent": p["CharacterID"], "lock": p["CharacterSelectionState"],
                 "level": if id["HideAccountLevel"] == true { Value::Null } else { id["AccountLevel"].clone() },
-                "name": names.get(s),
+                // Cache may hold a name from a match where they weren't incognito: never show it now.
+                "name": if id["Incognito"] == true && s != c.puuid { None } else { names.get(s) },
             })
         }).collect::<Vec<_>>(),
     }))
@@ -118,7 +119,7 @@ pub fn watch(send: impl Fn(String) + Send + 'static) {
             .into();
         let web = crate::http();
         let (mut client, mut last, mut names) = (None::<Client>, String::new(), HashMap::new());
-        let (mut seen, mut mid, mut lob) = (String::new(), String::new(), Value::Null);
+        let (mut seen, mut mid, mut lob, mut fails) = (String::new(), String::new(), Value::Null, 0);
         loop {
             let lock = lockfile();
             if client.as_ref().is_some_and(|c| Some(&c.lock) != lock.as_ref() || c.region.is_empty()) { client = None; }
@@ -126,9 +127,10 @@ pub fn watch(send: impl Fn(String) + Send + 'static) {
             let pres = client.as_ref().and_then(|c| c.presence(&local));
             if pres.is_none() { client = None; }
             let state = pres.as_ref().and_then(|p| p["matchPresenceData"]["sessionLoopState"].as_str().or(p["sessionLoopState"].as_str())).unwrap_or("MENUS").to_string();
-            if state != seen { mid.clear(); lob = Value::Null; seen = state.clone(); }
-            if let (Some(c), true) = (&client, state == "PREGAME" || (state == "INGAME" && lob.is_null())) {
-                if let Some(l) = lobby(&local, &web, c, &state, &mut mid, &mut names) { lob = l; } else { mid.clear(); }
+            if state != seen { mid.clear(); lob = Value::Null; seen = state.clone(); fails = 0; }
+            // Give up after 3 failed tries per state (e.g. a mode without a lobby) instead of retrying all match.
+            if let (Some(c), true) = (&client, fails < 3 && (state == "PREGAME" || (state == "INGAME" && lob.is_null()))) {
+                if let Some(l) = lobby(&local, &web, c, &state, &mut mid, &mut names) { lob = l; fails = 0; } else { mid.clear(); fails += 1; }
             }
             let now = format!("{},{}", pres.map_or("null".into(), |v| v.to_string()), lob);
             if now != last {

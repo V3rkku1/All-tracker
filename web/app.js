@@ -183,7 +183,14 @@ const P = {
       const [n, t] = nt.split('#').map(encodeURIComponent), h = { Authorization: S.henrikKey };
       const acc = await get(`${HEN}/v1/account/${n}/${t}`, h).then(r => r.data);
       const reg = acc.region || S.valRegion;
-      const [mmr, ms, hist] = await Promise.all([get(`${HEN}/v2/mmr/${reg}/${n}/${t}`, h).catch(() => ({})), get(`${HEN}/v3/matches/${reg}/${n}/${t}?size=10`, h), get(`${HEN}/v1/mmr-history/${reg}/${n}/${t}`, h).catch(() => ({}))]);
+      const [mmr, ms, hist] = await Promise.all([get(`${HEN}/v2/mmr/${reg}/${n}/${t}`, h).catch(() => ({})), get(`${HEN}/v3/matches/${reg}/${n}/${t}?size=10&mode=competitive`, h), get(`${HEN}/v1/mmr-history/${reg}/${n}/${t}`, h).catch(() => ({}))]);
+      // Deathmatch-style modes have one "round", which wrecks ACS/ADR/win rate: keep round-based matches, topping up from all modes if competitive is thin.
+      const roundBased = g => g.metadata.rounds_played > 1 && g.teams?.red;
+      if ((ms.data || []).length < 5) {
+        const all = await get(`${HEN}/v3/matches/${reg}/${n}/${t}?size=10`, h).catch(() => ({ data: [] })), seen = new Set((ms.data || []).map(g => g.metadata.matchid));
+        ms.data = [...(ms.data || []), ...(all.data || []).filter(g => !seen.has(g.metadata.matchid))].sort((a, b) => b.metadata.game_start - a.metadata.game_start);
+      }
+      ms.data = (ms.data || []).filter(roundBased);
       const me = nt.toLowerCase(), names = {};
       const matches = (ms.data || []).map(g => {
         cset('valmatch:' + g.metadata.matchid, g, false);
@@ -439,7 +446,7 @@ function breakdown(g, ms) {
     return [name, Object.values(by).sort((a, b) => b.n - a.n || b.w / b.n - a.w / a.n)];
   });
   const tips = [], rated = groups[0][1].filter(r => r.n >= 3).sort((a, b) => b.w / b.n - a.w / a.n), what = g === 'deadlock' ? 'hero' : 'map', pct = r => Math.round(r.w / r.n * 100) + '%';
-  if (rated.length) tips.push(['w', `Best ${what}: ${rated[0].k}, ${pct(rated[0])} wins in ${rated[0].n}`]);
+  if (rated.length && rated[0].w / rated[0].n >= 0.5) tips.push(['w', `Best ${what}: ${rated[0].k}, ${pct(rated[0])} wins in ${rated[0].n}`]);
   if (rated.length > 1 && rated.at(-1).w / rated.at(-1).n < 0.5) tips.push(['l', `Weakest ${what}: ${rated.at(-1).k}, ${pct(rated.at(-1))} wins in ${rated.at(-1).n}`]);
   const streak = ms.findIndex(m => m.res !== ms[0].res), sn = streak < 0 ? ms.length : streak;
   if (sn >= 3 && ms[0].res !== 'T') tips.push([ms[0].res === 'W' ? 'w' : 'l', `${sn}-${ms[0].res === 'W' ? 'win' : 'loss'} streak`]);

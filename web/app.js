@@ -1186,9 +1186,11 @@ function toolsPage(ctx, tab = 'crosshair') {
 const VP = '85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741';
 let skins;
 // Skin level uuid -> { n: name, i: image, c: rarity colour }.
-const skinMap = () => (skins ??= asset('valskins2', 'https://valorant-api.com/v1/weapons/skins', 'https://valorant-api.com/v1/weapons/skins', async a => {
-  const tiers = Object.fromEntries((await get('https://valorant-api.com/v1/contenttiers')).data.map(t => [t.uuid, '#' + t.highlightColor.slice(0, 6)]));
-  return Object.fromEntries(a.data.flatMap(s => s.levels.map(l => [l.uuid, { n: s.displayName, i: l.displayIcon || s.displayIcon, c: tiers[s.contentTierUuid], s: s.uuid }])));
+// Level uuid -> { n name, i icon, c tier color, t tier, s skin uuid, b base level uuid, w weapon }.
+const skinMap = () => (skins ??= asset('valskins3', 'https://valorant-api.com/v1/weapons', 'https://valorant-api.com/v1/weapons', async a => {
+  const tiers = Object.fromEntries((await get('https://valorant-api.com/v1/contenttiers')).data.map(t => [t.uuid, t]));
+  return Object.fromEntries(a.data.flatMap(w => w.skins.flatMap(s => { const t = tiers[s.contentTierUuid];
+    return s.levels.map(l => [l.uuid, { n: s.displayName, i: l.displayIcon || s.displayIcon, c: t && '#' + t.highlightColor.slice(0, 6), t: t?.devName, s: s.uuid, b: s.levels[0].uuid, w: w.displayName }]); })));
 }, () => (skins = null)));
 // Real money: Riot's API has no cash prices, so VP is priced from a pack you set per account (presets below), and
 // non-euro currencies convert to EUR at the ECB daily rate (frankfurter.dev, cached 12h).
@@ -1211,17 +1213,61 @@ const saveShop = d => {
   }
   return { hist, offers };
 };
+// Kept from each live answer so alts and offline views work: prices (same for everyone), owned skins and night market per account.
+const lsJ = (k, d) => JSON.parse(localStorage.getItem(k) || 'null') ?? d;
+const keepExtra = d => { const a = d.account.toLowerCase(), n = d.night?.BonusStoreOffers;
+  if (d.prices && Object.keys(d.prices).length) localStorage.setItem('atPrices', JSON.stringify(d.prices));
+  if (d.owned?.length) localStorage.setItem('atOwned:' + a, JSON.stringify(d.owned));
+  if (!n?.length) return;
+  const old = lsJ('atNight:' + a), o = n.map(x => [x.Offer?.Rewards?.[0]?.ItemID, x.DiscountCosts?.[VP], x.Offer?.Cost?.[VP], x.DiscountPercent]);
+  localStorage.setItem('atNight:' + a, JSON.stringify({ end: Date.now() + d.night.BonusStoreRemainingDurationInSeconds * 1000, o }));
+  if (old?.o.map(x => x[0]).join() !== o.map(x => x[0]).join()) skinMap().then(m => { const hits = o.filter(x => wish().some(w => w.id === m[x[0]]?.s)).map(x => m[x[0]].n); if (hits.length) toast(`★ Wishlist skin in your night market (${d.account}): ${hits.join(', ')}`, { ms: 30000, action: { label: 'Open shop', fn: () => go('#/shop') } }); });
+};
+const shopLeft = s => s > 86400 ? `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h left` : s > 0 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m left` : '';
+const nightHtml = (acc, m, need = () => '') => { const n = lsJ('atNight:' + acc.toLowerCase()); if (!n || n.end < Date.now()) return '';
+  const off = n.o.reduce((a, x) => a + ((x[2] - x[1]) || 0), 0);
+  return `<div class="sec"><span class="label">Night market</span><span class="dim">${off.toLocaleString()} VP off in total · ${shopLeft((n.end - Date.now()) / 1000)}</span></div>
+    <div class="shop">${n.o.map(([id, p, base, pct]) => skinCard(m, id, p, ` · <s>${(base ?? 0).toLocaleString()}</s> −${pct}%` + need(p))).join('')}</div>`; };
+const ownedSkins = (acc, m) => new Set(lsJ('atOwned:' + acc.toLowerCase(), []).map(id => m[id]?.s).filter(Boolean));
+const needLive = acc => `<div class="panel empty">Nothing saved for ${esc(acc)} yet. Sign in to it in the Riot Client and open the shop once.</div>`;
+// Collection: owned skins per weapon, valued at today's store prices.
+const collectionView = (acc, m) => { const own = ownedSkins(acc, m), prices = lsJ('atPrices', {}); if (!own.size) return needLive(acc);
+  const by = {}; let total = 0;
+  const base = [...new Map(Object.values(m).filter(v => own.has(v.s)).map(v => [v.s, v])).values()];
+  base.forEach(v => { (by[v.w] ??= []).push(v); total += prices[v.b] || 0; });
+  return readouts([['Skins owned', own.size.toLocaleString()], ['Store value', total.toLocaleString(), ' VP', vpFmt ? '≈ ' + vpFmt(total) : ''], ['Weapons with skins', Object.keys(by).length + '']]) +
+    Object.keys(by).sort().map(w => `<div class="sec"><span class="label">${esc(w)}</span><span class="dim">${by[w].length}</span></div><div class="shop">${by[w].sort((a, b) => (prices[b.b] || 0) - (prices[a.b] || 0)).map(v => skinCard(m, v.b, prices[v.b])).join('')}</div>`).join(''); };
+// Price list: every skin the store sells, with filter by name and weapon.
+const priceView = (acc, m) => { const prices = lsJ('atPrices', {}), own = ownedSkins(acc, m), w = new Set(wish().map(x => x.id));
+  const rows = Object.entries(prices).filter(([id, p]) => m[id] && p).map(([id, p]) => ({ p, ...m[id] })).sort((a, b) => b.p - a.p || a.n.localeCompare(b.n));
+  if (!rows.length) return needLive(acc);
+  return `<div class="row-flex" style="margin-bottom:12px"><input class="in grow" id="plQ" placeholder="Filter skins…" aria-label="Filter skins" autocomplete="off"><select class="in" id="plW" aria-label="Weapon" style="max-width:180px"><option value="">All weapons</option>${[...new Set(rows.map(r => r.w))].sort().map(x => `<option>${esc(x)}</option>`).join('')}</select><span class="dim" id="plN">${rows.length} skins</span></div>
+  <div class="panel tbl-wrap"><table class="tbl" id="plT"><tbody>${rows.map(r => `<tr data-n="${esc(r.n.toLowerCase())}" data-w="${esc(r.w)}"><td class="main"><span class="link" data-act="skin" data-id="${r.s}" role="button" tabindex="0" style="cursor:pointer"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:${r.c || 'var(--gray)'}"></i>${w.has(r.s) ? '★ ' : ''}${esc(r.n)}</span>${own.has(r.s) ? ' <span class="dim">· owned</span>' : ''}</td><td class="dim">${esc(r.t || '')}</td><td class="r mono">${r.p.toLocaleString()} VP</td><td class="r mono dim">${vpFmt ? esc(vpFmt(r.p)) : ''}</td></tr>`).join('')}</tbody></table></div>`; };
+document.addEventListener('input', e => { if (!/^pl[QW]$/.test(e.target.id)) return; const q = $('#plQ').value.toLowerCase(), wp = $('#plW').value; let n = 0;
+  for (const tr of $('#plT').rows) { tr.hidden = !(tr.dataset.n.includes(q) && (!wp || tr.dataset.w === wp)); n += !tr.hidden; } $('#plN').textContent = n + ' skins'; });
+// Shop stats from saved history. Odds: 4 daily slots drawn from store skins you don't own (Riot doesn't publish weights, so it's an estimate).
+const statsView = (acc, m) => { const hist = shopHist(acc); if (!hist.length) return needLive(acc);
+  const all = hist.flatMap(h => h.s), cnt = {}, tiers = {};
+  all.forEach(id => { cnt[id] = (cnt[id] || 0) + 1; const t = m[id]?.t || 'Unknown'; tiers[t] = (tiers[t] || 0) + 1; });
+  const own = ownedSkins(acc, m), pool = Object.keys(lsJ('atPrices', {})).filter(id => m[id] && !own.has(m[id].s)).length;
+  const avg = Math.round(hist.reduce((a, h) => a + (h.p || []).reduce((x, y) => x + (y || 0), 0), 0) / hist.length);
+  const last = id => hist.find(h => h.s.includes(id))?.t, top = Object.entries(cnt).filter(e => e[1] > 1).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  return readouts([['Shops saved', hist.length + '', '', 'since ' + date(hist.at(-1).t)], ['Different skins', Object.keys(cnt).length + ''], ['Average shop', avg.toLocaleString(), ' VP', vpFmt ? '≈ ' + vpFmt(avg) : ''],
+      ...(pool ? [['One skin per day', (400 / pool).toFixed(1), '%', `≈ once every ${Math.round(pool / 4)} days (estimate)`]] : [])]) +
+    `<div class="sec"><span class="label">Tiers in your shops</span></div><div class="panel tbl-wrap"><table class="tbl"><tbody>${Object.entries(tiers).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<tr><td class="main">${esc(t)}</td><td class="r">${n}</td><td style="width:50%"><div class="bar"><i style="width:${n / all.length * 100}%"></i></div></td><td class="r mono">${Math.round(n / all.length * 100)}%</td></tr>`).join('')}</tbody></table></div>
+    <div class="sec"><span class="label">Most repeated</span></div>${top.length ? `<div class="panel tbl-wrap"><table class="tbl"><tbody>${top.map(([id, n]) => `<tr><td class="main"><span class="link" data-act="skin" data-id="${m[id]?.s || ''}" role="button" tabindex="0" style="cursor:pointer">${esc(m[id]?.n || 'Unknown skin')}</span></td><td class="r">${n}×</td><td class="dim r">last ${date(last(id))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="panel pad hint">No skin has shown up twice yet.</div>'}`; };
 // Wishlist: skins (not levels) as [{ id: skin uuid, n: name }].
 const wish = () => JSON.parse(localStorage.getItem('atWish') || '[]');
 const toggleWish = (id, n) => { const w = wish(), on = w.some(x => x.id === id); localStorage.setItem('atWish', JSON.stringify(on ? w.filter(x => x.id !== id) : [...w, { id, n }])); return !on; };
 const skinCard = (m, id, price, extra = '') => { const s = m[id] || { n: 'Unknown skin' }, w = s.s && wish().some(x => x.id === s.s); return `<div class="skin${w ? ' wished' : ''}" style="--c:${s.c || 'var(--gray)'}"${s.s ? ` data-act="skin" data-id="${s.s}" role="button" tabindex="0" title="See upgrades and animations"` : ''}>${s.i ? `<img src="${esc(s.i)}" alt="" loading="lazy">` : ''}<b>${w ? '<i class="star">★</i> ' : ''}${esc(s.n)}</b><span class="mono">${price != null ? price.toLocaleString() + ' VP' : ''}${extra}</span>${price && vpFmt ? `<span class="cash mono">${esc(vpFmt(price))}</span>` : ''}</div>`; };
 let shopLast; // last store answer for 60s: tab switches and wishlist stars don't re-ask Riot
-async function shopPage(ctx, pick) {
+async function shopPage(ctx, pick, sub = '') {
   head('Valorant shop', [['Library'], ['Valorant shop']], 'var(--valorant)');
   if (!isApp) return (view().innerHTML = '<div class="panel empty">The shop checker needs the All Tracker PC app (it uses your signed-in Riot Client).</div>');
   view().innerHTML = '<div class="panel pad"><div class="skel" style="width:30%"></div></div>';
   const [d, m] = await Promise.all([(shopLast && Date.now() - shopLast.t < 6e4 ? Promise.resolve(shopLast.d) : api('/valshop', S.valRegion).then(d => ((shopLast = { t: Date.now(), d }), d))).catch(e => ({ err: e.message })), skinMap()]);
   if (!ctx.alive()) return;
+  if (!d.err) keepExtra(d);
   // Accounts: tracked ones plus any with a saved shop. Only the one signed in to the Riot Client has a live shop.
   const saved = Object.keys(localStorage).filter(k => k.startsWith('atShop:')).map(k => k.slice(7));
   const accs = [...new Map([...valAccs(), d.account].filter(Boolean).map(n => [n.toLowerCase(), n])).values()];
@@ -1237,29 +1283,30 @@ async function shopPage(ctx, pick) {
       <button class="btn pri" data-act="vp-save" data-acc="${esc(acc)}">Save</button></div>
     <div class="row-flex" style="margin-top:10px"><span class="hint">Presets:</span>${VP_PRESETS.map(([n, c, p, v]) => `<button class="btn" data-act="vp-preset" data-c="${c}" data-p="${p}" data-v="${v}">${n} · ${CUR[c]}${p} / ${v} VP</button>`).join('')}
       <span class="hint">Use the price your Riot client shows. Turkey prices apply to Turkey-registered accounts only.${rates.day ? ` Exchange rates: ECB, ${esc(rates.day)}.` : ''}</span></div></div>`;
-  const tabs = accs.length > 1 ? `<div class="seg accs">${accs.map(n => `<button class="${n.toLowerCase() === acc.toLowerCase() ? 'on' : ''}" data-href="#/shop/${encodeURIComponent(n)}" title="${esc(n)}">${esc(n.split('#')[0])}${n.toLowerCase() === d.account?.toLowerCase() ? ' · live' : ''}</button>`).join('')}</div>` : '';
+  const tabs = accs.length > 1 ? `<div class="seg accs">${accs.map(n => `<button class="${n.toLowerCase() === acc.toLowerCase() ? 'on' : ''}" data-href="#/shop/${encodeURIComponent(n)}${sub && '/' + sub}" title="${esc(n)}">${esc(n.split('#')[0])}${n.toLowerCase() === d.account?.toLowerCase() ? ' · live' : ''}</button>`).join('')}</div>` : '';
+  const base = '#/shop/' + encodeURIComponent(acc);
+  const views = `<div class="seg" style="margin-bottom:16px">${[['', 'Shop'], ['collection', 'Collection'], ['prices', 'Price list'], ['stats', 'Stats']].map(([v, t]) => `<button class="${v === sub ? 'on' : ''}" data-href="${base}${v && '/' + v}">${t}</button>`).join('')}</div>`;
+  if (sub) return (view().innerHTML = `<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}` + { collection: collectionView, prices: priceView, stats: statsView }[sub](acc, m));
   if (!live) {
     const hist = shopHist(acc), last = hist[0];
     const why = d.err ? esc(d.err) : `Live shop shows for the account signed in to the Riot Client (${esc(d.account)}). Sign in to ${esc(acc)} there to check it now.`;
-    return (view().innerHTML = `<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}<div class="panel pad hint" style="margin-bottom:12px">${why} <button class="btn" data-href="#/shop/${encodeURIComponent(acc)}">Try again</button></div>` + (last ? `
+    return (view().innerHTML = `<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}<div class="panel pad hint" style="margin-bottom:12px">${why} <button class="btn" data-href="#/shop/${encodeURIComponent(acc)}">Try again</button></div>` + (last ? `
       <div class="sec" style="margin-top:0"><span class="label">Last saved · ${esc(acc)}</span><span class="dim">${date(last.t)}</span></div>
-      <div class="shop">${last.s.map((id, i) => skinCard(m, id, last.p?.[i])).join('')}</div>${wishPanel(m, hist)}${histTable(m, hist)}` : `<div class="panel empty">No saved shop for ${esc(acc)} yet.</div>${wishPanel(m, hist)}`));
+      <div class="shop">${last.s.map((id, i) => skinCard(m, id, last.p?.[i])).join('')}</div>${nightHtml(acc, m)}${wishPanel(m, hist)}${histTable(m, hist)}` : `<div class="panel empty">No saved shop for ${esc(acc)} yet.</div>${nightHtml(acc, m)}${wishPanel(m, hist)}`));
   }
   const { hist, offers } = saveShop(d);
-  const left = s => s > 86400 ? `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h left` : s > 0 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m left` : '';
   const seen = id => hist.filter(h => h.s.includes(id)).length;
-  const night = d.night?.BonusStoreOffers || [], vp = d.wallet?.[VP];
+  const vp = d.wallet?.[VP];
   // Price line extra: how much VP is missing when the wallet can't cover it.
   const need = p => vp != null && p > vp ? ` · <span class="l">need ${(p - vp).toLocaleString()} more</span>` : '';
   const wallet = d.wallet ? `<div class="wallet">${[[VP, 'VP'], ['e59aa87c-4cbf-517a-5983-6e81511be9b7', 'Radianite'], ['85ca954a-41f2-ce94-9b45-8ca3dd39a00d', 'Kingdom Credits']].map(([k, l]) => `<span><b class="mono">${(d.wallet[k] ?? 0).toLocaleString()}</b> ${l}${k === VP && d.wallet[k] ? ` <span class="dim">≈ ${esc(vpFmt(d.wallet[k]))}</span>` : ''}</span>`).join('')}${priceBtn}</div>` : `<div class="wallet">${priceBtn}</div>`;
-  view().innerHTML = `<div class="shop-top">${tabs}${wallet}</div>${priceForm}
-    <div class="sec" style="margin-top:0"><span class="label">Today · ${esc(d.account)}</span><span class="dim">${left(d.skins?.SingleItemOffersRemainingDurationInSeconds)}</span></div>
+  view().innerHTML = `<div class="shop-top">${tabs}${wallet}</div>${priceForm}${views}
+    <div class="sec" style="margin-top:0"><span class="label">Today · ${esc(d.account)}</span><span class="dim">${shopLeft(d.skins?.SingleItemOffersRemainingDurationInSeconds)}</span></div>
     <div class="shop">${offers.map(([id, p]) => skinCard(m, id, p, (seen(id) > 1 ? ` · seen ${seen(id)}×` : '') + need(p))).join('') || '<span class="dim">No offers.</span>'}</div>
     <div id="bundles"></div>
-    ${night.length ? `<div class="sec"><span class="label">Night market</span><span class="dim">${left(d.night.BonusStoreRemainingDurationInSeconds)}</span></div>
-      <div class="shop">${night.map(o => skinCard(m, o.Offer?.Rewards?.[0]?.ItemID, o.DiscountCosts?.[VP], ` · <s>${(o.Offer?.Cost?.[VP] ?? 0).toLocaleString()}</s> −${o.DiscountPercent}%` + need(o.DiscountCosts?.[VP]))).join('')}</div>` : ''}
+    ${nightHtml(acc, m, need)}
 ${wishPanel(m, hist)}${histTable(m, hist)}`;
-  bundlesPaint(m, d.bundles || [], left, need);
+  bundlesPaint(m, d.bundles || [], shopLeft, need);
 }
 // Featured bundles: names/art from valorant-api.com (cached a week), skins as cards, other items counted.
 const SKIN_T = 'e7c63390-eda7-46e0-bb7a-a6abdacd2433';
@@ -1293,11 +1340,11 @@ async function skinView(id) {
   dl.onclose = () => (dl.innerHTML = ''); // stops the video
   dl.showModal();
 }
-// Wishlist panel: every starred skin with when it was last in this account's shop.
 // Search box: every tiered skin (not Standard/Random), picking one opens the viewer with its ☆ button.
 const wishFind = m => { const sk = {}; for (const v of Object.values(m)) if (v.c) sk[v.n] = v.s;
   return `<input class="in" id="wishFind" list="wishSkins" placeholder="Search any skin to add…" aria-label="Search skins" autocomplete="off" style="max-width:280px;margin-left:auto"><datalist id="wishSkins">${Object.keys(sk).sort().map(n => `<option value="${esc(n)}" data-id="${sk[n]}">`).join('')}</datalist>`; };
 document.addEventListener('change', e => { if (e.target.id !== 'wishFind') return; const o = [...$('#wishSkins').options].find(o => o.value === e.target.value); if (o) { e.target.value = ''; skinView(o.dataset.id); } });
+// Wishlist panel: every starred skin with when it was last in this account's shop.
 const wishPanel = (m, hist) => { const w = wish(); if (!w.length) return `<div class="sec"><span class="label">Wishlist</span>${wishFind(m)}</div><div class="panel pad hint">Search a skin above, or click one in your shop, and press ☆ Add to wishlist. You get an alert when it shows up in your shop.</div>`;
   const last = id => hist.find(h => h.s.some(l => m[l]?.s === id));
   return `<div class="sec"><span class="label">Wishlist</span><span class="dim">${w.length} skin${w.length === 1 ? '' : 's'}</span>${wishFind(m)}</div>
@@ -1638,7 +1685,7 @@ const ctxNow = () => { const t = tok; return { alive: () => t === tok }; };
 const ROUTES = [
   [/^\/$/, overview], [/^\/(cs2|valorant|deadlock)$/, (c, g) => gamePage(c, g, myId(g), true)], [/^\/(cs2|valorant|deadlock)\/match\/(.+)$/, matchPage],
   [/^\/players$/, playersPage], [/^\/p\/(cs2|valorant|deadlock)\/(.+)$/, (c, g, id) => gamePage(c, g, id, false)], [/^\/replays$/, replaysPage],
-  [/^\/tools(?:\/(crosshair|sens|music))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(.+))?$/, (c, a) => shopPage(c, a && decodeURIComponent(a))], [/^\/live$/, livePage],
+  [/^\/tools(?:\/(crosshair|sens|music))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(?!(?:collection|prices|stats)$)([^/]+))?(?:\/(collection|prices|stats))?$/, (c, a, v) => shopPage(c, a && decodeURIComponent(a), v)], [/^\/live$/, livePage],
 ];
 function route(keepScroll, quiet) {
   tok++;

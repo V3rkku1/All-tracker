@@ -134,6 +134,8 @@ fn local_agent() -> ureq::Agent {
 
 /// Today's daily shop and night market of the account signed in to the Riot Client. Valorant need not run:
 /// without it, region comes from the app's settings and the client version from valorant-api.com.
+const SKIN_T: &str = "e7c63390-eda7-46e0-bb7a-a6abdacd2433";
+const VP: &str = "85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741";
 pub fn shop(region: &str) -> Result<Value, &'static str> {
     let local = local_agent();
     let mut c = lockfile().and_then(|l| Client::new(&local, l)).ok_or("Open the Riot Client and sign in")?;
@@ -152,7 +154,17 @@ pub fn shop(region: &str) -> Result<Value, &'static str> {
     let r = Riot { web: &crate::http(), access: access.into(), ent: ent.into(), c: &c };
     let s = r.post(&format!("https://pd.{}.a.pvp.net/store/v3/storefront/{}", c.shard, c.puuid), &json!({})).ok_or("Riot store did not answer: check your region in Settings, or try again")?;
     let wallet = r.call(&format!("https://pd.{}.a.pvp.net/store/v1/wallet/{}", c.shard, c.puuid), None).map_or(Value::Null, |w| w["Balances"].clone());
-    Ok(json!({ "account": c.riot_id, "skins": s["SkinsPanelLayout"], "night": s["BonusStore"], "bundles": s["FeaturedBundle"]["Bundles"], "wallet": wallet }))
+    // Every skin's VP price (base level id -> VP) and the skin levels this account owns.
+    let pd = format!("https://pd.{}.a.pvp.net/store/v1", c.shard);
+    let offers = r.call(&format!("{pd}/offers/"), None).unwrap_or_default();
+    let prices: serde_json::Map<String, Value> = offers["Offers"].as_array().into_iter().flatten()
+        .filter(|o| o["Rewards"][0]["ItemTypeID"] == SKIN_T)
+        .filter_map(|o| Some((o["Rewards"][0]["ItemID"].as_str()?.to_lowercase(), o["Cost"][VP].clone())))
+        .collect();
+    let owned: Vec<Value> = r.call(&format!("{pd}/entitlements/{}/{SKIN_T}", c.puuid), None)
+        .map(|e| e["Entitlements"].as_array().into_iter().flatten().map(|x| x["ItemID"].clone()).collect())
+        .unwrap_or_default();
+    Ok(json!({ "account": c.riot_id, "skins": s["SkinsPanelLayout"], "night": s["BonusStore"], "bundles": s["FeaturedBundle"]["Bundles"], "wallet": wallet, "prices": prices, "owned": owned }))
 }
 
 /// Polls every 5s while Valorant runs (15s otherwise) and calls `send` with `valLive(presence, lobby)` (null when not in Valorant) on change, and `valMe(riotId, region)`.

@@ -135,7 +135,7 @@ fn main() {
         .with_title("All Tracker")
         .with_theme(Some(tao::window::Theme::Dark))
         .with_inner_size(tao::dpi::LogicalSize::new(1240.0, 800.0))
-        .with_min_inner_size(tao::dpi::LogicalSize::new(380.0, 600.0))
+        .with_min_inner_size(tao::dpi::LogicalSize::new(900.0, 600.0))
         .build(&event_loop)
         .unwrap();
 

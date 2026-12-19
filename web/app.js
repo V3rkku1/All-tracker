@@ -1267,7 +1267,7 @@ function settingsPage(ctx) {
       <div class="field"><span>Version</span><span class="mono" id="ver">…</span></div>
       <label class="field"><span>Check on start</span><input type="checkbox" class="switch" data-k="autoUpdate" ${S.autoUpdate ? 'checked' : ''}></label>
       <label class="field" title="Pauses Spotify, browser or any media player while you're alive in a CS2 round; resumes when you die or the round ends."><span>CS2: music only when dead</span><input type="checkbox" class="switch" data-k="music" ${S.music ? 'checked' : ''}></label>
-      <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="update-check">Check for updates</button><span id="upd"></span></div></div></div></div>` : ''}
+      <div id="upd" class="upd"></div></div></div>` : ''}
     <div class="set"><div><h3>Data</h3><p>Back up or move your settings and crosshair library.</p></div><div class="fields"><div class="row-flex">
       <button class="btn" data-act="export">${icon('download')} Export</button><button class="btn" data-act="import">${icon('upload')} Import</button><button class="btn" data-act="clear-cache">Clear cache</button></div></div></div>`;
   view().oninput = view().onchange = e => {
@@ -1277,32 +1277,59 @@ function settingsPage(ctx) {
     if (k === 'valName' && e.type === 'change') { S.valAccs = valAccs(); saveS(); return route(true); } // finished typing: keep it in the account list
     saveS();
   };
-  if (isApp) api('/app').then(a => ($('#ver').textContent = 'v' + a.version)).catch(() => {});
+  if (isApp) { api('/app').then(a => ($('#ver').textContent = 'v' + a.version)).catch(() => {}); updPaint(); }
 }
 async function testConn(g, out) {
   out.className = 'mono dim'; out.textContent = 'testing…';
   try { const d = await P[g].profile(myId(g)); cset(`prof:${g}:${myId(g)}`, d, true); out.className = 'ok'; out.textContent = 'OK · ' + d.name; }
   catch (e) { out.className = 'err'; out.textContent = e.message; }
 }
+// Updates: one state object painted into Settings › App (#upd) whenever it changes; the sidebar foot and a toast flag new versions.
+let upd = { s: 'idle' };
+const mb = n => (n / 1048576).toFixed(1);
+function updPaint() {
+  const el = $('#upd'); if (!el) return;
+  const u = upd, when = u.at ? new Date(u.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  const check = l => `<button class="btn" data-act="update-check">${icon('refresh')} ${l}</button>`;
+  el.innerHTML = {
+    idle: () => `<div class="upd-h"><span class="upd-dot"></span><div class="grow"><b>Updates</b><span>Not checked yet</span></div>${check('Check for updates')}</div>`,
+    checking: () => `<div class="upd-h"><span class="upd-dot spin"></span><div class="grow"><b>Checking for updates…</b><span>Asking GitHub for the latest release</span></div></div>`,
+    ok: () => `<div class="upd-h"><span class="upd-dot ok"></span><div class="grow"><b>You're up to date</b><span>v${esc(u.current)} is the latest version · checked ${when}</span></div>${check('Check again')}</div>`,
+    new: () => `<div class="upd-h"><span class="upd-dot new"></span><div class="grow"><b>Version ${esc(u.latest.replace(/^v/, ''))} is available</b><span>You have v${esc(u.current)}${u.date ? ' · released ' + new Date(u.date).toLocaleDateString() : ''}</span></div>
+        ${u.installable ? `<button class="btn pri" data-act="update-install">${icon('download')} Install and restart</button>` : `<a class="btn" href="${esc(u.url)}" target="_blank" rel="noopener">${icon('ext')} Release page</a>`}</div>
+      ${u.changes?.length ? `<div class="upd-new"><div class="label">What's new</div><ul>${u.changes.slice(0, 10).map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}`,
+    down: () => `<div class="upd-h"><span class="upd-dot new spin"></span><div class="grow"><b>Downloading ${esc(u.latest || 'update')}…</b><span>${u.total ? `${mb(u.done)} of ${mb(u.total)} MB` : mb(u.done) + ' MB'} · keep the app open</span></div></div>
+      <div class="bar upd-bar"><i style="width:${u.total ? (u.done / u.total * 100).toFixed(1) : 5}%"></i></div>`,
+    start: () => `<div class="upd-h"><span class="upd-dot new spin"></span><div class="grow"><b>Installing…</b><span>The app closes and opens again on the new version in a few seconds</span></div></div>`,
+    err: () => `<div class="upd-h"><span class="upd-dot bad"></span><div class="grow"><b>${esc(u.what || 'Update failed')}</b><span class="err">${esc(u.error)}</span></div>${check('Try again')}</div>`,
+  }[u.s]();
+}
+const setUpd = v => { upd = { ...upd, ...v }; updPaint(); };
 async function updateCheck(silent) {
-  if (!isApp) return;
-  const btn = $('[data-act="update-check"]'), busy = $('#upd');
-  if (!silent && btn) { btn.disabled = true; btn.textContent = 'Checking…'; if (busy) busy.innerHTML = ''; }
+  if (!isApp || upd.s === 'checking' || upd.s === 'down' || upd.s === 'start') return;
+  setUpd({ s: 'checking' });
   try {
     const u = await api('/update');
-    const out = $('#upd');
-    if (u.error) { if (out) out.innerHTML = `<span class="err">Couldn't check: ${esc(u.error)}</span>`; else if (!silent) toast("Couldn't check for updates: " + u.error, { bad: true }); return; }
+    if (u.error) return setUpd({ s: 'err', what: "Couldn't check for updates", error: u.error }), !silent && !$('#upd') && toast("Couldn't check for updates: " + u.error, { bad: true });
+    setUpd({ ...u, s: u.newer ? 'new' : 'ok', at: Date.now() });
     if (u.newer) {
       $('#sideFoot').innerHTML = `v${esc(u.current)} · <a class="link" href="#/settings">update ${esc(u.latest)}</a>`;
-      if (out) out.innerHTML = `<button class="btn pri" data-act="update-install">Install ${esc(u.latest)}</button>`;
-      if (silent) toast(`Update ${u.latest} available`, { action: { label: 'Install', fn: installUpdate }, ms: 10000 });
-    } else if (out) out.innerHTML = `<span class="ok">Up to date</span> <span class="dim">· latest ${esc(u.latest)} · checked ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>`;
-  } catch (e) { const out = $('#upd'); if (out) out.innerHTML = `<span class="err">Couldn't check: ${esc(e.message)}</span>`; else if (!silent) toast(e.message, { bad: true }); }
-  finally { if (btn?.isConnected) { btn.disabled = false; btn.textContent = 'Check for updates'; } }
+      if (silent) toast(`Update ${u.latest} available`, { action: { label: 'See what\'s new', fn: () => go('#/settings') }, ms: 10000 });
+    } else if (!silent && !$('#upd')) toast("You're up to date");
+  } catch (e) { setUpd({ s: 'err', what: "Couldn't check for updates", error: e.message }); }
 }
 async function installUpdate() {
-  toast('Downloading update… the app restarts when done', { ms: 15000 });
-  try { await api('/update/install', {}); } catch (e) { toast(e.message, { bad: true }); }
+  setUpd({ s: 'down', done: 0, total: 0 });
+  try { await api('/update/install', {}); } catch (e) { return setUpd({ s: 'err', what: 'Update failed', error: e.message }); }
+  // Poll the background download until the installer takes over (the app then exits).
+  const poll = async () => {
+    const p = await api('/update/progress').catch(() => null);
+    if (p?.state === 'downloading') setUpd({ s: 'down', done: p.done, total: p.total });
+    else if (p?.state === 'starting' || !p) return setUpd({ s: 'start' }); // no answer = app already closing
+    else if (p.state === 'error') return setUpd({ s: 'err', what: 'Update failed', error: p.error });
+    setTimeout(poll, 300);
+  };
+  poll();
 }
 
 // ---------- live

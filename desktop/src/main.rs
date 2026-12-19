@@ -71,6 +71,7 @@ fn api(path: &str, body: &str) -> Resp {
         "/api/steam" => json(steam::profiles(body)),
         "/api/update" => json(update::check()),
         "/api/update/install" => done(update::install()),
+        "/api/update/progress" => json(update::progress()),
         p => match p.strip_prefix("/api/replays/") {
             Some(action) => done(replays::act(action, body).map_err(String::from)),
             None => text("not found", 404),
@@ -101,33 +102,38 @@ fn main() {
     let vp = event_loop.create_proxy();
     valorant::watch(move |js| drop(vp.send_event(js)));
 
+    let token = std::sync::Arc::new(token);
     std::thread::spawn(move || {
         for mut req in server.incoming_requests() {
-            let mut body = String::new();
-            let _ = req.as_reader().read_to_string(&mut body);
-            let path = req.url().split('?').next().unwrap_or("/").to_string();
-            let resp = if path.starts_with("/api/") {
-                // Other sites can't send X-AT without a CORS preflight we never answer; Host check stops DNS rebinding.
-                let has = |k: &'static str, v: Option<&str>| req.headers().iter().any(|h| h.field.equiv(k) && v.is_none_or(|v| h.value.as_str() == v));
-                if has("X-AT", None) && has("Host", Some(ADDR)) { api(&path, &body) } else { text("forbidden", 403) }
-            } else if *req.method() == Method::Post {
-                // CS2 GSI. Token check drops fake posts; re-serializing means only data, never script, reaches the webview.
-                if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&body) {
-                    if v["auth"]["token"] == token.as_str() {
-                        v.as_object_mut().map(|o| o.remove("auth"));
-                        let _ = proxy.send_event(format!("window.gsi&&gsi({v})"));
+            // A thread per request: a slow call (GitHub, Steam, Riot) never stalls the page or CS2's posts.
+            let (proxy, token) = (proxy.clone(), token.clone());
+            std::thread::spawn(move || {
+                let mut body = String::new();
+                let _ = req.as_reader().read_to_string(&mut body);
+                let path = req.url().split('?').next().unwrap_or("/").to_string();
+                let resp = if path.starts_with("/api/") {
+                    // Other sites can't send X-AT without a CORS preflight we never answer; Host check stops DNS rebinding.
+                    let has = |k: &'static str, v: Option<&str>| req.headers().iter().any(|h| h.field.equiv(k) && v.is_none_or(|v| h.value.as_str() == v));
+                    if has("X-AT", None) && has("Host", Some(ADDR)) { api(&path, &body) } else { text("forbidden", 403) }
+                } else if *req.method() == Method::Post {
+                    // CS2 GSI. Token check drops fake posts; re-serializing means only data, never script, reaches the webview.
+                    if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&body) {
+                        if v["auth"]["token"] == token.as_str() {
+                            v.as_object_mut().map(|o| o.remove("auth"));
+                            let _ = proxy.send_event(format!("window.gsi&&gsi({v})"));
+                        }
                     }
-                }
-                text("", 200)
-            } else {
-                let path = if path == "/" { "/index.html" } else { &path };
-                match FILES.iter().find(|f| f.0 == path) {
-                    Some((_, ty, data)) => Response::from_string(*data)
-                        .with_header(Header::from_bytes("Content-Type", format!("{ty}; charset=utf-8")).unwrap()),
-                    None => text("not found", 404),
-                }
-            };
-            let _ = req.respond(resp);
+                    text("", 200)
+                } else {
+                    let path = if path == "/" { "/index.html" } else { &path };
+                    match FILES.iter().find(|f| f.0 == path) {
+                        Some((_, ty, data)) => Response::from_string(*data)
+                            .with_header(Header::from_bytes("Content-Type", format!("{ty}; charset=utf-8")).unwrap()),
+                        None => text("not found", 404),
+                    }
+                };
+                let _ = req.respond(resp);
+            });
         }
     });
 

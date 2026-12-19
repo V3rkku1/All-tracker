@@ -74,7 +74,9 @@ const valAccs = () => [...new Map([...S.valAccs, S.valName].filter(n => n?.inclu
 if (APP.steam) { S.cs2Id ||= APP.steam; S.dlId ||= APP.steam; }
 S.valAccs = valAccs(); saveS();
 async function get(url, headers) {
-  const r = await fetch(url, { headers, signal: AbortSignal.timeout(20000) });
+  let r = await fetch(url, { headers, signal: AbortSignal.timeout(20000) });
+  // Leetify works keyless (lower rate limit): a bad or expired key shouldn't break CS2 stats.
+  if ((r.status === 401 || r.status === 403) && url.startsWith(LEET) && headers) r = await fetch(url, { signal: AbortSignal.timeout(20000) });
   if (r.status === 401 || r.status === 403) throw new Error('API key rejected (' + r.status + ')');
   if (r.status === 404) throw new Error('Not found');
   if (r.status === 429) throw new Error('Rate limited, try again in a minute');
@@ -122,8 +124,10 @@ const kfmt = v => v == null ? '—' : (v / 1000).toFixed(1) + 'k';
 const id3 = v => { v = String(v).trim(); return /^\d{17}$/.test(v) ? String(BigInt(v) - 76561197960265728n) : v; };
 const steam64 = v => /^\d{17}$/.test(v) ? v : String(BigInt(v) + 76561197960265728n);
 const TRACKERS = {
-  cs2: { leetify: ['Leetify', id => `https://leetify.com/app/profile/${id}`], csstats: ['csstats.gg', id => `https://csstats.gg/player/${id}`], trackergg: ['tracker.gg', id => `https://tracker.gg/cs2/profile/steam/${id}/overview`] },
-  valorant: { trackergg: ['tracker.gg', id => `https://tracker.gg/valorant/profile/riot/${encodeURIComponent(id)}/overview`], opgg: ['op.gg', id => `https://op.gg/valorant/profile/${encodeURIComponent(id.replace('#', '-'))}`] },
+  cs2: { leetify: ['Leetify', id => `https://leetify.com/app/profile/${id}`], csstats: ['csstats.gg', id => `https://csstats.gg/player/${id}`], trackergg: ['tracker.gg', id => `https://tracker.gg/cs2/profile/steam/${id}/overview`],
+    cswatch: ['cswatch.in', id => `https://cswatch.in/player/${id}`], faceitfinder: ['FaceitFinder', id => `https://www.faceitfinder.com/profile/${id}`], steam: ['Steam profile', id => `https://steamcommunity.com/profiles/${id}`] },
+  valorant: { trackergg: ['tracker.gg', id => `https://tracker.gg/valorant/profile/riot/${encodeURIComponent(id)}/overview`], opgg: ['op.gg', id => `https://op.gg/valorant/profile/${encodeURIComponent(id.replace('#', '-'))}`],
+    blitz: ['Blitz.gg', id => `https://blitz.gg/valorant/profile/${encodeURIComponent(id.replace('#', '-'))}`], vstats: ['vstats.gg', id => `https://www.vstats.gg/player/${encodeURIComponent(id)}`] },
   deadlock: { statlocker: ['Statlocker', id => `https://statlocker.gg/profile/${id3(id)}`], dltracker: ['Deadlock Tracker', id => `https://deadlocktracker.gg/player/${id3(id)}`], tracklock: ['Tracklock', id => `https://tracklock.gg/players/${id3(id)}`] },
 };
 const trackerKey = { cs2: 'trackCs2', valorant: 'trackVal', deadlock: 'trackDl' };

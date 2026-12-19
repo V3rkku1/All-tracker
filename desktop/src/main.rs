@@ -138,7 +138,11 @@ fn main() {
         .build(&event_loop)
         .unwrap();
 
-    let builder = WebViewBuilder::new().with_url(format!("http://{ADDR}/")).with_background_color((0, 0, 0, 255));
+    let builder = WebViewBuilder::new()
+        .with_url(format!("http://{ADDR}/"))
+        .with_background_color((0, 0, 0, 255))
+        // wry drops target=_blank links without a handler: open web links (tracker sites) in an in-app popup window.
+        .with_new_window_req_handler(|url, _| if url.starts_with("https://") { wry::NewWindowResponse::Allow } else { wry::NewWindowResponse::Deny });
     #[cfg(windows)]
     let builder = {
         use tao::platform::windows::{IconExtWindows, WindowExtWindows};

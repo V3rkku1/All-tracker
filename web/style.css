@@ -54,7 +54,7 @@ kbd{font:500 11px var(--sans);color:var(--dim);background:var(--fill2);border-ra
 .side-foot b{color:var(--green);font-weight:600}
 
 /* Main + large title */
-#main{min-width:0;padding:0 36px 72px;max-width:1340px;width:100%}
+#main{min-width:0;padding:0 36px 72px;width:100%}
 #top{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:flex-end;margin:0 -36px 22px;padding:26px 36px 14px;background:color-mix(in srgb,var(--bg) 78%,transparent);backdrop-filter:saturate(180%) blur(24px);-webkit-backdrop-filter:saturate(180%) blur(24px);border-bottom:.5px solid var(--sep)}
 .crumb{font-size:13px;font-weight:500;color:var(--mut)}
 .crumb a{color:var(--blue)}

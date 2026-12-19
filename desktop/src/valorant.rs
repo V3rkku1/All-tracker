@@ -94,6 +94,15 @@ fn lobby(local: &ureq::Agent, web: &ureq::Agent, c: &Client, state: &str, mid: &
             if let (Some(s), Some(g), Some(t)) = (n["Subject"].as_str(), n["GameName"].as_str(), n["TagLine"].as_str()) { names.insert(s.into(), format!("{g}#{t}")); }
         }
     }
+    // Party per player from presences (the chat server shares them for players in your game) to mark premades.
+    let parties: HashMap<String, String> = c.get(local, "/chat/v4/presences").and_then(|v| v["presences"].as_array().cloned()).unwrap_or_default().iter()
+        .filter(|p| p["product"] == "valorant")
+        .filter_map(|p| {
+            let v: Value = serde_json::from_slice(&base64::engine::general_purpose::STANDARD.decode(p["private"].as_str()?).ok()?).ok()?;
+            let party = v["partyId"].as_str().or(v["partyPresenceData"]["partyId"].as_str()).filter(|s| !s.is_empty())?;
+            Some((p["puuid"].as_str()?.to_string(), party.to_string()))
+        })
+        .collect();
     let my_team = if kind == "pregame" { m["AllyTeam"]["TeamID"].clone() } else { ps.iter().find(|p| p["Subject"] == c.puuid.as_str()).map_or(Value::Null, |p| p["TeamID"].clone()) };
     Some(json!({
         "state": state, "region": c.region,
@@ -101,7 +110,7 @@ fn lobby(local: &ureq::Agent, web: &ureq::Agent, c: &Client, state: &str, mid: &
             let s = p["Subject"].as_str().unwrap_or("");
             let id = &p["PlayerIdentity"];
             json!({
-                "puuid": s, "me": s == c.puuid, "ally": kind == "pregame" || p["TeamID"] == my_team,
+                "puuid": s, "me": s == c.puuid, "party": parties.get(s), "ally": kind == "pregame" || p["TeamID"] == my_team,
                 "agent": p["CharacterID"], "lock": p["CharacterSelectionState"],
                 "level": if id["HideAccountLevel"] == true { Value::Null } else { id["AccountLevel"].clone() },
                 // Cache may hold a name from a match where they weren't incognito: never show it now.

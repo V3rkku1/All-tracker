@@ -199,20 +199,21 @@ const P = {
     async profile(id) {
       const h = { Authorization: 'Bearer ' + key('cs2') };
       const [p, ms] = await Promise.all([get(`${LEET}/v3/profile?steam64_id=${id}`, h), get(`${LEET}/v3/profile/matches?steam64_id=${id}`, h).catch(() => null)]);
-      const names = {};
+      const names = {}, prem = Object.fromEntries((p.recent_matches || []).filter(m => m.rank_type === 'premier' && m.rank > 0).map(m => [m.id, m.rank]));
       const matches = ms?.length ? ms.slice(0, 30).map(m => {
         m.stats.forEach(s => (names[s.steam64_id] = s.name));
         const me = m.stats.find(s => s.steam64_id === id) || {}, mine = m.team_scores.find(t => t.team_number === me.initial_team_number)?.score, theirs = m.team_scores.find(t => t.team_number !== me.initial_team_number)?.score;
         return { id: m.id, t: Date.parse(m.finished_at), res: mine > theirs ? 'W' : mine < theirs ? 'L' : 'T', title: (m.map_name || '').replace(/^de_/, ''), sub: m.data_source,
           k: me.total_kills, d: me.total_deaths, a: me.total_assists, score: `${mine ?? '?'}:${theirs ?? '?'}`, stat: fmtLeet(me.leetify_rating), raw: me.leetify_rating,
-          adr: me.total_damage / Math.max(me.rounds_count, 1), hs: me.total_hs_kills / Math.max(me.total_kills, 1) };
+          adr: me.total_damage / Math.max(me.rounds_count, 1), hs: me.total_hs_kills / Math.max(me.total_kills, 1), rank: prem[m.id] };
       }) : (p.recent_matches || []).map(m => ({ id: m.id, t: Date.parse(m.finished_at), res: m.outcome === 'win' ? 'W' : m.outcome === 'loss' ? 'L' : 'T', title: (m.map_name || '').replace(/^de_/, ''),
         sub: m.data_source, score: (m.score || []).join(':'), stat: fmtLeet(m.leetify_rating), raw: m.leetify_rating, rank: m.rank_type === 'premier' ? m.rank : null }));
       const n = matches.filter(m => m.k != null), wr = p.winrate > 1 ? p.winrate : p.winrate * 100;
       const faceit = p.ranks?.faceit ? 'lvl ' + p.ranks.faceit : p.ranks?.faceit_elo ? p.ranks.faceit_elo + ' elo' : '';
       return {
         name: p.name, rank: p.ranks?.premier ? p.ranks.premier.toLocaleString() : faceit ? 'Faceit ' + faceit : 'Unranked', rankSub: [p.ranks?.premier && 'Premier', faceit && 'Faceit ' + faceit].filter(Boolean).join(' · ') || 'Unranked',
-        tiles: [p.ranks?.premier || !faceit ? ['Premier', p.ranks?.premier?.toLocaleString() ?? '—', '', faceit ? 'Faceit ' + faceit : 'not ranked'] : ['Faceit', p.ranks.faceit_elo?.toLocaleString() ?? '—', '', p.ranks.faceit ? 'level ' + p.ranks.faceit : 'elo'], ['Leetify', fmtLeet(p.ranks?.leetify, true), '', 'rating'],
+        tiles: [...(p.ranks?.premier || !faceit ? [['Premier', p.ranks?.premier?.toLocaleString() ?? '—', '', p.ranks?.premier ? 'rating' : 'not ranked']] : []),
+          ...(faceit ? [['Faceit', p.ranks.faceit_elo?.toLocaleString() ?? '—', '', p.ranks.faceit ? 'level ' + p.ranks.faceit : 'elo']] : []), ['Leetify', fmtLeet(p.ranks?.leetify, true), '', 'rating'],
           ['K/D', n.length ? kd(sum(n, m => m.k), sum(n, m => m.d)) : '—', '', `last ${n.length}`], ['ADR', n.length ? f(sum(n, m => m.adr) / n.length) : '—', '', `last ${n.length}`],
           ['HS', n.length ? f(sum(n, m => m.hs) / n.length * 100) : '—', '%', 'of kills'], ['Win rate', f(wr), '%', `${p.total_matches ?? '—'} matches`],
           ['Aim', f(p.rating?.aim), '', 'Leetify'], ['Utility', f(p.rating?.utility), '', 'Leetify']],
@@ -236,10 +237,10 @@ const P = {
       const teams = [...new Set(m.stats.map(s => s.initial_team_number))].map(tn => {
         const score = m.team_scores.find(t => t.team_number === tn)?.score, other = m.team_scores.find(t => t.team_number !== tn)?.score;
         return { name: `Team ${tn === 2 ? 'A' : 'B'}`, score, won: score > other, players: m.stats.filter(s => s.initial_team_number === tn).sort((a, b) => b.leetify_rating - a.leetify_rating).map(s => ({
-          id: s.steam64_id, name: s.name, cols: [s.total_kills, s.total_deaths, s.total_assists, f(s.total_damage / Math.max(s.rounds_count, 1)), f(s.total_hs_kills / Math.max(s.total_kills, 1) * 100) + '%', s.mvps, fmtLeet(s.leetify_rating)] })) };
+          id: s.steam64_id, name: s.name, sid64: s.steam64_id, cols: ['…', '…', s.total_kills, s.total_deaths, s.total_assists, f(s.total_damage / Math.max(s.rounds_count, 1)), f(s.total_hs_kills / Math.max(s.total_kills, 1) * 100) + '%', s.mvps, fmtLeet(s.leetify_rating)] })) };
       });
       return { title: (m.map_name || '').replace(/^de_/, ''), sub: `${date(Date.parse(m.finished_at))} · ${m.data_source}${m.has_banned_player ? ' · banned player' : ''}`, teams,
-        cols: ['K', 'D', 'A', 'ADR', 'HS', 'MVP', 'Rating'], link: { name: 'Leetify', url: `https://leetify.com/app/match-details/${m.id}` } };
+        cols: ['Premier', 'Faceit', 'K', 'D', 'A', 'ADR', 'HS', 'MVP', 'Rating'], link: { name: 'Leetify', url: `https://leetify.com/app/match-details/${m.id}` } };
     },
   },
   valorant: {
@@ -278,6 +279,7 @@ const P = {
           ['Kills per match', sum(matches, m => m.k) / matches.length, '', 0, 30, 1], ['KDA', (sum(matches, m => m.k) + sum(matches, m => m.a)) / Math.max(sum(matches, m => m.d), 1), '', 0, 4, 2],
           ['Assists per match', sum(matches, m => m.a) / matches.length, '', 0, 12, 1], ['Deaths per match', sum(matches, m => m.d) / matches.length, '', 25, 8, 1]] },
         matches, rr: (hist.data || []).map(x => ({ t: x.date_raw * 1000, d: x.mmr_change_to_last_game })),
+        acts: Object.entries(mmr.data?.by_season || {}).filter(([, v]) => v?.number_of_games && !v.error).map(([s, v]) => ({ s, n: v.number_of_games, w: v.wins, r: v.final_rank_patched })).reverse(),
         mates: Object.entries(names).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id, n]) => ({ id, name: id, n })),
       };
     },
@@ -310,7 +312,7 @@ const P = {
       const heroCount = {}; matches.forEach(x => (heroCount[x.title] = (heroCount[x.title] || 0) + 1));
       const main = Object.entries(heroCount).sort((a, b) => b[1] - a[1])[0];
       return {
-        name: p.personaname || 'Player ' + id, avatar: p.avatarmedium, rank: main ? main[0] : '—', rankSub: `${hist.length} matches tracked`,
+        name: p.personaname || 'Player ' + id, avatar: p.avatarmedium, rank: main ? main[0] : '—', rankSub: `${hist.length} matches tracked`, badge: rank?.badge || 0,
         tiles: [['K/D', kd(sum(matches, x => x.k), sum(matches, x => x.d)), '', `last ${matches.length}`], ['KDA', f((sum(matches, x => x.k) + sum(matches, x => x.a)) / Math.max(sum(matches, x => x.d), 1), 2), '', `last ${matches.length}`],
           ['Win rate', f(matches.filter(x => x.res === 'W').length / Math.max(matches.length, 1) * 100), '%', `last ${matches.length}`], ['Souls/min', f(sum(matches, x => x.spm) / Math.max(matches.length, 1)), '', 'average'],
           ['Main', main ? main[0] : '—', '', main ? `${main[1]} of last ${matches.length}` : ''], ['Badge', rank?.rank ? `${rank.rank}.${rank.subrank}` : '—', '', 'ranked']],
@@ -482,10 +484,18 @@ function toggleFriend(b) {
 }
 
 // ---------- share card: PNG of the current profile, copied to the clipboard for Discord.
-let lastProf = null;
-async function shareCard() {
-  if (!lastProf) return;
-  const { g, d } = lastProf, W = 1200, H = 630, c = Object.assign(document.createElement('canvas'), { width: W, height: H }), x = c.getContext('2d');
+let lastProf = null, lastMatch = null;
+// Match card for sharing: your row (or the top player's) as tiles, final score as the result line.
+function matchCard(d, mine, mine3) {
+  const ps = d.teams.flatMap(t => t.players.map(p => ({ ...p, t }))), who = ps.find(p => p.id.toLowerCase() === mine || p.id === mine3) || ps[0];
+  if (!who) return null;
+  const v = l => { const c = who.cols[d.cols.indexOf(l)]; return String(c?.t ?? c ?? '—'); }, other = d.teams.find(t => t !== who.t);
+  const tiles = [['K / D / A', `${v('K')}/${v('D')}/${v('A')}`, '', ''], ...d.cols.filter(l => !['K', 'D', 'A', 'Rank', 'Peak', 'Premier', 'Faceit'].includes(l) && v(l) !== '—').slice(0, 3).map(l => [l, v(l), '', ''])];
+  return { name: d.title, rankSub: `${who.name} · ${d.sub}`, tiles, matches: [], result: `${who.t.won ? 'WIN' : 'LOSS'}  ${who.t.score ?? ''}${other ? ' : ' + (other.score ?? '') : ''}`, win: who.t.won };
+}
+async function shareCard(src = lastProf) {
+  if (!src?.d) return;
+  const { g, d } = src, W = 1200, H = 630, c = Object.assign(document.createElement('canvas'), { width: W, height: H }), x = c.getContext('2d');
   const col = getComputedStyle(document.documentElement).getPropertyValue('--' + g).trim() || '#0a84ff', F = (w, px) => `${w} ${px}px -apple-system,"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif`;
   x.fillStyle = '#0b0b0d'; x.fillRect(0, 0, W, H);
   let gr = x.createRadialGradient(0, 0, 0, 0, 0, 900); gr.addColorStop(0, col + '66'); gr.addColorStop(1, col + '00'); x.fillStyle = gr; x.fillRect(0, 0, W, H);
@@ -503,9 +513,10 @@ async function shareCard() {
   });
   const ms = d.matches.slice(0, 20).reverse(), w = ms.filter(m => m.res === 'W').length, l = ms.filter(m => m.res === 'L').length;
   ms.forEach((m, i) => { x.fillStyle = m.res === 'W' ? '#30d158' : m.res === 'L' ? '#ff453a' : '#8e8e93'; const h = m.res === 'W' ? 54 : m.res === 'L' ? 34 : 24; x.beginPath(); x.roundRect(64 + i * 26, 540 - h, 16, h, 8); x.fill(); });
-  x.fillStyle = '#fff'; x.font = F(700, 30); x.fillText(`${w}W ${l}L`, 64 + Math.max(ms.length, 1) * 26 + 18, 536);
+  if (ms.length) { x.fillStyle = '#fff'; x.font = F(700, 30); x.fillText(`${w}W ${l}L`, 64 + Math.max(ms.length, 1) * 26 + 18, 536); }
+  else if (d.result) { x.fillStyle = d.win ? '#30d158' : '#ff453a'; x.font = F(700, 64); x.fillText(d.result, 64, 540); }
   x.fillStyle = 'rgba(235,235,245,.45)'; x.font = F(500, 22); x.textAlign = 'right'; x.fillText(`All Tracker · ${new Date().toLocaleDateString()}`, W - 64, H - 46); x.textAlign = 'left';
-  x.fillText('Form · last ' + ms.length, 64, 470);
+  if (ms.length) x.fillText('Form · last ' + ms.length, 64, 470);
   const blob = await new Promise(r => c.toBlob(r, 'image/png')), save = () => Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${d.name.replace(/[^\w#-]+/g, '_')}-${g}.png` }).click();
   // Clipboard writes can stall without focus; fall back to a file after 8 s.
   try { await Promise.race([navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]), sleep(8000).then(() => { throw new Error('timeout'); })]); toast('Stat card copied. Paste it in Discord.', { action: { label: 'Save image', fn: save } }); }
@@ -556,7 +567,8 @@ function gamePage(ctx, g, rawId, me) {
   if (!me) remember(g, id);
   return swr(ctx, `prof:${g}:${id}`, () => P[g].profile(id), me ? S.refresh : 300, d => {
     if (me) checkNew(g, d);
-    const all = me ? hist(g) : d.matches, series = me && all.length > d.matches.length ? [...d.series.filter(x => !SER[g].some(([l]) => l === x.label)), ...sers(g, all.slice(0, 300))] : d.series;
+    const all = me ? hist(g) : d.matches, ser0 = me && all.length > d.matches.length ? [...d.series.filter(x => !SER[g].some(([l]) => l === x.label)), ...sers(g, all.slice(0, 300))] : d.series;
+    const series = g === 'cs2' ? [ser(all.filter(m => m.rank > 0).slice(0, 300), 'Premier', m => m.rank), ...ser0] : ser0;
     const tr = tracker(g, g === 'cs2' ? id : g === 'deadlock' ? id : d.name);
     const heroHtml = `
       <div class="prof hero${d.banner ? ' art' : ''}"${d.banner ? ` style="--art:url('${esc(d.banner)}')"` : ''}>${d.avatar ? `<img class="av" src="${esc(d.avatar)}" alt="">` : `<div class="av" data-sid="${esc(id)}" data-k="av"></div>`}
@@ -569,6 +581,9 @@ function gamePage(ctx, g, rawId, me) {
       ['deep', 'Round stats', g === 'valorant' ? roundPanel(all.filter(m => m.deep?.n).map(m => m.deep)) : ''],
       ['perf', 'Performance & form', `<div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Performance</span>${all !== d.matches ? `<span class="dim mono" style="font-size:11px">${Math.min(all.length, 300)} saved matches</span>` : ''}</div>${chart(series)}</div>
         <div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Form · last ${Math.min(d.matches.length, 20)}</span><span class="mono mut" style="font-size:12px">${d.matches.slice(0, 20).filter(m => m.res === 'W').length}W ${d.matches.slice(0, 20).filter(m => m.res === 'L').length}L</span></div>${formStrip(d.matches)}${formStats(d.matches)}</div></div>`],
+      ['rrday', 'RR per day', g === 'valorant' && me ? rrDays(d.rr) : ''],
+      ['accounts', 'All accounts', g === 'valorant' && me && valAccs().length > 1 ? accountsView() : ''],
+      ['patch', 'Patch notes', g === 'deadlock' && me && all.length ? '<div id="dlp"></div>' : ''],
       ['goals', 'Goals', me ? goalsView(g, d) : ''],
       ['skills', 'Skills', skillsPanel(d.skills)],
       ['builds', 'Usual builds', g === 'deadlock' && d.matches.length ? '<div id="dlb"></div>' : ''],
@@ -576,6 +591,11 @@ function gamePage(ctx, g, rawId, me) {
       ['activity', 'Activity', me ? activity(all) : ''],
       ['maps', g === 'deadlock' ? 'Heroes' : 'Maps', breakdown(g, all)],
       ['arsenal', 'Agents & weapons', g === 'valorant' ? arsenal(all) : ''],
+      ['pool', 'Agent pool', g === 'valorant' ? agentPool(all) : ''],
+      ['acts', 'Acts', g === 'valorant' ? actsView(d.acts) : ''],
+      ['tiers', 'Hero tiers', g === 'deadlock' ? heroTiers(all) : ''],
+      ['rankcmp', 'Vs your rank', g === 'deadlock' && d.badge && d.matches.length ? '<div id="dlrc"></div>' : ''],
+      ['lanes', 'Lane matchups', g === 'deadlock' && d.matches.length ? '<div id="dll"></div>' : ''],
       ['matches', 'Matches', `<div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard</span></div>${matchTable(g, d.matches, statLabel[g])}`],
       ['mates', 'Played with recently', d.mates?.length ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']];
     // Tabs keep the page short: each tab shows its own sections (still reorderable/hideable inside the tab).
@@ -585,6 +605,7 @@ function gamePage(ctx, g, rawId, me) {
       + blocks('g:' + g, list.filter(b => cur[2].includes(b[0])));
     view().querySelector('.heat')?.scrollTo(1e5, 0); // narrow screens: start at the latest weeks
     lastProf = { g, d }; steamFill(g); wireChart(series); countUp(); if ($('#dlb')) dlBuilds(id3(id), d.matches);
+    if ($('#dlrc')) dlRankCmp(d); if ($('#dll')) dlLanes(id3(id), d.matches); if ($('#dlp')) dlPatches(all); if (g === 'valorant') fillAccRanks(view());
   });
 }
 
@@ -599,13 +620,15 @@ function matchPage(ctx, g, rawId) {
     view().innerHTML = `
       <div class="row-flex" style="margin-bottom:16px"><span class="mono mut">${esc(d.sub)}</span><span class="grow"></span>
         ${d.replay && isApp ? `<button class="btn" data-act="dl-match" data-id="${esc(d.replay.id)}">${icon('download')} Download replay</button>` : ''}
+        <button class="btn" data-act="share-match" title="Copy a match card image">${icon('share')} Share</button>
         ${d.link ? `<a class="btn" href="${esc(d.link.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(d.link.name)}</a>` : ''}</div>
       ${d.teams.map(t => `<div class="sec"><span class="label">${esc(t.name)} <span class="${t.won ? 'w' : 'l'}" style="margin-left:8px">${t.won ? 'WIN' : 'LOSS'}</span></span><span class="mono" style="font-size:18px">${esc(t.score ?? '')}</span></div>
         <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Player</th>${d.cols.map(c => `<th class="r">${esc(c)}</th>`).join('')}<th></th></tr></thead><tbody>
-        ${t.players.map(p => { const isMe = p.id.toLowerCase() === mine || p.id === mine3; return `<tr class="click${isMe ? ' me' : ''}" data-href="#/p/${g}/${encodeURIComponent(p.id)}" title="Look up ${esc(p.name)}"${p.puuid ? ` data-puuid="${esc(p.puuid)}"` : ''}>
+        ${t.players.map(p => { const isMe = p.id.toLowerCase() === mine || p.id === mine3; return `<tr class="click${isMe ? ' me' : ''}" data-href="#/p/${g}/${encodeURIComponent(p.id)}" title="Look up ${esc(p.name)}"${p.puuid ? ` data-puuid="${esc(p.puuid)}"` : ''}${p.sid64 ? ` data-sid64="${esc(p.sid64)}"` : ''}>
           <td class="main">${p.icon ? `<img class="pav" src="${esc(p.icon)}" alt="">` : g === 'valorant' ? '' : `<span class="pav" data-sid="${esc(p.id)}" data-k="av"></span>`}${p.party ? `<span class="party p${p.party % 4}" title="Party ${p.party}">${p.party}</span>` : ''}${esc(p.name)}<span data-sid="${esc(p.id)}" data-k="vac"></span>${p.sub ? ` <span class="dim">· ${esc(p.sub)}</span>` : ''}${isMe ? ' <span class="tag">you</span>' : ''}</td>${p.cols.map((c, i) => `<td class="r mono" data-c="${esc(d.cols[i])}">${c?.h ?? esc(c)}</td>`).join('')}<td class="r dim">${icon('search').replace('<svg', '<svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:1.6"')}</td></tr>`; }).join('')}
         </tbody></table></div>`).join('')}${roundsView(d.rounds)}${soulsView(d.souls)}${buildView(d.build)}`;
-    steamFill(g); if (g === 'valorant') valRanks(d.region);
+    steamFill(g); if (g === 'valorant') valRanks(d.region); if (g === 'cs2') leetRanks();
+    lastMatch = { g, d: matchCard(d, mine, mine3) };
   });
 }
 
@@ -618,6 +641,21 @@ async function valRanks(reg = S.valRegion, root = view()) {
     const r0 = tr.querySelector('td[data-c="Rank"]'), then = r0?.querySelector('img')?.title || r0?.textContent;
     if (c.currenttierpatched) set('Rank', c.currenttierpatched, `${c.currenttierpatched} now${c.ranking_in_tier != null ? ', ' + c.ranking_in_tier + ' RR' : ''}${then && then !== '—' ? ` · ${then} at this match` : ''}`);
     set('Peak', m?.highest_rank?.patched_tier, `${m?.highest_rank?.patched_tier} peak${m?.highest_rank?.season ? ', season ' + m.highest_rank.season : ''}`);
+    // Live lobby only: recent K/D, then a smurf hint (low level with a high rank or K/D).
+    const kdTd = tr.querySelector('td[data-c="K/D"]'); if (!kdTd) return;
+    const s = await fetchC('vkd:' + tr.dataset.puuid, () => get(`${HEN}/v1/by-puuid/stored-matches/${reg}/${tr.dataset.puuid}?size=10&mode=competitive`, { Authorization: key('valorant') }).then(r => (r.data || []).map(x => x.stats)).then(a => ({ k: sum(a, x => x.kills), d: sum(a, x => x.deaths), n: a.length })), 21600).catch(() => null);
+    const kdv = s?.n ? s.k / Math.max(s.d, 1) : null; if (kdv != null) { kdTd.textContent = kdv.toFixed(2); kdTd.className = `r mono ${kdv >= 1 ? 'w' : 'l'}`; kdTd.title = `last ${s.n} competitive`; }
+    const lvl = +tr.querySelector('td[data-c="Level"]')?.textContent, tier = tierIdx(c.currenttierpatched);
+    if (lvl && lvl < 50 && (tier >= 15 || kdv >= 1.5)) tr.querySelector('td.main')?.insertAdjacentHTML('beforeend', ` <span class="tag smurf" title="Level ${lvl} with ${tier >= 15 ? c.currenttierpatched : 'a ' + kdv.toFixed(2) + ' K/D'}">smurf?</span>`);
+  }));
+}
+// CS2 scoreboard: each player's Premier rating and Faceit level from Leetify (cached 6h; private profiles stay —).
+async function leetRanks(root = view()) {
+  if (!key('cs2')) return;
+  await Promise.all([...root.querySelectorAll('tr[data-sid64]')].map(async tr => {
+    const r = await fetchC('lr:' + tr.dataset.sid64, () => get(`${LEET}/v3/profile?steam64_id=${tr.dataset.sid64}`, { Authorization: 'Bearer ' + key('cs2') }).then(p => ({ pr: p.ranks?.premier, fe: p.ranks?.faceit_elo, fl: p.ranks?.faceit })), 21600).catch(() => ({}));
+    const set = (k, v, t) => { const td = tr.querySelector(`td[data-c="${k}"]`); if (td) { td.textContent = v ?? '—'; if (t) td.title = t; } };
+    set('Premier', r.pr?.toLocaleString()); set('Faceit', r.fl ? 'lvl ' + r.fl : r.fe ? String(r.fe) : null, r.fe ? r.fe + ' elo' : '');
   }));
 }
 // Valorant rank badge from valorant-api.com, by name: tier numbers shifted when Ascendant was added (old peaks would get the wrong icon).
@@ -653,15 +691,20 @@ async function dlBuilds(id, ms) {
   const top = Object.values(cnt).sort((a, b) => b.c - a.c).slice(0, 3), im = await itemMap();
   if (!Object.keys(im).length) return;
   const rows = await Promise.all(top.map(t => fetchC(`dlb:${id}:${t.h}`, () => get(`${DLA}/analytics/item-stats?account_id=${id}&hero_id=${t.h}`), 3600).catch(() => [])));
+  // Top players (badge 100+) on the same heroes, last 30 days: their core items, marked when you buy them too.
+  const since = Math.floor(Date.now() / 1e3) - 30 * 86400, pro = await Promise.all(top.map(t => fetchC(`dlbp:${t.h}`, () => get(`${DLA}/analytics/item-stats?hero_id=${t.h}&min_average_badge=100&min_unix_timestamp=${since}`), 86400).catch(() => [])));
   const html = top.map((t, i) => { const games = Math.max(...rows[i].map(r => r.matches), 1), its = rows[i].filter(r => im[r.item_id] && r.matches / games >= 0.3).sort((a, b) => a.avg_buy_time_s - b.avg_buy_time_s);
-    return its.length ? `<div class="panel pad"><div class="row-flex" style="justify-content:space-between;margin-bottom:10px"><b>${esc(t.n)}</b><span class="dim mono" style="font-size:12px">${games} games</span></div><div class="build">${its.map(r => `<span class="it ${im[r.item_id].s || ''}" title="bought in ${Math.round(r.matches / games * 100)}% of games · ${Math.round(r.wins / r.matches * 100)}% win rate with it"><i class="mono">${mmss(r.avg_buy_time_s)}</i>${esc(im[r.item_id].n)}</span>`).join('')}</div></div>` : ''; }).join('');
-  const el = $('#dlb'); if (el && html) el.innerHTML = `<div class="sec"><span class="label">Usual builds</span><span class="dim" style="font-size:12px">items in 30%+ of your games per hero · average buy time</span></div><div class="builds">${html}</div>`;
+    const pg = Math.max(...pro[i].map(r => r.matches), 1), mine = new Set(its.map(r => r.item_id)), core = pro[i].filter(r => im[r.item_id] && r.matches / pg >= 0.3).sort((a, b) => a.avg_buy_time_s - b.avg_buy_time_s);
+    const have = core.filter(r => mine.has(r.item_id)).length;
+    return its.length ? `<div class="panel pad"><div class="row-flex" style="justify-content:space-between;margin-bottom:10px"><b>${esc(t.n)}</b><span class="dim mono" style="font-size:12px">${games} games</span></div><div class="build">${its.map(r => `<span class="it ${im[r.item_id].s || ''}" title="bought in ${Math.round(r.matches / games * 100)}% of games · ${Math.round(r.wins / r.matches * 100)}% win rate with it"><i class="mono">${mmss(r.avg_buy_time_s)}</i>${esc(im[r.item_id].n)}</span>`).join('')}</div>
+      ${core.length ? `<div class="row-flex" style="justify-content:space-between;margin:14px 0 8px"><span class="dim" style="font-size:12px">Top players' core items</span><span class="dim mono" style="font-size:12px">you buy ${have} of ${core.length}</span></div><div class="build">${core.map(r => `<span class="it ${im[r.item_id].s || ''}${mine.has(r.item_id) ? ' have' : ' miss'}" title="top players buy it in ${Math.round(r.matches / pg * 100)}% of games · ${Math.round(r.wins / r.matches * 100)}% win rate${mine.has(r.item_id) ? ' · you buy it too' : ' · you usually skip it'}"><i class="mono">${mmss(r.avg_buy_time_s)}</i>${esc(im[r.item_id].n)}</span>`).join('')}</div>` : ''}</div>` : ''; }).join('');
+  const el = $('#dlb'); if (el && html) el.innerHTML = `<div class="sec"><span class="label">Usual builds</span><span class="dim" style="font-size:12px">items in 30%+ of your games per hero · vs top players · average buy time</span></div><div class="builds">${html}</div>`;
 }
 
 // ---------- match history: the APIs only return recent matches, so every match of yours we see is kept locally (per game, newest first).
-const HK = g => 'atHist:' + g + (g === 'valorant' && S.valName ? ':' + S.valName.toLowerCase() : ''); // one history per Valorant account
+const HK = (g, acc = S.valName) => 'atHist:' + g + (g === 'valorant' && acc ? ':' + acc.toLowerCase() : ''); // one history per Valorant account
 if (S.valName && localStorage.getItem('atHist:valorant')) { localStorage.setItem(HK('valorant'), localStorage.getItem('atHist:valorant')); localStorage.removeItem('atHist:valorant'); }
-const hist = g => { try { return Object.values(JSON.parse(localStorage.getItem(HK(g)) || '{}')).sort((a, b) => b.t - a.t); } catch { return []; } };
+const hist = (g, acc) => { try { return Object.values(JSON.parse(localStorage.getItem(HK(g, acc)) || '{}')).sort((a, b) => b.t - a.t); } catch { return []; } };
 function saveHist(g, ms) {
   const h = Object.fromEntries(hist(g).map(m => [m.id, m])); let n = 0;
   for (const m of ms) if (m.k != null && JSON.stringify(h[m.id]) !== JSON.stringify(m)) { h[m.id] = m; n++; } // new, or richer data than saved
@@ -677,10 +720,14 @@ function records(g, all) {
   const bs = best(fn), bk = best(m => m.k), bkd = best(m => m.k / Math.max(m.d, 1));
   const tot = [['Matches', all.length, 'since ' + new Date(all.at(-1).t).toLocaleDateString()], ['K/D', kd(sum(all, m => m.k), sum(all, m => m.d)), sum(all, m => m.k).toLocaleString() + ' kills'],
     ['Win rate', f(w / Math.max(w + l, 1) * 100) + '%', `${w}W ${l}L`], ['Avg ' + label, f(sum(all, fn) / all.filter(m => Number.isFinite(fn(m))).length, dg), 'per match']];
-  const recs = [['Best ' + label, f(fn(bs), dg), bs], ['Most kills', bk.k, bk], ['Best K/D', kd(bkd.k, bkd.d), bkd], ['Longest win streak', top + ' wins', null]];
+  const cur = all.findIndex(m => m.res !== 'W'), days = [...new Set(all.map(m => dayKey(m.t)))].map(s => +new Date(s)), D = 864e5;
+  let dRun = 1, dTop = 1; for (let i = 1; i < days.length; i++) { dRun = Math.round((days[i - 1] - days[i]) / D) === 1 ? dRun + 1 : 1; dTop = Math.max(dTop, dRun); }
+  let dNow = 0; for (let i = 0, want = +new Date(new Date().toDateString()); i < days.length; i++) { if (i === 0 && days[0] === want - D) want -= D; if (days[i] !== want) break; dNow++; want -= D; }
+  const recs = [['Best ' + label, f(fn(bs), dg), bs], ['Most kills', bk.k, bk], ['Best K/D', kd(bkd.k, bkd.d), bkd], ['Longest win streak', top + ' wins', null],
+    ['Current win streak', (cur < 0 ? all.length : cur) + ' wins', null, 'from your last match'], ['Days in a row', dNow + (dNow === 1 ? ' day' : ' days'), null, `best ${dTop} days`], ['Goals reached', S.goals.filter(x => x.g === g && x.done).length, null, `of ${S.goals.filter(x => x.g === g).length} set`]];
   return `<div class="sec"><span class="label">All-time</span><span class="dim" style="font-size:12px">saved on this PC from every match the app has seen</span></div>
     <div class="rec"><div class="panel pad tot">${tot.map(([k, v, s]) => `<div><span class="dim">${esc(k)}</span><b>${esc(v)}</b><small class="dim">${esc(s)}</small></div>`).join('')}</div>
-    <div class="panel recs">${recs.map(([k, v, m]) => `<div class="${m ? 'click' : ''}"${m ? ` data-href="#/${g}/match/${encodeURIComponent(m.id)}"` : ''}>${icon('star')}<span>${esc(k)}</span><b class="mono">${esc(v)}</b><small class="dim">${m ? esc(at(m)) : 'saved matches'}</small></div>`).join('')}</div></div>`;
+    <div class="panel recs">${recs.map(([k, v, m, sub]) => `<div class="${m ? 'click' : ''}"${m ? ` data-href="#/${g}/match/${encodeURIComponent(m.id)}"` : ''}>${icon('star')}<span>${esc(k)}</span><b class="mono">${esc(v)}</b><small class="dim">${m ? esc(at(m)) : esc(sub || 'saved matches')}</small></div>`).join('')}</div></div>`;
 }
 // Activity: year heatmap (colour = won/lost most that day, strength = games) + win rate by weekday and time of day.
 const dayKey = t => new Date(t).toDateString();
@@ -723,16 +770,103 @@ function weekRecap() {
 function arsenal(ms) {
   if (ms.length < 2) return '';
   const by = {};
-  for (const m of ms) { const a = m.title.split(' · ')[1]; if (!a) continue; const r = (by[a] ??= { a, n: 0, w: 0, k: 0, d: 0, acs: 0, kast: 0, rn: 0, fb: 0 }); r.n++; r.w += m.res === 'W'; r.k += m.k; r.d += m.d; r.acs += m.acs; if (m.deep?.n) { r.kast += m.deep.kast; r.rn += m.deep.n; r.fb += m.deep.fb; } }
+  for (const m of ms) { const a = m.title.split(' · ')[1]; if (!a) continue; const r = (by[a] ??= { a, n: 0, w: 0, k: 0, d: 0, acs: 0, kast: 0, rn: 0, fb: 0, fd: 0 }); r.n++; r.w += m.res === 'W'; r.k += m.k; r.d += m.d; r.acs += m.acs; if (m.deep?.n) { r.kast += m.deep.kast; r.rn += m.deep.n; r.fb += m.deep.fb; r.fd += m.deep.fd || 0; } }
   const wep = {}; ms.forEach(m => Object.entries(m.wep || {}).forEach(([k, v]) => (wep[k] = (wep[k] || 0) + v)));
   const wl = Object.entries(wep).sort((a, b) => b[1] - a[1]).slice(0, 10), tk = Math.max(sum(Object.values(wep), x => x), 1);
   return `<div class="sec"><span class="label">Agents & weapons</span><span class="dim" style="font-size:12px">${ms.length} matches</span></div><div class="charts bd" style="--g:2">
-    <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Agent</th><th class="r">Games</th><th class="r">Win</th><th class="r">K/D</th><th class="r">ACS</th><th class="r">KAST</th><th class="r">FB/game</th></tr></thead><tbody>
-      ${Object.values(by).sort((a, b) => b.n - a.n).slice(0, 10).map(r => `<tr><td class="main">${esc(r.a)}</td><td class="r">${r.n}</td><td class="r ${r.w / r.n >= 0.5 ? 'w' : 'l'}">${Math.round(r.w / r.n * 100)}%</td><td class="r">${kd(r.k, r.d)}</td><td class="r">${f(r.acs / r.n)}</td><td class="r">${r.rn ? f(r.kast / r.rn * 100) + '%' : '—'}</td><td class="r">${r.rn ? f(r.fb / r.n, 1) : '—'}</td></tr>`).join('')}</tbody></table></div>
+    <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Agent</th><th class="r">Games</th><th class="r">Win</th><th class="r">K/D</th><th class="r">ACS</th><th class="r">KAST</th><th class="r">FB/game</th><th class="r">FD/game</th><th class="r" title="first bloods / (first bloods + first deaths)">Opening</th></tr></thead><tbody>
+      ${Object.values(by).sort((a, b) => b.n - a.n).slice(0, 10).map(r => `<tr><td class="main">${esc(r.a)}</td><td class="r">${r.n}</td><td class="r ${r.w / r.n >= 0.5 ? 'w' : 'l'}">${Math.round(r.w / r.n * 100)}%</td><td class="r">${kd(r.k, r.d)}</td><td class="r">${f(r.acs / r.n)}</td><td class="r">${r.rn ? f(r.kast / r.rn * 100) + '%' : '—'}</td><td class="r">${r.rn ? f(r.fb / r.n, 1) : '—'}</td><td class="r">${r.rn ? f(r.fd / r.n, 1) : '—'}</td><td class="r ${r.fb >= r.fd ? 'w' : 'l'}">${r.fb + r.fd ? Math.round(r.fb / (r.fb + r.fd) * 100) + '%' : '—'}</td></tr>`).join('')}</tbody></table></div>
     <div class="panel pad sbs">${wl.length ? wl.map(([w, n]) => `<div class="sb"><div class="row-flex" style="justify-content:space-between"><span>${esc(w)}</span><b class="mono">${n}<small> · ${Math.round(n / tk * 100)}%</small></b></div><div class="sb-t"><i style="width:${(n / wl[0][1] * 100).toFixed(1)}%;background:var(--accent)"></i></div></div>`).join('') : '<span class="dim">No weapon data yet</span>'}</div></div>`;
 }
 
-const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'goals']], ['matches', 'Matches', ['matches', 'mates']], ['stats', 'Stats', ['deep', 'skills', 'arsenal', 'builds', 'maps']], ['all', 'All-time', ['records', 'activity']]];
+// ---------- Valorant: all accounts (#1/#2), RR per day, agent pool, acts
+const accStats = n => { const h = hist('valorant', n), w = h.filter(m => m.res === 'W').length; return { h, n: h.length, w, l: h.filter(m => m.res === 'L').length, k: sum(h, m => m.k), d: sum(h, m => m.d) }; };
+function accountsView() {
+  const rows = valAccs().map(n => [n, accStats(n)]), T = rows.reduce((a, [, s]) => ({ n: a.n + s.n, w: a.w + s.w, l: a.l + s.l, k: a.k + s.k, d: a.d + s.d }), { n: 0, w: 0, l: 0, k: 0, d: 0 });
+  const tr = (name, s, extra = '') => `<td class="mono r">${s.n}</td><td class="mono r">${s.n ? f(s.w / Math.max(s.w + s.l, 1) * 100) + '%' : '—'}</td><td class="mono r">${s.n ? kd(s.k, s.d) : '—'}</td>${extra}`;
+  return `<div class="sec"><span class="label">All accounts</span><span class="dim" style="font-size:12px">saved matches on this PC · click to switch</span></div>
+    <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Account</th><th class="r">Rank</th><th class="r">Matches</th><th class="r">Win rate</th><th class="r">K/D</th></tr></thead><tbody>
+    ${rows.map(([n, s]) => `<tr class="click${n === S.valName ? ' me' : ''}" data-act="valacc" data-n="${esc(n)}"><td class="main">${esc(n)}${n === S.valName ? ' <span class="tag">active</span>' : ''}</td><td class="r"><span data-vacc="${esc(n)}"><b>…</b></span></td>${tr(n, s)}</tr>`).join('')}
+    <tr class="sumrow"><td class="main"><b>All accounts</b></td><td></td>${tr('', T)}</tr></tbody></table></div>`;
+}
+// Rank per account: the active one from its cached profile, others from HenrikDev (account for region, then MMR; cached 6h).
+async function fillAccRanks(root) {
+  await Promise.all([...root.querySelectorAll('[data-vacc]')].map(async el => {
+    const n = el.dataset.vacc, [a, t] = n.split('#').map(encodeURIComponent), h = { Authorization: key('valorant') };
+    const r = cget('prof:valorant:' + n)?.data?.rank || await fetchC('vacr:' + n.toLowerCase(), async () => {
+      const reg = (await get(`${HEN}/v1/account/${a}/${t}`, h)).data?.region || S.valRegion;
+      return (await get(`${HEN}/v2/mmr/${reg}/${a}/${t}`, h)).data?.current_data?.currenttierpatched || 'Unranked';
+    }, 21600).catch(() => '—');
+    const b = el.querySelector('b'); if (b && el.isConnected) b.innerHTML = rankImg(r) + esc(r);
+  }));
+}
+function rrDays(rr = []) {
+  const days = [...Array(14)].map((_, i) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - 13 + i); return { d, v: 0, n: 0 }; });
+  for (const x of rr) { const day = days.find(y => dayKey(y.d) === dayKey(x.t)); if (day) { day.v += x.d || 0; day.n++; } }
+  if (!days.some(x => x.n)) return '';
+  const max = Math.max(...days.map(x => Math.abs(x.v)), 1), net = sum(days, x => x.v);
+  return `<div class="sec"><span class="label">RR per day</span><span class="mono ${net >= 0 ? 'w' : 'l'}" style="font-size:13px">${net > 0 ? '+' : ''}${net} RR in 14 days</span></div>
+    <div class="panel pad rrd">${days.map(x => `<div title="${x.d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}: ${x.n ? (x.v > 0 ? '+' : '') + x.v + ' RR in ' + x.n + ' game' + (x.n > 1 ? 's' : '') : 'no ranked games'}"><span class="up">${x.v > 0 ? `<i class="w" style="height:${x.v / max * 100}%"></i>` : ''}</span><span class="dn">${x.v < 0 ? `<i class="l" style="height:${-x.v / max * 100}%"></i>` : ''}</span><small>${x.d.toLocaleDateString([], { weekday: 'narrow' })}</small></div>`).join('')}</div>`;
+}
+// Best agent per map from saved matches (2+ games on the agent, 3+ on the map).
+function agentPool(ms) {
+  const by = {};
+  for (const m of ms) { const [map, ag] = m.title.split(' · '); if (!ag) continue; const r = ((by[map] ??= {})[ag] ??= { ag, n: 0, w: 0, acs: 0 }); r.n++; r.w += m.res === 'W'; r.acs += m.acs || 0; }
+  const rows = Object.entries(by).map(([map, ags]) => { const a = Object.values(ags), n = sum(a, x => x.n), best = a.filter(x => x.n >= 2).sort((x, y) => y.w / y.n - x.w / x.n || y.acs / y.n - x.acs / x.n)[0]; return { map, n, best, most: a.sort((x, y) => y.n - x.n)[0] }; })
+    .filter(r => r.n >= 3 && r.best).sort((a, b) => b.n - a.n);
+  if (!rows.length) return '';
+  return `<div class="sec"><span class="label">Agent pool</span><span class="dim" style="font-size:12px">your best agent on each map</span></div>
+    <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Map</th><th>Best agent</th><th class="r">Win</th><th class="r">ACS</th><th class="r">Games</th><th class="hide-s">Tip</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td class="main">${esc(r.map)}</td><td>${esc(r.best.ag)}</td><td class="r ${r.best.w / r.best.n >= 0.5 ? 'w' : 'l'}">${Math.round(r.best.w / r.best.n * 100)}%</td><td class="r mono">${f(r.best.acs / r.best.n)}</td><td class="r mono">${r.best.n} <small class="dim">/ ${r.n}</small></td>
+      <td class="dim hide-s">${r.most.ag !== r.best.ag ? `You play ${esc(r.most.ag)} most here; ${esc(r.best.ag)} wins more` : 'Keep it up'}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function actsView(acts = []) {
+  if (!acts.length) return '';
+  return `<div class="sec"><span class="label">Acts</span><span class="dim" style="font-size:12px">competitive, from Riot</span></div>
+    <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Act</th><th class="r">Final rank</th><th class="r">Games</th><th class="r">Wins</th><th class="r">Win rate</th></tr></thead><tbody>
+    ${acts.map(a => `<tr><td class="main">${esc(a.s.toUpperCase().replace(/(\d)A/, '$1 A'))}</td><td class="r">${rankImg(a.r)}${esc(a.r || '—')}</td><td class="r mono">${a.n}</td><td class="r mono">${a.w ?? '—'}</td><td class="r mono ${a.w / a.n >= 0.5 ? 'w' : 'l'}">${a.w != null ? Math.round(a.w / a.n * 100) + '%' : '—'}</td></tr>`).join('')}</tbody></table></div>`;
+}
+// ---------- Deadlock: hero tiers, rank comparison, lane matchups, patch notes
+function heroTiers(ms) {
+  const by = {}; for (const m of ms) { const r = (by[m.title] ??= { h: m.title, n: 0, w: 0, spm: 0 }); r.n++; r.w += m.res === 'W'; r.spm += m.spm || 0; }
+  const rated = Object.values(by).filter(r => r.n >= 3).map(r => ({ ...r, s: (r.w + 1) / (r.n + 2) })).sort((a, b) => b.s - a.s); // smoothed win rate: few games pull toward 50%
+  if (rated.length < 2) return '';
+  const T = [['S', 0.6, 'var(--orange)'], ['A', 0.53, 'var(--green)'], ['B', 0.47, 'var(--blue)'], ['C', -1, 'var(--gray)']], tier = r => T.find(t => r.s >= t[1]);
+  return `<div class="sec"><span class="label">Hero tiers</span><span class="dim" style="font-size:12px">your heroes with 3+ games, by win rate</span></div>
+    <div class="panel pad tiers">${T.map(([t, , c]) => { const hs = rated.filter(r => tier(r)[0] === t); return hs.length ? `<div class="tier"><b style="background:${c}">${t}</b><div class="row-flex">${hs.map(r => `<span class="tag" title="${r.w}W ${r.n - r.w}L · ${f(r.spm / r.n)} souls/min">${esc(r.h)} <span class="dim">${Math.round(r.w / r.n * 100)}% · ${r.n}</span></span>`).join('')}</div></div>` : ''; }).join('')}</div>`;
+}
+// Where a value sits in deadlock-api's percentile table (1..99).
+const pctOf = (v, p) => { const ks = [1, 5, 10, 25, 50, 75, 90, 95, 99]; if (v <= p.percentile1) return 1; for (let i = 1; i < ks.length; i++) { const a = p['percentile' + ks[i - 1]], b = p['percentile' + ks[i]]; if (v <= b) return ks[i - 1] + (ks[i] - ks[i - 1]) * (v - a) / Math.max(b - a, 1e-9); } return 99; };
+async function dlRankCmp(d) {
+  const b = d.badge, since = Math.floor(Date.now() / 1e3) - 30 * 86400;
+  const mt = await fetchC(`dlm:${b}`, () => get(`${DLA}/analytics/player-stats/metrics?min_average_badge=${b - 3}&max_average_badge=${b + 3}&min_unix_timestamp=${since}`), 86400).catch(() => null);
+  const ms = d.matches, el = $('#dlrc'); if (!mt || !el) return;
+  const rows = [['Souls/min', sum(ms, m => m.spm) / ms.length, mt.net_worth_per_min, 0], ['K/D', sum(ms, m => m.k) / Math.max(sum(ms, m => m.d), 1), mt.kd, 2], ['Last hits', sum(ms, m => m.lh) / ms.length, mt.last_hits, 0], ['Deaths', sum(ms, m => m.d) / ms.length, mt.deaths, 1, true]].filter(r => r[2]);
+  el.innerHTML = `<div class="sec"><span class="label">Vs your rank</span><span class="dim" style="font-size:12px">your last ${ms.length} vs players near badge ${Math.floor(b / 10)}.${b % 10}, last 30 days</span></div>
+    <div class="panel pad sbs">${rows.map(([l, v, p, dg, low]) => { const pc = low ? 100 - pctOf(v, p) : pctOf(v, p); return `<div class="sb"><div class="row-flex" style="justify-content:space-between"><span>${l}</span><b class="mono">${f(v, dg)} <small class="dim">avg ${f(p.avg, dg)} · better than ${Math.round(pc)}%</small></b></div><div class="sb-t"><i style="width:${pc.toFixed(1)}%;background:${pc >= 50 ? 'var(--win)' : 'var(--loss)'}"></i></div></div>`; }).join('')}</div>`;
+}
+async function dlLanes(id, ms) {
+  const ids = ms.slice(0, 30).map(m => m.id).join(','), [md, hm] = await Promise.all([fetchC(`dll:${id}:${ms[0].id}`, () => get(`${DLA}/matches/metadata?match_ids=${ids}&include_player_info=true`), 86400, false).catch(() => []), heroMap()]);
+  const by = {};
+  for (const m of md) { const me = m.players?.find(p => p.account_id === +id); if (!me) continue; for (const p of m.players.filter(p => p.team !== me.team && p.assigned_lane === me.assigned_lane)) { const r = (by[p.hero_id] ??= { h: hm[p.hero_id] || 'Hero ' + p.hero_id, n: 0, w: 0 }); r.n++; r.w += me.player_match_outcome === 'Win'; } }
+  const rows = Object.values(by).sort((a, b) => b.n - a.n || b.w - a.w).slice(0, 10), el = $('#dll'); if (!rows.length || !el) return;
+  el.innerHTML = `<div class="sec"><span class="label">Lane matchups</span><span class="dim" style="font-size:12px">win rate against the heroes in your lane · last ${md.length} matches</span></div>
+    <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Enemy hero</th><th class="r">Games</th><th style="width:40%">Win rate</th></tr></thead><tbody>${rows.map(r => `<tr><td class="main">${esc(r.h)}</td><td class="r">${r.n}</td><td><div class="row-flex" style="gap:8px;flex-wrap:nowrap"><div class="bar grow"><i style="width:${r.w / r.n * 100}%;background:var(--${r.w / r.n >= 0.5 ? 'win' : 'loss'})"></i></div><span class="mono" style="width:36px;text-align:right">${Math.round(r.w / r.n * 100)}%</span></div></td></tr>`).join('')}</tbody></table></div>`;
+}
+// Lines from recent Deadlock news posts that name a hero you play.
+async function dlPatches(all) {
+  const cnt = {}; all.forEach(m => (cnt[m.title] = (cnt[m.title] || 0) + 1));
+  const heroes = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 6).map(x => x[0]).filter(h => !/^Hero \d/.test(h));
+  const posts = await fetchC('dlpatch', () => get(`${DLA.replace('/v1', '')}/v2/patches`).then(ps => ps.slice(0, 10).map(p => ({ t: p.title, d: p.pub_date, u: p.link, c: p.content }))), 86400).catch(() => []);
+  const txt = h => { const e = document.createElement('div'); e.innerHTML = h.replace(/<(br|\/p|\/li|\/div)[^>]*>/gi, '\n').replace(/<img[^>]*>/gi, ''); return e.textContent; };
+  const re = heroes.length && new RegExp(`\\b(${heroes.map(h => h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`, 'i');
+  const hits = re ? posts.map(p => ({ ...p, lines: txt(p.c || '').split('\n').map(l => l.trim().replace(/^[-•*]\s*/, '')).filter(l => l && l.length < 300 && re.test(l)).slice(0, 6) })).filter(p => p.lines.length).slice(0, 3) : [];
+  const el = $('#dlp'); if (!el) return;
+  el.innerHTML = `<div class="sec"><span class="label">Patch notes</span><span class="dim" style="font-size:12px">changes to ${heroes.slice(0, 3).map(esc).join(', ') || 'your heroes'}</span></div>
+    <div class="panel pad">${hits.length ? hits.map(p => `<div class="patch"><div class="row-flex" style="justify-content:space-between"><a href="${esc(p.u)}" target="_blank" rel="noopener"><b>${esc(p.t)}</b></a><span class="dim mono" style="font-size:12px">${new Date(p.d).toLocaleDateString()}</span></div><ul>${p.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`).join('') : '<span class="dim">No changes to your heroes in the latest posts.</span>'}</div>`;
+}
+
+const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rrday', 'accounts', 'patch', 'goals']], ['matches', 'Matches', ['matches', 'mates']], ['stats', 'Stats', ['deep', 'skills', 'arsenal', 'pool', 'tiers', 'rankcmp', 'lanes', 'builds', 'maps']], ['all', 'All-time', ['records', 'acts', 'activity']]];
 // ---------- stat board: 4 headline cards (value, trend vs earlier, sparkline) + compact chips for the rest.
 const BIG = { cs2: ['K/D', 'ADR', 'HS', 'Win rate'], valorant: ['K/D', 'ACS', 'HS', 'Win rate'], deadlock: ['K/D', 'Souls/min', 'KDA', 'Win rate'] };
 const SPK = { HS: 'HS %' };
@@ -787,11 +921,13 @@ function goalsView(g, d) {
   const mine = S.goals.map((x, i) => [x, i]).filter(([x]) => x.g === g), opts = goalTiles(g, d);
   return `<div class="sec"><span class="label">Goals</span><span class="dim" style="font-size:12px">progress from your recent matches</span></div>
     <div class="panel pad goals">${mine.map(([x, i]) => { const cur = goalCur(g, d, x.k), tgt = goalNum(g, x.k, x.v), rank = g === 'valorant' && x.k === 'Rank', pc = Math.max(0, Math.min(rank ? (cur + 1) / (tgt + 1) : cur / tgt, 1)) * 100;
-      return `<div class="goal"><div class="row-flex" style="justify-content:space-between"><span><b>${esc(x.k)}</b> <span class="dim">to</span> <b>${esc(x.v)}</b>${x.done ? ' <span class="tag" style="color:var(--win)">reached</span>' : ''}</span>
+      const left = x.by && !x.done ? Math.round((new Date(new Date(x.by).toDateString()) - new Date(new Date().toDateString())) / 864e5) : null, due = left == null ? '' : left < 0 ? ' <span class="tag" style="color:var(--loss)">overdue</span>' : ` <span class="tag">${left ? left + (left === 1 ? ' day' : ' days') + ' left' : 'due today'}</span>`;
+      return `<div class="goal"><div class="row-flex" style="justify-content:space-between"><span><b>${esc(x.k)}</b> <span class="dim">to</span> <b>${esc(x.v)}</b>${x.by ? ` <span class="dim">by ${new Date(x.by).toLocaleDateString()}</span>` : ''}${x.done ? ' <span class="tag" style="color:var(--win)">reached</span>' : due}</span>
         <span class="row-flex" style="gap:8px"><span class="mono mut">${esc(rank ? TIERS[cur] || 'Unranked' : Number.isFinite(cur) ? String(cur) : '—')} · ${Math.round(pc)}%</span><button class="ib" data-act="goal-del" data-i="${i}" title="Remove goal" aria-label="Remove goal">${icon('x')}</button></span></div>
         <div class="sb-t"><i style="width:${pc.toFixed(1)}%;background:${pc >= 100 ? 'var(--win)' : 'var(--accent)'}"></i></div></div>`; }).join('') || '<div class="dim" style="margin-bottom:10px">No goals yet. Pick a stat and a target.</div>'}
       <div class="row-flex goal-add"><select class="in" id="gk" aria-label="Stat">${opts.map(([k]) => `<option>${esc(k)}</option>`).join('')}</select>
         <input class="in" id="gv" placeholder="Target, e.g. ${g === 'valorant' ? 'Immortal 1 or 1.2' : '1.2'}" list="gtiers" aria-label="Target"><datalist id="gtiers">${g === 'valorant' ? TIERS.map(t => `<option value="${t}">`).join('') : ''}</datalist>
+        <input class="in" id="gd" type="date" aria-label="Deadline (optional)" title="Deadline (optional)" style="max-width:160px">
         <button class="btn pri" data-act="goal-add" data-g="${g}">Add goal</button></div></div>`;
 }
 
@@ -847,7 +983,7 @@ function sessionStart() {
 }
 function overview(ctx) {
   head('Overview', [['All Tracker']]);
-  const paint = () => {
+  let paint = () => {
     if (!ctx.alive()) return;
     const since = sessionStart(), cards = [], recent = [], sessM = [];
     let sW = 0, sL = 0;
@@ -861,6 +997,7 @@ function overview(ctx) {
       cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/${g}"><div class="top"><span class="label" style="color:${GAMES[g].c}">${GAMES[g].name}</span>${live[g] ? '<span class="live-h">live</span>' : `<span class="dim mono" style="font-size:11px">${l20[0] ? ago(l20[0].t) : ''}</span>`}</div>
         <div><div class="rank">${g === 'valorant' ? rankImg(d.rank) : ''}${esc(d.rank)}</div><div class="mono dim" style="font-size:12px">${esc(d.name)}</div></div>
         <div class="nums"><div><span class="k">K/D</span><b>${kd(sum(l20, m => m.k), sum(l20, m => m.d))}</b></div><div><span class="k">Win</span><b>${f(l20.filter(m => m.res === 'W').length / Math.max(l20.length, 1) * 100)}%</b></div><div><span class="k">${statLabel[g]}</span><b>${esc(l20[0]?.stat ?? '—')}</b></div></div>
+        ${g === 'valorant' && valAccs().length > 1 ? `<div class="accrow">${valAccs().filter(n => n !== S.valName).map(n => `<span data-vacc="${esc(n)}" title="${esc(n)}">${esc(n.split('#')[0])} <b>…</b></span>`).join('')}</div>` : ''}
         ${formStrip(d.matches)}</a>`);
       const rr = g === 'valorant' && d.rr ? sum(d.rr.filter(x => x.t >= since), x => x.d) : null;
       return s.length ? `<tr><td><span class="tag gtag" style="--c:${GAMES[g].c}">${GAMES[g].name}</span></td><td class="mono r">${s.length}</td><td class="mono r"><span class="w">${W}</span> – <span class="l">${L}</span></td><td class="mono r">${kd(sum(s, m => m.k), sum(s, m => m.d))}</td><td class="mono r">${rr == null ? '—' : `<span class="${rr >= 0 ? 'w' : 'l'}">${rr > 0 ? '+' : ''}${rr} RR</span>`}</td></tr>` : '';
@@ -877,6 +1014,7 @@ function overview(ctx) {
       <div class="sec"><span class="label">Recent activity</span></div>
       ${recent.length ? `<div class="panel tbl-wrap"><table class="tbl"><tbody>${recent.slice(0, 10).map(m => `<tr class="click" data-href="#/${m.g}/match/${encodeURIComponent(m.id)}"><td class="res"><i class="${m.res}"></i></td><td style="width:100px"><span class="tag gtag" style="--c:${GAMES[m.g].c}">${GAMES[m.g].name}</span></td><td class="main">${esc(m.title)}</td><td class="r mono">${esc(m.score)}</td><td class="r mono">${m.k ?? '—'}/${m.d ?? '—'}/${m.a ?? '—'}</td><td class="r dim">${ago(m.t)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="panel empty">Nothing yet</div>'}`]]);
   };
+  const paint0 = paint; paint = () => { paint0(); fillAccRanks(view()); };
   paint(); loadFriends(ctx, paint);
   const due = Object.keys(GAMES).filter(ready);
   Promise.allSettled(due.map(g => fetchC(`prof:${g}:${myId(g)}`, () => P[g].profile(myId(g)), S.refresh).then(d => (checkNew(g, d), d)))).then(r => {
@@ -1102,11 +1240,13 @@ function paintLive() {
 let VAG = null; // agent uuid -> name, loaded on first live lobby
 function valLobby(d) {
   if (!VAG) { VAG = {}; fetchC('vagents', () => get('https://valorant-api.com/v1/agents?isPlayableCharacter=true').then(r => Object.fromEntries(r.data.map(a => [a.uuid.toLowerCase(), a.displayName]))), 604800).then(m => { VAG = m; paintLive(); }, () => {}); }
+  const pc = {}; d.vplayers.forEach(p => p.party && (pc[p.party] = (pc[p.party] || 0) + 1));
+  const parties = Object.keys(pc).filter(k => pc[k] > 1), pn = p => parties.indexOf(p.party) + 1;
   const pick = d.vstate === 'PREGAME', row = p => { const ag = VAG[String(p.agent).toLowerCase()], picking = pick && p.lock !== 'locked';
     return `<tr data-puuid="${esc(p.puuid)}" class="${p.me ? 'me' : ''}${p.name ? ' click' : ''}"${p.name ? ` data-href="#/p/valorant/${encodeURIComponent(p.name)}" title="Look up ${esc(p.name)}"` : ''}>
-      <td class="main">${p.agent ? `<img class="pav${picking ? ' picking' : ''}" src="https://media.valorant-api.com/agents/${esc(p.agent)}/displayicon.png" alt="" loading="lazy">` : '<span class="pav"></span>'}${esc(p.name || ag || 'Hidden')}${p.me ? ' <span class="tag">you</span>' : ''}<span class="dim">${!p.name ? ' · streamer mode' : ag ? ' · ' + esc(ag) : ''}${picking ? ' · picking' : ''}</span></td>
-      <td class="r mono">${p.level ?? '—'}</td><td class="r mono" data-c="Rank">—</td><td class="r mono" data-c="Peak">—</td></tr>`; };
-  const team = (n, ps) => ps.length ? `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>${n}</th><th class="r">Level</th><th class="r">Rank</th><th class="r">Peak</th></tr></thead><tbody>${ps.map(row).join('')}</tbody></table></div>` : '';
+      <td class="main">${p.agent ? `<img class="pav${picking ? ' picking' : ''}" src="https://media.valorant-api.com/agents/${esc(p.agent)}/displayicon.png" alt="" loading="lazy">` : '<span class="pav"></span>'}${pn(p) ? `<span class="party p${pn(p) % 4}" title="Party ${pn(p)}: queued together">${pn(p)}</span>` : ''}${esc(p.name || ag || 'Hidden')}${p.me ? ' <span class="tag">you</span>' : ''}<span class="dim">${!p.name ? ' · streamer mode' : ag ? ' · ' + esc(ag) : ''}${picking ? ' · picking' : ''}</span></td>
+      <td class="r mono" data-c="Level">${p.level ?? '—'}</td><td class="r mono" data-c="Rank">—</td><td class="r mono" data-c="Peak">—</td><td class="r mono" data-c="K/D">—</td></tr>`; };
+  const team = (n, ps) => ps.length ? `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>${n}</th><th class="r">Level</th><th class="r">Rank</th><th class="r">Peak</th><th class="r" title="last 10 competitive">K/D</th></tr></thead><tbody>${ps.map(row).join('')}</tbody></table></div>` : '';
   const a = d.vplayers.filter(p => p.ally), e = d.vplayers.filter(p => !p.ally);
   return `<div class="charts bd vlob" style="--g:${e.length ? 2 : 1}">${team('Your team', a)}${team('Enemy team', e)}</div>`;
 }
@@ -1253,12 +1393,13 @@ document.addEventListener('click', async e => {
     switch (act) {
       case 'palette': return palOpen();
       case 'friend': return toggleFriend(b);
-      case 'goal-add': { const k = $('#gk').value, v = $('#gv').value.trim(), g = b.dataset.g; if (!Number.isFinite(goalNum(g, k, v)) || goalNum(g, k, v) < 0) return toast(k === 'Rank' ? 'Pick a rank like Immortal 1' : 'Enter a number', { bad: true }); S.goals.push({ g, k, v }); saveS(); if (lastProf?.g === g) checkGoals(g, lastProf.d); return route(true); }
+      case 'goal-add': { const k = $('#gk').value, v = $('#gv').value.trim(), g = b.dataset.g; if (!Number.isFinite(goalNum(g, k, v)) || goalNum(g, k, v) < 0) return toast(k === 'Rank' ? 'Pick a rank like Immortal 1' : 'Enter a number', { bad: true }); const by = $('#gd').value ? Date.parse($('#gd').value + 'T23:59') : 0; S.goals.push({ g, k, v, ...(by ? { by } : {}) }); saveS(); if (lastProf?.g === g) checkGoals(g, lastProf.d); return route(true); }
       case 'valacc': S.valAccs = valAccs(); S.valName = b.dataset.n; saveS(); return route(true);
       case 'valacc-del': S.valAccs = valAccs().filter(n => n !== b.dataset.n); if (S.valName === b.dataset.n) S.valName = S.valAccs[0] || ''; saveS(); return route(true);
       case 'gtab': sessionStorage.setItem('atTab:' + b.dataset.g, b.dataset.t); return route(true);
       case 'goal-del': S.goals.splice(+b.dataset.i, 1); saveS(); return route(true);
       case 'share': return await shareCard();
+      case 'share-match': return await shareCard(lastMatch);
       case 'lay-edit': editMode = !editMode; $('#editBtn').classList.toggle('on', editMode); return route(true);
       case 'lay-reset': delete S.layouts[b.dataset.key]; if (b.dataset.key.startsWith('g:')) delete S.hideTiles[b.dataset.key.slice(2)]; saveS(); return route(true);
       case 'lay-reset-all': S.layouts = {}; S.hideTiles = {}; saveS(); return toast('Layouts reset');

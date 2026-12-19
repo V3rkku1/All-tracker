@@ -1,4 +1,4 @@
-// Finds every CS2 install and writes the GSI cfg there, keeping one auth token across runs.
+// Steam library lookup + CS2 GSI cfg install (one auth token kept across runs).
 use std::{fs, path::PathBuf};
 
 const NAME: &str = "gamestate_integration_alltracker.cfg";
@@ -23,7 +23,8 @@ fn steam_roots() -> Vec<PathBuf> {
     roots
 }
 
-fn cfg_dirs() -> Vec<PathBuf> {
+/// Existing `<library>/<rel>` dirs across all Steam libraries.
+pub fn game_dirs(rel: &str) -> Vec<PathBuf> {
     let mut libs = vec![];
     for root in steam_roots() {
         let vdf = fs::read_to_string(root.join("steamapps/libraryfolders.vdf")).unwrap_or_default();
@@ -37,7 +38,7 @@ fn cfg_dirs() -> Vec<PathBuf> {
     }
     let mut dirs: Vec<_> = libs
         .into_iter()
-        .map(|l| l.join("steamapps/common/Counter-Strike Global Offensive/game/csgo/cfg"))
+        .map(|l| l.join(rel))
         .filter(|d| d.is_dir())
         .collect();
     dirs.sort();
@@ -47,7 +48,7 @@ fn cfg_dirs() -> Vec<PathBuf> {
 
 /// Installs the cfg into every CS2 found; returns the token CS2 will send back.
 pub fn install(port: u16) -> String {
-    let dirs = cfg_dirs();
+    let dirs = game_dirs("steamapps/common/Counter-Strike Global Offensive/game/csgo/cfg");
     let token = dirs
         .iter()
         .find_map(|d| {

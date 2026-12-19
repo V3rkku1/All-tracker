@@ -31,3 +31,11 @@ cargo build --release
 Run `desktop/target/release/all-tracker(.exe)`. On start it finds every CS2 install through Steam
 and writes `gamestate_integration_alltracker.cfg` with a random auth token. Restart CS2 once after first run.
 The app listens on `127.0.0.1:3417` and ignores posts without the token.
+
+### Replay manager
+
+Replays tab (PC app only) lists `.dem` files from CS2 (`game/csgo`, `game/csgo/replays`) and Deadlock
+(`game/citadel`, `game/citadel/replays`) in every Steam library: play, show in folder, delete.
+Play launches the game with `+playdemo`; close the game first. Valorant keeps no replay files.
+
+![Replays](docs/replays.png)

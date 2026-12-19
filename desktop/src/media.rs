@@ -31,5 +31,5 @@ pub fn set(quiet: bool) -> Result<(), String> {
     #[cfg(windows)]
     return if quiet { imp::pause() } else { imp::play() }.map_err(|e| e.to_string());
     #[cfg(not(windows))]
-    Ok(drop(quiet))
+    { let _ = quiet; Ok(()) }
 }

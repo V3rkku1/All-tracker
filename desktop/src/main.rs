@@ -59,6 +59,19 @@ fn json(v: serde_json::Value) -> Resp {
     Response::from_string(v.to_string()).with_header(Header::from_bytes("Content-Type", "application/json").unwrap())
 }
 
+/// Whether Deadlock is running on this PC (deadlock-api only knows the top-200 matches of the watch tab).
+fn deadlock_running() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: no console flash from tasklist
+        let o = std::process::Command::new("tasklist").args(["/FI", "IMAGENAME eq deadlock.exe", "/NH"]).creation_flags(0x0800_0000).output();
+        return o.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase().contains("deadlock.exe"));
+    }
+    #[cfg(not(windows))]
+    false
+}
+
 fn api(path: &str, body: &str) -> Resp {
     let done = |r: Result<(), String>| r.map_or_else(|e| text(e, 400), |_| text("ok", 200));
     match path {
@@ -66,6 +79,7 @@ fn api(path: &str, body: &str) -> Resp {
         "/api/replays" => json(replays::list()),
         "/api/replays/download" => done(replays::download(body).map_err(String::from)),
         "/api/media" => done(media::set(body == r#""pause""#)),
+        "/api/deadlock/running" => json(serde_json::json!(deadlock_running())),
         "/api/valshop" => valorant::shop(&serde_json::from_str::<String>(body).unwrap_or_default()).map_or_else(|e| text(e, 400), json),
         "/api/downloads" => json(replays::downloads()),
         "/api/steam" => json(steam::profiles(body)),

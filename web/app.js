@@ -1359,7 +1359,7 @@ function setLive(g, data, ttl) {
   if (data && ttl) liveT[g] = setTimeout(() => setLive(g), ttl);
   paintLive(); nav();
 }
-const liveHtml = d => `<div class="live-h">Live · ${esc(d.tag)}</div><div class="live-b"><span class="big">${esc(d.title)}</span><span class="big">${esc(d.big)}</span><span class="mut">${esc(d.sub)}</span>
+const liveHtml = d => `<div class="live-h">Live · ${esc(d.tag)}</div><div class="live-b"><span class="big">${esc(d.title)}</span><span class="big">${esc(d.big)}</span><span class="mut">${esc(d.sub)}</span>${d.note ? `<span class="hint">${esc(d.note)}</span>` : ''}
     ${d.players ? `<span class="grow"></span><span class="row-flex">${d.players.map(p => `<a class="tag" href="#/p/deadlock/${p.id}" title="Look up">${esc(p.name)}</a>`).join('')}</span>` : ''}</div>${d.vplayers ? valLobby(d) : ''}`;
 function paintLive() {
   const g = (location.hash.match(/^#\/(cs2|valorant|deadlock)$/) || [])[1], d = g && live[g], el = $('#live');
@@ -1373,7 +1373,7 @@ const liveAt = {}, liveGame = () => Object.keys(live).sort((a, b) => (liveAt[b] 
 const LIVE_HOW = {
   cs2: ['Start a CS2 match', 'Score, round, money, HP and your K/D/A, straight from the game. Needs the PC app running before CS2 starts (it installs a game-state config).'],
   valorant: ['Start Valorant', 'Map, mode and round score, plus every player\'s rank, peak, recent K/D, party and smurf hints from agent select on. Needs the PC app and the Riot Client.'],
-  deadlock: ['Join a Deadlock match', 'Team souls, match time and every player with their hero, checked every minute. Needs your Steam ID in settings.'],
+  deadlock: ['Start Deadlock', 'Shows while you play (PC app), with every player and hero when your match is in the top 200 of the watch tab. Checked every 30 seconds. Needs your Steam ID in settings.'],
 };
 function livePage() { livePaint(); }
 function livePaint() {
@@ -1484,17 +1484,24 @@ window.valLive = (d, lob) => {
   setLive('valorant', { tag: `${findKey(d, 'queueId') || 'custom'} · ${state === 'PREGAME' ? 'agent select' : 'in game'}`, title: VMAPS[mapId] || mapId || 'Loading',
     big: inGame ? `${findKey(d, 'partyOwnerMatchScoreAllyTeam') ?? 0} : ${findKey(d, 'partyOwnerMatchScoreEnemyTeam') ?? 0}` : '—', sub: inGame ? 'round score · you : enemy' : 'enemy team shows when the match starts', vplayers: lob?.players, vstate: lob?.state, vreg: lob?.region });
 };
+// Deadlock live: the PC app sees the game running; deadlock-api adds heroes and players only for the top-200 matches (in-game watch tab).
+let dlWasIn = false, dlStart = 0;
 async function dlLive() {
   if (!S.dlId) return;
   const id = +id3(S.dlId);
-  const ms = await get(`${DLA}/matches/active?account_ids=${id}`).catch(() => []);
+  const [ms, running] = await Promise.all([get(`${DLA}/matches/active?account_ids=${id}`).catch(() => []), isApp ? api('/deadlock/running').catch(() => false) : false]);
   const m = ms.find(m => m.players.some(p => p.account_id === id));
-  if (!m) return setLive('deadlock');
-  const me = m.players.find(p => p.account_id === id), mine = m.team_stats.find(t => t.team === me.team) || {}, them = m.team_stats.find(t => t.team !== me.team) || {}, hm = await heroMap();
+  if (dlWasIn && !running && !m) setTimeout(() => refreshAll(), 60000); // game closed: its last match shows up in stats soon after
+  dlWasIn = running || !!m;
+  if (!dlWasIn) return (dlStart = 0, setLive('deadlock'));
+  dlStart ||= Date.now();
+  const mins = t => Math.max(0, Math.round((Date.now() / 1e3 - t) / 60)) + ' min';
+  if (!m) return setLive('deadlock', { tag: 'In game', title: 'Deadlock', big: mins(dlStart / 1e3), sub: 'playing · your match shows in stats when it ends', note: 'Heroes and players appear only for the top 200 matches in the in-game watch tab.' });
+  const me = m.players.find(p => p.account_id === id), hm = await heroMap();
   const names = Object.fromEntries((await fetchC(`dlnames:${m.match_id}`, () => get(`${DLA}/players/steam?account_ids=${m.players.map(p => p.account_id).join(',')}`), 3600, false).catch(() => [])).map(p => [p.account_id, p.personaname]));
-  setLive('deadlock', { tag: `${m.match_mode_parsed} · ${Math.round((Date.now() / 1e3 - m.start_time) / 60)} min`, title: hm[me.hero_id] || 'Hero ' + me.hero_id,
-    big: `${((mine.net_worth ?? 0) / 1000).toFixed(1)}k : ${((them.net_worth ?? 0) / 1000).toFixed(1)}k`, sub: 'team souls',
-    players: m.players.filter(p => p.account_id !== id).map(p => ({ id: p.account_id, name: (names[p.account_id] || p.account_id) + ' · ' + (hm[p.hero_id] || '') })) });
+  // shortcut: deadlock-api's team net worth is the same for both teams (broken upstream), so show match time, not souls.
+  setLive('deadlock', { tag: `${m.match_mode_parsed} · ${m.region_mode_parsed || ''}`, title: hm[me.hero_id] || 'Hero ' + me.hero_id, big: mins(m.start_time), sub: `match time · ${m.spectators ?? 0} watching`,
+    players: m.players.filter(p => p.account_id !== id).map(p => ({ id: p.account_id, name: (names[p.account_id] || p.account_id) + ' · ' + (hm[p.hero_id] || '') + (p.team === me.team ? ' · ally' : '') })) });
 }
 
 // ---------- new match notifications + refresh loop
@@ -1675,7 +1682,7 @@ route();
 startLoop();
 // Startup splash: leave once the first page is up, at least long enough to finish its intro.
 setTimeout(() => { const b = $('#boot'); b?.classList.add('out'); setTimeout(() => b?.remove(), 600); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 1300);
-setInterval(() => !document.hidden && dlLive(), 60000);
+setInterval(dlLive, 30000); // also while hidden: the game is usually in front
 dlLive();
 if (isApp && S.autoUpdate) setTimeout(() => updateCheck(true), 3000);
 window.addEventListener('storage', startLoop);

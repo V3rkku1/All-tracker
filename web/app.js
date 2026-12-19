@@ -1232,7 +1232,7 @@ async function installUpdate() {
 // ---------- live
 const live = {}, liveT = {};
 function setLive(g, data, ttl) {
-  data ? (live[g] = data) : delete live[g];
+  data ? (live[g] = data, liveAt[g] = Date.now()) : delete live[g];
   clearTimeout(liveT[g]);
   if (data && ttl) liveT[g] = setTimeout(() => setLive(g), ttl);
   paintLive(); nav();
@@ -1247,19 +1247,19 @@ function paintLive() {
   if (location.hash === '#/live') livePaint();
 }
 // Live page: every game at once; when idle, what each game needs for live data.
+const liveAt = {}, liveGame = () => Object.keys(live).sort((a, b) => (liveAt[b] || 0) - (liveAt[a] || 0))[0];
 const LIVE_HOW = {
   cs2: ['Start a CS2 match', 'Score, round, money, HP and your K/D/A, straight from the game. Needs the PC app running before CS2 starts (it installs a game-state config).'],
   valorant: ['Start Valorant', 'Map, mode and round score, plus every player\'s rank, peak, recent K/D, party and smurf hints from agent select on. Needs the PC app and the Riot Client.'],
   deadlock: ['Join a Deadlock match', 'Team souls, match time and every player with their hero, checked every minute. Needs your Steam ID in settings.'],
 };
-function livePage() { head('Live', [['All Tracker'], ['Live']], 'var(--green)'); livePaint(); }
+function livePage() { livePaint(); }
 function livePaint() {
-  const el = view(), on = Object.keys(GAMES).filter(g => live[g]);
-  el.innerHTML = `${!isApp ? '<div class="note">Live data needs the All Tracker PC app (Deadlock also works here).</div>' : ''}
-    ${on.map(g => `<div class="sec"><span class="label" style="color:${GAMES[g].c}">${GAMES[g].name}</span><a class="dim" href="#/${g}" style="font-size:12px">open ${GAMES[g].name}</a></div><div class="live-card" data-g="${g}">${liveHtml(live[g])}</div>`).join('')}
-    ${on.length < 3 ? `<div class="sec"><span class="label">${on.length ? 'Other games' : 'Not in a match'}</span><span class="dim" style="font-size:12px">this page fills in by itself when a match starts</span></div>
-    <div class="ov">${Object.keys(GAMES).filter(g => !live[g]).map(g => `<div class="gcard" style="--c:${GAMES[g].c}"><div class="top"><span class="label" style="color:${GAMES[g].c}">${GAMES[g].name}</span><span class="tag">waiting</span></div><b>${LIVE_HOW[g][0]}</b><div class="mut" style="font-size:13px">${LIVE_HOW[g][1]}</div></div>`).join('')}</div>` : ''}`;
-  el.querySelectorAll('.live-card[data-g=valorant]').forEach(c => valRanks(live.valorant.vreg, c));
+  const el = view(), g = liveGame();
+  head(g ? 'Live · ' + GAMES[g].name : 'Live', [['All Tracker'], ['Live']], g ? GAMES[g].c : 'var(--green)');
+  el.innerHTML = g ? `<div class="live-card" data-g="${g}">${liveHtml(live[g])}</div>`
+    : `<div class="panel pad"><b>Not in a match</b><p class="mut" style="margin:6px 0 14px">This shows up in the sidebar by itself when a match starts.</p>${Object.keys(GAMES).map(x => `<div class="row-flex" style="gap:8px;margin-top:8px;align-items:baseline"><span class="tag gtag" style="--c:${GAMES[x].c}">${GAMES[x].name}</span><span class="mut" style="font-size:13px">${LIVE_HOW[x][1]}</span></div>`).join('')}</div>`;
+  if (g === 'valorant') valRanks(live.valorant.vreg, el);
 }
 // Live Valorant lobby: your team in agent select, both teams in game. Ranks fill in from HenrikDev (cached 6h per player).
 let VAG = null; // agent uuid -> name, loaded on first live lobby
@@ -1339,7 +1339,7 @@ const startLoop = () => { clearInterval(loop); loop = setInterval(() => !documen
 
 // ---------- navigation
 // [title, href, game, icon, tile color]
-const NAV = [['', [['Overview', '#/', '', 'grid', 'var(--blue)'], ['Live', '#/live', 'live', 'pulse', 'var(--green)']]], ['Games', [['CS2', '#/cs2', 'cs2', 'target'], ['Valorant', '#/valorant', 'valorant', 'val'], ['Deadlock', '#/deadlock', 'deadlock', 'hex']]],
+const NAV = [['', [['Overview', '#/', '', 'grid', 'var(--blue)']]], ['Games', [['CS2', '#/cs2', 'cs2', 'target'], ['Valorant', '#/valorant', 'valorant', 'val'], ['Deadlock', '#/deadlock', 'deadlock', 'hex']]],
   ['Library', [['Players', '#/players', '', 'person', 'var(--green)'], ['Replays', '#/replays', '', 'film', 'var(--indigo)'], ['Tools', '#/tools', '', 'wrench', 'var(--teal)']]], ['', [['Settings', '#/settings', '', 'gear', 'var(--gray)']]]];
 const flatNav = NAV.flatMap(s => s[1]);
 function nav() {
@@ -1348,8 +1348,10 @@ function nav() {
   $('#nav').innerHTML = NAV.map(([sec, items]) => (sec ? `<div class="nav-sec">${sec}</div>` : '<div style="height:8px"></div>') + items.map(([t, href, g, ic, col]) => {
     n++;
     const on = href === '#/' ? h === '#/' || h === '' : h === href || h.startsWith(href + '/') || (href === '#/players' && h.startsWith('#/p/'));
-    return `<a class="nav-i${on ? ' on' : ''}" href="${href}" title="${t}" aria-label="${t}" style="--c:${GAMES[g] ? GAMES[g].c : col}"><span class="tile">${icon(ic)}</span><span class="grow">${t}</span>${(g === 'live' ? Object.keys(live).length : live[g]) ? '<span class="dot" title="Live"></span>' : ''}<kbd>${n}</kbd></a>`;
+    return `<a class="nav-i${on ? ' on' : ''}" href="${href}" title="${t}" aria-label="${t}" style="--c:${g ? GAMES[g].c : col}"><span class="tile">${icon(ic)}</span><span class="grow">${t}</span>${live[g] ? '<span class="dot" title="Live"></span>' : ''}<kbd>${n}</kbd></a>`;
   }).join('')).join('');
+  const lg = liveGame(); // only one game can be live at a time: show it while it lasts
+  if (lg) $('#nav .nav-i').insertAdjacentHTML('afterend', `<a class="nav-i${h === '#/live' ? ' on' : ''}" href="#/live" title="Live" aria-label="Live" style="--c:var(--green)"><span class="tile">${icon('pulse')}</span><span class="grow">Live · ${GAMES[lg].name}</span><span class="dot"></span></a>`);
 }
 const go = h => { location.hash = h; };
 let tok = 0;

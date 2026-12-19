@@ -1,7 +1,7 @@
-// Replay manager: lists .dem files of CS2 and Deadlock; play, reveal, rename, delete.
+// Replay manager: lists .dem files of CS2 and Deadlock; play, reveal, rename, delete, download.
 // Valorant keeps no replay files on disk, so it is not here.
 use serde_json::{json, Value};
-use std::{fs, path::PathBuf, process::Command, time::UNIX_EPOCH};
+use std::{fs, io::Read, path::PathBuf, process::Command, sync::Mutex, time::UNIX_EPOCH};
 
 const GAMES: [(&str, &str, u32); 2] = [
     ("cs2", "steamapps/common/Counter-Strike Global Offensive/game/csgo", 730),
@@ -98,10 +98,112 @@ fn reveal(path: &std::path::Path) -> Command {
     opener(&path.parent().unwrap_or(path).display().to_string())
 }
 
+// ---- Downloads: valve.net demo links (.dem, or .dem.bz2 holding bzip2 or zstd), streamed to <game>/replays in a background thread.
+
+static DOWNLOADS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+
+pub fn downloads() -> Value {
+    Value::Array(DOWNLOADS.lock().unwrap().clone())
+}
+
+fn set(id: usize, f: impl FnOnce(&mut Value)) {
+    if let Some(d) = DOWNLOADS.lock().unwrap().get_mut(id) {
+        f(d)
+    }
+}
+
+/// Valve replay servers only (replayNNN.valve.net), so the app can't be told to fetch arbitrary URLs.
+fn valve_url(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://"))?;
+    let (host, path) = rest.split_once('/')?;
+    let file = path.rsplit('/').next()?.split('?').next()?;
+    (host.ends_with(".valve.net") && host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') && (file.ends_with(".dem") || file.ends_with(".dem.bz2"))).then(|| file.trim_end_matches(".bz2").to_string())
+}
+
+pub fn download(body: &str) -> Result<(), &'static str> {
+    let v: Value = serde_json::from_str(body).map_err(|_| "bad request")?;
+    let url = v["url"].as_str().ok_or("bad request")?.trim().to_string();
+    let file = valve_url(&url).ok_or("only replay*.valve.net demo links are supported")?;
+    let (game, rel, _) = *GAMES.iter().find(|g| Some(g.0) == v["game"].as_str()).ok_or("unknown game")?;
+    // CS2 lists its own downloads as match730_<file>; keep that so the in-game Watch tab sees it too.
+    let name = match v["name"].as_str() {
+        Some(n) => n.to_string(),
+        None if game == "cs2" => format!("match730_{file}"),
+        None => file,
+    };
+    if !safe(&name) {
+        return Err("invalid file name");
+    }
+    let dir = crate::cs2::game_dirs(rel).into_iter().next().ok_or("game not installed")?.join("replays");
+    let dest = dir.join(&name);
+    if dest.exists() {
+        return Err("already downloaded");
+    }
+    let id = {
+        let mut d = DOWNLOADS.lock().unwrap();
+        if d.iter().any(|x| x["name"] == name.as_str() && x["state"] == "downloading") {
+            return Err("already downloading");
+        }
+        let id = d.len();
+        d.push(json!({ "id": id, "game": game, "name": name, "done": 0, "total": 0, "state": "downloading" }));
+        id
+    };
+    std::thread::spawn(move || {
+        let tmp = dest.with_extension("part");
+        let r = fetch(id, &url, &dir, &tmp).and_then(|_| fs::rename(&tmp, &dest).map_err(|e| e.to_string()));
+        if r.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        set(id, |d| d["state"] = json!(r.map_or_else(|e| format!("error: {e}"), |_| "done".into())));
+    });
+    Ok(())
+}
+
+struct Counter<R>(R, usize, u64);
+impl<R: Read> Read for Counter<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.0.read(buf)?;
+        self.2 += n as u64;
+        // Progress on compressed bytes, roughly every 1 MiB to keep the lock cold.
+        if self.2 >> 20 != (self.2 - n as u64) >> 20 || n == 0 {
+            let done = self.2;
+            set(self.1, |d| d["done"] = json!(done));
+        }
+        Ok(n)
+    }
+}
+
+fn fetch(id: usize, url: &str, dir: &std::path::Path, tmp: &std::path::Path) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let res = crate::http().get(url).call().map_err(|e| e.to_string())?;
+    let total = res.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<u64>().ok()).unwrap_or(0);
+    set(id, |d| d["total"] = json!(total));
+    let mut body = std::io::BufReader::with_capacity(1 << 20, Counter(res.into_body().into_reader(), id, 0));
+    let mut out = std::io::BufWriter::with_capacity(1 << 20, fs::File::create(tmp).map_err(|e| e.to_string())?);
+    // Valve serves zstd under a .bz2 name nowadays, so sniff the magic instead of trusting the extension.
+    let magic = std::io::BufRead::fill_buf(&mut body).map_err(|e| e.to_string())?.get(..4).unwrap_or_default().to_vec();
+    match magic.as_slice() {
+        [0x28, 0xb5, 0x2f, 0xfd] => std::io::copy(&mut ruzstd::decoding::StreamingDecoder::new(body).map_err(|e| e.to_string())?, &mut out),
+        [b'B', b'Z', b'h', _] => std::io::copy(&mut bzip2::read::MultiBzDecoder::new(body), &mut out),
+        _ => std::io::copy(&mut body, &mut out),
+    }
+    .map_err(|e| e.to_string())?;
+    std::io::Write::flush(&mut out).map_err(|e| e.to_string())
+}
+
 #[test]
 fn safe_names() {
     assert!(safe("clutch ace.dem"));
     for bad in ["../x.dem", "a/b.dem", "a\\b.dem", "C:x.dem", ".dem", "x.txt", "a..dem"] {
         assert!(!safe(bad), "{bad}");
+    }
+}
+
+#[test]
+fn valve_urls() {
+    assert_eq!(valve_url("http://replay154.valve.net/1422450/1_2.dem.bz2").as_deref(), Some("1_2.dem"));
+    assert_eq!(valve_url("https://replay1.valve.net/730/x.dem").as_deref(), Some("x.dem"));
+    for bad in ["http://evil.com/x.dem.bz2", "http://valve.net.evil.com/x.dem", "http://replay1.valve.net/x.exe", "file:///c/x.dem", "http://evil.com#.valve.net/x.dem", "http://evil.com?.valve.net/x.dem"] {
+        assert!(valve_url(bad).is_none(), "{bad}");
     }
 }

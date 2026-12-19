@@ -1,72 +1,121 @@
-// Native window around ../index.html + live CS2 (Game State Integration) and Valorant (Riot local API).
+// Native window around ../web + live CS2 (Game State Integration) and Valorant (Riot local API),
+// replay manager/downloader and self-updater behind a localhost API.
 // skipped: Tauri, async runtime, config files. wry webview + tiny_http on one thread.
 #![windows_subsystem = "windows"]
 
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::WindowBuilder;
+use tiny_http::{Header, Method, Response};
 use wry::WebViewBuilder;
 
 mod cs2;
 mod replays;
+mod update;
 mod valorant;
 
 const PORT: u16 = 3417;
 const ADDR: &str = "127.0.0.1:3417";
-const PAGE: &str = include_str!("../../index.html");
+
+// Web UI baked into the exe: (path, content type, text).
+macro_rules! files {
+    ($($path:literal => $ty:literal),* $(,)?) => { &[$(($path, $ty, include_str!(concat!("../../web", $path)))),*] };
+}
+const FILES: &[(&str, &str, &str)] = files! {
+    "/index.html" => "text/html",
+    "/style.css" => "text/css",
+    "/app.js" => "text/javascript",
+    "/crosshair.js" => "text/javascript",
+    "/vendor/csgo-sharecode/index.js" => "text/javascript",
+    "/vendor/csgo-sharecode/share-code.js" => "text/javascript",
+    "/vendor/csgo-sharecode/crosshair.js" => "text/javascript",
+    "/vendor/csgo-sharecode/crosshair-format.js" => "text/javascript",
+    "/vendor/csgo-sharecode/legacy-crosshair.js" => "text/javascript",
+    "/vendor/csgo-sharecode/match.js" => "text/javascript",
+};
+
+type Resp = Response<std::io::Cursor<Vec<u8>>>;
+
+/// Shared HTTPS client (system TLS: schannel on Windows).
+pub fn http() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .tls_config(ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+        .timeout_connect(Some(std::time::Duration::from_secs(10)))
+        .build()
+        .into()
+}
+
+fn text(s: impl Into<String>, code: u16) -> Resp {
+    Response::from_string(s).with_status_code(code)
+}
+
+fn json(v: serde_json::Value) -> Resp {
+    Response::from_string(v.to_string()).with_header(Header::from_bytes("Content-Type", "application/json").unwrap())
+}
+
+fn api(path: &str, body: &str) -> Resp {
+    let done = |r: Result<(), String>| r.map_or_else(|e| text(e, 400), |_| text("ok", 200));
+    match path {
+        "/api/app" => json(serde_json::json!({ "version": update::VERSION })),
+        "/api/replays" => json(replays::list()),
+        "/api/replays/download" => done(replays::download(body).map_err(String::from)),
+        "/api/downloads" => json(replays::downloads()),
+        "/api/update" => json(update::check()),
+        "/api/update/install" => done(update::install()),
+        p => match p.strip_prefix("/api/replays/") {
+            Some(action) => done(replays::act(action, body).map_err(String::from)),
+            None => text("not found", 404),
+        },
+    }
+}
 
 fn main() {
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     let proxy = event_loop.create_proxy();
-    let server = tiny_http::Server::http(ADDR).expect("port 3417 busy");
+    // Port taken = app already running; a second window would fight over it.
+    let Ok(server) = tiny_http::Server::http(ADDR) else { return };
     let token = cs2::install(PORT);
     let vp = event_loop.create_proxy();
     valorant::watch(move |js| drop(vp.send_event(js)));
 
-    // /api/replays: replay manager. Other POST: CS2 GSI. GET: the page (real origin, so localStorage persists).
     std::thread::spawn(move || {
         for mut req in server.incoming_requests() {
             let mut body = String::new();
             let _ = req.as_reader().read_to_string(&mut body);
-            let url = req.url().to_string();
-            if let Some(api) = url.strip_prefix("/api/replays") {
+            let path = req.url().split('?').next().unwrap_or("/").to_string();
+            let resp = if path.starts_with("/api/") {
                 // Other sites can't send X-AT without a CORS preflight we never answer; Host check stops DNS rebinding.
                 let has = |k: &'static str, v: Option<&str>| req.headers().iter().any(|h| h.field.equiv(k) && v.is_none_or(|v| h.value.as_str() == v));
-                let resp = if !has("X-AT", None) || !has("Host", Some(ADDR)) {
-                    tiny_http::Response::from_string("forbidden").with_status_code(403)
-                } else if api.is_empty() {
-                    tiny_http::Response::from_string(replays::list().to_string())
-                } else {
-                    match replays::act(api.trim_start_matches('/'), &body) {
-                        Ok(()) => tiny_http::Response::from_string("ok"),
-                        Err(e) => tiny_http::Response::from_string(e).with_status_code(400),
-                    }
-                };
-                let _ = req.respond(resp);
-            } else if *req.method() == tiny_http::Method::Post {
-                // Token check drops fake posts; re-serializing means only data, never script, reaches the webview.
+                if has("X-AT", None) && has("Host", Some(ADDR)) { api(&path, &body) } else { text("forbidden", 403) }
+            } else if *req.method() == Method::Post {
+                // CS2 GSI. Token check drops fake posts; re-serializing means only data, never script, reaches the webview.
                 if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&body) {
                     if v["auth"]["token"] == token.as_str() {
                         v.as_object_mut().map(|o| o.remove("auth"));
                         let _ = proxy.send_event(format!("window.gsi&&gsi({v})"));
                     }
                 }
-                let _ = req.respond(tiny_http::Response::empty(200));
+                text("", 200)
             } else {
-                let html = tiny_http::Header::from_bytes("Content-Type", "text/html; charset=utf-8").unwrap();
-                let _ = req.respond(tiny_http::Response::from_string(PAGE).with_header(html));
-            }
+                let path = if path == "/" { "/index.html" } else { &path };
+                match FILES.iter().find(|f| f.0 == path) {
+                    Some((_, ty, data)) => Response::from_string(*data)
+                        .with_header(Header::from_bytes("Content-Type", format!("{ty}; charset=utf-8")).unwrap()),
+                    None => text("not found", 404),
+                }
+            };
+            let _ = req.respond(resp);
         }
     });
 
     let window = WindowBuilder::new()
         .with_title("All Tracker")
-        .with_inner_size(tao::dpi::LogicalSize::new(1180.0, 780.0))
+        .with_inner_size(tao::dpi::LogicalSize::new(1240.0, 800.0))
         .with_min_inner_size(tao::dpi::LogicalSize::new(380.0, 600.0))
         .build(&event_loop)
         .unwrap();
 
-    let builder = WebViewBuilder::new().with_url(format!("http://{ADDR}/"));
+    let builder = WebViewBuilder::new().with_url(format!("http://{ADDR}/")).with_background_color((10, 10, 10, 255));
     #[cfg(not(target_os = "linux"))]
     let webview = builder.build(&window).unwrap();
     #[cfg(target_os = "linux")]

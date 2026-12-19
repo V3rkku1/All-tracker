@@ -1,41 +1,48 @@
 # All Tracker
 
-iPhone-style stats tracker for CS2, Valorant and Deadlock. One file: `index.html`.
+Stats tracker for CS2, Valorant and Deadlock. Windows desktop app (Rust) with a plain HTML/JS UI in `web/`.
 
-- **CS2**: [Leetify](https://leetify.com/app/developer) public API (free key).
-- **Valorant**: [HenrikDev](https://docs.henrikdev.xyz) API (free key). Post-game only.
-- **Deadlock**: [deadlock-api.com](https://deadlock-api.com) (no key).
-
-Open `index.html`, tap ⚙︎, add IDs/keys. Page polls every 60s and pops a toast when a new match lands.
-On iPhone: host it (e.g. GitHub Pages), open in Safari, Share → Add to Home Screen.
+- **CS2**: [Leetify](https://leetify.com/app/developer) public API (free key). Links to Leetify, csstats.gg, tracker.gg.
+- **Valorant**: [HenrikDev](https://docs.henrikdev.xyz) API (free key). Links to tracker.gg, op.gg.
+- **Deadlock**: [deadlock-api.com](https://deadlock-api.com) (no key). Links to Statlocker, deadlocktracker.gg, tracklock.gg.
 
 ![UI](docs/ui.png)
 
-## Live tracking
+## Features
 
-| Game | Live in browser | Live in PC app |
-|---|---|---|
-| CS2 | no | yes: Game State Integration (map, score, K/D/A, HP, money, MVPs) |
-| Valorant | no | yes: Riot Client local API (map, queue, round score; K/D after match) |
-| Deadlock | yes, if your match is in the top ~200 live games (API limit) | same |
+- Overview dashboard and session tracker (resets at a chosen hour).
+- Player lookup for teammates and enemies: click any name on a scoreboard, or search in Players. Compare with yourself.
+- Live tracking: CS2 via Game State Integration, Valorant via the Riot Client local API, Deadlock via the active-matches API.
+- Replay manager: download Deadlock replays by match ID or any `replay*.valve.net` link (CS2 share links from Leetify/Steam), list, launch, copy the `playdemo` console command, rename, delete.
+- Tools: crosshair studio (CS2 `CS…` and legacy `CSGO-…` codes, Valorant `0;P;…` codes, live preview, saved library) and a sensitivity converter (cm/360, eDPI).
+- Settings, data export/import, auto updater.
+- Keyboard: `Ctrl+K` or `/` command palette, `1`–`8` pages, `R` refresh.
 
-## PC app (Rust)
+![Crosshair](docs/crosshair.png)
 
-`desktop/` wraps `index.html` in a native window (wry: WebView2 on Windows).
+## Install
+
+Download `AllTracker-x.y.z-setup.exe` from Releases. Per-user install, no admin. The app checks for updates and installs them silently.
+On first start it finds every CS2 install through Steam and writes `gamestate_integration_alltracker.cfg`. Restart CS2 once.
+
+## Build
 
 ```
 cd desktop
 cargo build --release
 ```
 
-Run `desktop/target/release/all-tracker(.exe)`. On start it finds every CS2 install through Steam
-and writes `gamestate_integration_alltracker.cfg` with a random auth token. Restart CS2 once after first run.
-The app listens on `127.0.0.1:3417` and ignores posts without the token.
+The `web/` files are embedded into the exe at compile time. The app serves them on `127.0.0.1:3417`.
+`/api/*` needs an `X-AT` header and the right Host; GSI posts need the token.
 
-### Replay manager
+Installer (needs NSIS): `makensis /DVERSION=0.2.0 installer/setup.nsi`.
 
-Replays tab (PC app only) lists `.dem` files from CS2 (`game/csgo`, `game/csgo/replays`) and Deadlock
-(`game/citadel`, `game/citadel/replays`) in every Steam library. Search, filter by game, sort by name/size/date, play, rename, show in folder, delete.
-Play launches the game with `+playdemo`; close the game first. Valorant keeps no replay files.
+## Release
+
+1. Bump `version` in `desktop/Cargo.toml` and commit.
+2. `git tag v0.2.0 && git push origin v0.2.0`.
+
+`.github/workflows/release.yml` checks the tag matches the Cargo version, builds on Windows, makes the setup and publishes the GitHub release.
+The updater reads `releases/latest` of this repo, so the repo must be public for updates to work.
 
 ![Replays](docs/replays.png)

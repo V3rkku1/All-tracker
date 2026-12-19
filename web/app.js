@@ -1,0 +1,736 @@
+// All Tracker UI. Hash router + stale-while-revalidate cache; every page renders from cache first, then refreshes.
+// skipped: framework, virtual DOM, state lib. Pages are functions returning HTML; events use delegation via data-act.
+import { crosshairTool } from './crosshair.js';
+
+// ---------- helpers
+export const $ = (s, r = document) => r.querySelector(s);
+export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const ICONS = {
+  play: '<path d="M8 5.5v13l10-6.5z"/>', copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>',
+  folder: '<path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  download: '<path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/>', refresh: '<path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/>',
+  ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  terminal: '<path d="m5 7 5 5-5 5M12 18h7"/>', save: '<path d="M5 3h11l3 3v15H5zM8 3v6h8V3M8 21v-7h8v7"/>', upload: '<path d="M12 20V8m0 0-4 4m4-4 4 4M5 4h14"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+};
+export const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+export const ib = (n, act, title, extra = '') => `<button class="ib" data-act="${act}" title="${title}" aria-label="${title}" ${extra}>${icon(n)}</button>`;
+const ago = t => { const s = (Date.now() - t) / 1e3; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : Math.floor(s / 86400) + 'd ago'; };
+const date = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const f = (v, d = 0) => (v == null || Number.isNaN(+v) ? '—' : (+v).toFixed(d));
+const kd = (k, d) => f(k / Math.max(d, 1), 2);
+const sum = (a, fn) => a.reduce((s, x) => s + (fn(x) || 0), 0);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+export function toast(msg, opt = {}) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (opt.bad ? ' bad' : '');
+  el.innerHTML = esc(msg) + (opt.action ? ` <button class="btn" style="margin-left:10px;height:26px">${esc(opt.action.label)}</button>` : '');
+  if (opt.action) el.querySelector('button').onclick = () => { opt.action.fn(); el.remove(); };
+  const box = $('#toasts'); box.append(el); while (box.children.length > 3) box.firstChild.remove();
+  setTimeout(() => el.remove(), opt.ms || 3800);
+}
+export async function copy(text, msg = 'Copied') {
+  try { await navigator.clipboard.writeText(text); toast(msg); }
+  catch { prompt('Copy:', text); }
+}
+
+// ---------- settings
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valRegion: 'eu', henrikKey: '', dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true };
+export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
+export const saveS = () => localStorage.setItem('at2', JSON.stringify(S));
+
+// ---------- network + cache
+export const isApp = location.host === '127.0.0.1:3417';
+export const api = (path, body) => fetch('/api' + path, { method: body ? 'POST' : 'GET', headers: { 'X-AT': '1' }, body: body && JSON.stringify(body) })
+  .then(async r => { if (!r.ok) throw new Error(await r.text()); return (r.headers.get('content-type') || '').includes('json') ? r.json() : r.text(); });
+async function get(url, headers) {
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(20000) });
+  if (r.status === 401 || r.status === 403) throw new Error('API key rejected (' + r.status + ')');
+  if (r.status === 404) throw new Error('Not found');
+  if (r.status === 429) throw new Error('Rate limited, try again in a minute');
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+const mem = {}, inflight = {};
+function cget(k) {
+  if (mem[k]) return mem[k];
+  try { const v = JSON.parse(localStorage.getItem('c:' + k)); if (v) return (mem[k] = v); } catch { /* corrupt entry: refetch */ }
+  return null;
+}
+function cset(k, data, persist) {
+  mem[k] = { t: Date.now(), data };
+  if (!persist) return;
+  try { localStorage.setItem('c:' + k, JSON.stringify(mem[k])); }
+  catch { clearCache(); } // quota full: cache is disposable
+}
+function clearCache() { Object.keys(localStorage).filter(k => k.startsWith('c:')).forEach(k => localStorage.removeItem(k)); }
+function fetchC(k, fn, ttl, persist = true, force = false) {
+  const c = cget(k);
+  if (!force && c && Date.now() - c.t < ttl * 1e3) return Promise.resolve(c.data);
+  return (inflight[k] ??= fn().then(d => (cset(k, d, persist), d)).finally(() => delete inflight[k]));
+}
+// Paint from cache instantly, then again with fresh data. Returns false if nothing could be shown.
+async function swr(ctx, k, fn, ttl, paint, persist = true) {
+  const c = cget(k);
+  if (c) paint(c.data);
+  if (c && Date.now() - c.t < ttl * 1e3) return markSync(c.t);
+  try { const d = await fetchC(k, fn, ttl, persist, !!c); if (ctx.alive()) { paint(d); markSync(Date.now()); } }
+  catch (e) { if (!ctx.alive()) return; if (c) { toast('Refresh failed: ' + e.message, { bad: true }); markSync(c.t); } else paintErr(e); }
+}
+let lastSync = 0;
+const markSync = t => { lastSync = t; syncText(); };
+const syncText = () => { $('#sync').textContent = lastSync ? 'synced ' + ago(lastSync) : ''; $('#refreshBtn').hidden = !/^#\/(cs2|valorant|deadlock|p\/.*)?$|^$/.test(location.hash); };
+setInterval(syncText, 5000);
+function paintErr(e) {
+  view().innerHTML = `<div class="panel empty"><div class="err">${esc(e.message)}</div><a class="btn" href="#/settings">Check settings</a></div>`;
+}
+
+// ---------- games + trackers
+const LEET = 'https://api-public.cs-prod.leetify.com', HEN = 'https://api.henrikdev.xyz/valorant', DLA = 'https://api.deadlock-api.com/v1';
+export const GAMES = { cs2: { name: 'CS2', c: 'var(--cs2)' }, valorant: { name: 'Valorant', c: 'var(--valorant)' }, deadlock: { name: 'Deadlock', c: 'var(--deadlock)' } };
+const id3 = v => { v = String(v).trim(); return /^\d{17}$/.test(v) ? String(BigInt(v) - 76561197960265728n) : v; };
+const steam64 = v => /^\d{17}$/.test(v) ? v : String(BigInt(v) + 76561197960265728n);
+const TRACKERS = {
+  cs2: { leetify: ['Leetify', id => `https://leetify.com/app/profile/${id}`], csstats: ['csstats.gg', id => `https://csstats.gg/player/${id}`], trackergg: ['tracker.gg', id => `https://tracker.gg/cs2/profile/steam/${id}/overview`] },
+  valorant: { trackergg: ['tracker.gg', id => `https://tracker.gg/valorant/profile/riot/${encodeURIComponent(id)}/overview`], opgg: ['op.gg', id => `https://op.gg/valorant/profile/${encodeURIComponent(id.replace('#', '-'))}`] },
+  deadlock: { statlocker: ['Statlocker', id => `https://statlocker.gg/profile/${id3(id)}`], dltracker: ['Deadlock Tracker', id => `https://deadlocktracker.gg/player/${id3(id)}`], tracklock: ['Tracklock', id => `https://tracklock.gg/players/${id3(id)}`] },
+};
+const trackerKey = { cs2: 'trackCs2', valorant: 'trackVal', deadlock: 'trackDl' };
+const tracker = (g, id) => { const t = TRACKERS[g][S[trackerKey[g]]] || Object.values(TRACKERS[g])[0]; return { name: t[0], url: t[1](id) }; };
+const myId = g => ({ cs2: S.cs2Id, valorant: S.valName, deadlock: S.dlId })[g];
+const ready = g => ({ cs2: S.cs2Id && S.leetifyKey, valorant: S.valName.includes('#') && S.henrikKey, deadlock: S.dlId })[g];
+
+let heroes;
+const heroMap = () => (heroes ??= get('https://assets.deadlock-api.com/v2/heroes').then(a => Object.fromEntries(a.map(h => [h.id, h.name]))).catch(() => ({})));
+const fmtLeet = r => r == null ? '—' : ((Math.abs(r) < 1 ? r * 100 : r) >= 0 ? '+' : '') + (Math.abs(r) < 1 ? r * 100 : r).toFixed(2);
+
+// Each provider returns one normalized shape:
+// profile: { name, avatar, rank, rankSub, tiles:[[label,value,unit,sub]], trend:{label,values}, matches:[{id,t,res,title,sub,k,d,a,score,stat}], mates:[{id,name,n}] }
+// match:   { title, sub, teams:[{name,score,won,players:[{id,name,sub,cols:[]}]}], cols:[], link, replay }
+const P = {
+  cs2: {
+    async profile(id) {
+      const h = { Authorization: 'Bearer ' + S.leetifyKey };
+      const [p, ms] = await Promise.all([get(`${LEET}/v3/profile?steam64_id=${id}`, h), get(`${LEET}/v3/profile/matches?steam64_id=${id}`, h).catch(() => null)]);
+      const names = {};
+      const matches = ms?.length ? ms.slice(0, 30).map(m => {
+        m.stats.forEach(s => (names[s.steam64_id] = s.name));
+        const me = m.stats.find(s => s.steam64_id === id) || {}, mine = m.team_scores.find(t => t.team_number === me.initial_team_number)?.score, theirs = m.team_scores.find(t => t.team_number !== me.initial_team_number)?.score;
+        return { id: m.id, t: Date.parse(m.finished_at), res: mine > theirs ? 'W' : mine < theirs ? 'L' : 'T', title: (m.map_name || '').replace(/^de_/, ''), sub: m.data_source,
+          k: me.total_kills, d: me.total_deaths, a: me.total_assists, score: `${mine ?? '?'}:${theirs ?? '?'}`, stat: fmtLeet(me.leetify_rating), raw: me.leetify_rating,
+          adr: me.total_damage / Math.max(me.rounds_count, 1), hs: me.total_hs_kills / Math.max(me.total_kills, 1) };
+      }) : (p.recent_matches || []).map(m => ({ id: m.id, t: Date.parse(m.finished_at), res: m.outcome === 'win' ? 'W' : m.outcome === 'loss' ? 'L' : 'T', title: (m.map_name || '').replace(/^de_/, ''),
+        sub: m.data_source, score: (m.score || []).join(':'), stat: fmtLeet(m.leetify_rating), raw: m.leetify_rating, rank: m.rank_type === 'premier' ? m.rank : null }));
+      const n = matches.filter(m => m.k != null), wr = p.winrate > 1 ? p.winrate : p.winrate * 100;
+      return {
+        name: p.name, rank: p.ranks?.premier ? p.ranks.premier.toLocaleString() : 'Unranked', rankSub: `Premier · Faceit ${p.ranks?.faceit ?? '—'}`,
+        tiles: [['Premier', p.ranks?.premier?.toLocaleString() ?? '—', '', 'Faceit lvl ' + (p.ranks?.faceit ?? '—')], ['Leetify', fmtLeet(p.ranks?.leetify), '', 'rating'],
+          ['K/D', n.length ? kd(sum(n, m => m.k), sum(n, m => m.d)) : '—', '', `last ${n.length}`], ['ADR', n.length ? f(sum(n, m => m.adr) / n.length) : '—', '', `last ${n.length}`],
+          ['HS', n.length ? f(sum(n, m => m.hs) / n.length * 100) : '—', '%', 'of kills'], ['Win rate', f(wr), '%', `${p.total_matches ?? '—'} matches`],
+          ['Aim', f(p.rating?.aim), '', 'Leetify'], ['Utility', f(p.rating?.utility), '', 'Leetify']],
+        trend: { label: 'Leetify rating', values: matches.map(m => m.raw).filter(v => v != null).reverse() },
+        matches, mates: (p.recent_teammates || []).slice(0, 8).map(t => ({ id: t.steam64_id, name: names[t.steam64_id] || t.steam64_id, n: t.recent_matches_count })),
+      };
+    },
+    async match(id) {
+      const m = await get(`${LEET}/v2/matches/${id}`, { Authorization: 'Bearer ' + S.leetifyKey });
+      const teams = [...new Set(m.stats.map(s => s.initial_team_number))].map(tn => {
+        const score = m.team_scores.find(t => t.team_number === tn)?.score, other = m.team_scores.find(t => t.team_number !== tn)?.score;
+        return { name: `Team ${tn === 2 ? 'A' : 'B'}`, score, won: score > other, players: m.stats.filter(s => s.initial_team_number === tn).sort((a, b) => b.leetify_rating - a.leetify_rating).map(s => ({
+          id: s.steam64_id, name: s.name, cols: [s.total_kills, s.total_deaths, s.total_assists, f(s.total_damage / Math.max(s.rounds_count, 1)), f(s.total_hs_kills / Math.max(s.total_kills, 1) * 100) + '%', s.mvps, fmtLeet(s.leetify_rating)] })) };
+      });
+      return { title: (m.map_name || '').replace(/^de_/, ''), sub: `${date(Date.parse(m.finished_at))} · ${m.data_source}${m.has_banned_player ? ' · banned player' : ''}`, teams,
+        cols: ['K', 'D', 'A', 'ADR', 'HS', 'MVP', 'Rating'], link: { name: 'Leetify', url: `https://leetify.com/app/match-details/${m.id}` } };
+    },
+  },
+  valorant: {
+    async profile(nt) {
+      const [n, t] = nt.split('#').map(encodeURIComponent), h = { Authorization: S.henrikKey };
+      const acc = await get(`${HEN}/v1/account/${n}/${t}`, h).then(r => r.data);
+      const reg = acc.region || S.valRegion;
+      const [mmr, ms, hist] = await Promise.all([get(`${HEN}/v2/mmr/${reg}/${n}/${t}`, h).catch(() => ({})), get(`${HEN}/v3/matches/${reg}/${n}/${t}?size=10`, h), get(`${HEN}/v1/mmr-history/${reg}/${n}/${t}`, h).catch(() => ({}))]);
+      const me = nt.toLowerCase(), names = {};
+      const matches = (ms.data || []).map(g => {
+        cset('valmatch:' + g.metadata.matchid, g, false);
+        const p = g.players.all_players.find(p => `${p.name}#${p.tag}`.toLowerCase() === me) || { stats: {} }, team = g.teams?.[p.team?.toLowerCase()] || {}, r = g.metadata.rounds_played || 1;
+        g.players.all_players.forEach(x => { if (x.puuid !== p.puuid && x.team === p.team) names[`${x.name}#${x.tag}`] = (names[`${x.name}#${x.tag}`] || 0) + 1; });
+        return { id: g.metadata.matchid, t: g.metadata.game_start * 1000, res: team.has_won ? 'W' : team.has_won === false ? (team.rounds_won === team.rounds_lost ? 'T' : 'L') : 'T', title: `${g.metadata.map} · ${p.character}`,
+          sub: g.metadata.mode, k: p.stats.kills, d: p.stats.deaths, a: p.stats.assists, score: `${team.rounds_won ?? '?'}:${team.rounds_lost ?? '?'}`, acs: p.stats.score / r, stat: f(p.stats.score / r),
+          adr: p.damage_made / r, shots: [p.stats.headshots, p.stats.bodyshots, p.stats.legshots], card: p.assets?.card?.small };
+      });
+      const c = mmr.data?.current_data || {}, sh = [0, 1, 2].map(i => sum(matches, m => m.shots[i]));
+      const elo = (hist.data || []).map(x => x.elo).reverse();
+      return {
+        name: `${acc.name}#${acc.tag}`, avatar: acc.card?.small || matches[0]?.card, rank: c.currenttierpatched || 'Unranked', rankSub: c.ranking_in_tier != null ? `${c.ranking_in_tier} RR · level ${acc.account_level}` : `level ${acc.account_level}`,
+        tiles: [['Rank', c.currenttierpatched || 'Unranked', '', c.ranking_in_tier != null ? c.ranking_in_tier + ' RR' : ''], ['Peak', mmr.data?.highest_rank?.patched_tier || '—', '', 'all time'],
+          ['K/D', kd(sum(matches, m => m.k), sum(matches, m => m.d)), '', `last ${matches.length}`], ['ACS', f(sum(matches, m => m.acs) / Math.max(matches.length, 1)), '', `last ${matches.length}`],
+          ['ADR', f(sum(matches, m => m.adr) / Math.max(matches.length, 1)), '', `last ${matches.length}`], ['HS', f(sh[0] / Math.max(sh[0] + sh[1] + sh[2], 1) * 100), '%', 'of hits'],
+          ['Win rate', f(matches.filter(m => m.res === 'W').length / Math.max(matches.length, 1) * 100), '%', `last ${matches.length}`], ['Last game', c.mmr_change_to_last_game != null ? (c.mmr_change_to_last_game > 0 ? '+' : '') + c.mmr_change_to_last_game : '—', 'RR', 'rank change']],
+        trend: elo.length > 1 ? { label: 'Rank rating', values: elo } : { label: 'ACS', values: matches.map(m => m.acs).reverse() },
+        matches, rr: (hist.data || []).map(x => ({ t: x.date_raw * 1000, d: x.mmr_change_to_last_game })),
+        mates: Object.entries(names).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id, n]) => ({ id, name: id, n })),
+      };
+    },
+    async match(id) {
+      const g = cget('valmatch:' + id)?.data || (await get(`${HEN}/v2/match/${id}`, { Authorization: S.henrikKey })).data;
+      const r = g.metadata.rounds_played || 1;
+      const teams = ['red', 'blue'].filter(t => g.teams?.[t]).map(t => ({ name: t === 'red' ? 'Attackers start' : 'Defenders start', score: g.teams[t].rounds_won, won: g.teams[t].has_won,
+        players: g.players.all_players.filter(p => p.team.toLowerCase() === t).sort((a, b) => b.stats.score - a.stats.score).map(p => ({
+          id: `${p.name}#${p.tag}`, name: `${p.name}#${p.tag}`, sub: p.character,
+          cols: [p.currenttier_patched || '—', p.stats.kills, p.stats.deaths, p.stats.assists, f(p.stats.score / r), f(p.damage_made / r), f(p.stats.headshots / Math.max(p.stats.headshots + p.stats.bodyshots + p.stats.legshots, 1) * 100) + '%'] })) }));
+      return { title: g.metadata.map, sub: `${date(g.metadata.game_start * 1000)} · ${g.metadata.mode} · ${g.metadata.cluster || ''}`, teams, cols: ['Rank', 'K', 'D', 'A', 'ACS', 'ADR', 'HS'],
+        link: { name: 'tracker.gg', url: `https://tracker.gg/valorant/match/${id}` } };
+    },
+  },
+  deadlock: {
+    async profile(raw) {
+      const id = id3(raw);
+      const [hist, prof, rank, hm] = await Promise.all([get(`${DLA}/players/${id}/match-history`), get(`${DLA}/players/steam?account_ids=${id}`).catch(() => []), get(`${DLA}/players/${id}/rank`).catch(() => null), heroMap()]);
+      const p = prof[0] || {}, m = hist.slice(0, 30);
+      const matches = m.map(x => ({ id: x.match_id, t: x.start_time * 1000, res: x.player_team === x.match_result ? 'W' : 'L', title: hm[x.hero_id] || 'Hero ' + x.hero_id, sub: `${Math.round(x.match_duration_s / 60)} min`,
+        k: x.player_kills, d: x.player_deaths, a: x.player_assists, score: (x.net_worth / 1000).toFixed(1) + 'k', stat: f(x.net_worth / (x.match_duration_s / 60)), spm: x.net_worth / (x.match_duration_s / 60), hero: x.hero_id }));
+      const heroCount = {}; matches.forEach(x => (heroCount[x.title] = (heroCount[x.title] || 0) + 1));
+      const main = Object.entries(heroCount).sort((a, b) => b[1] - a[1])[0];
+      return {
+        name: p.personaname || 'Player ' + id, avatar: p.avatarmedium, rank: main ? main[0] : '—', rankSub: `${hist.length} matches tracked`,
+        tiles: [['K/D', kd(sum(matches, x => x.k), sum(matches, x => x.d)), '', `last ${matches.length}`], ['KDA', f((sum(matches, x => x.k) + sum(matches, x => x.a)) / Math.max(sum(matches, x => x.d), 1), 2), '', `last ${matches.length}`],
+          ['Win rate', f(matches.filter(x => x.res === 'W').length / Math.max(matches.length, 1) * 100), '%', `last ${matches.length}`], ['Souls/min', f(sum(matches, x => x.spm) / Math.max(matches.length, 1)), '', 'average'],
+          ['Main', main ? main[0] : '—', '', main ? `${main[1]} of last ${matches.length}` : ''], ['Badge', rank?.rank ? `${rank.rank}.${rank.subrank}` : '—', '', 'ranked']],
+        trend: { label: 'Souls per minute', values: matches.map(x => x.spm).reverse() }, matches, mates: [],
+      };
+    },
+    async match(id) {
+      const [md, hm] = await Promise.all([get(`${DLA}/matches/${id}/metadata`), heroMap()]);
+      const mi = md.match_info || md;
+      const names = Object.fromEntries((await get(`${DLA}/players/steam?account_ids=${mi.players.map(p => p.account_id).join(',')}`).catch(() => [])).map(p => [p.account_id, p.personaname]));
+      const min = mi.duration_s / 60;
+      const teams = [0, 1].map(t => ({ name: `Team ${t + 1}`, won: mi.winning_team === t, score: (sum(mi.players.filter(p => p.team === t), p => p.net_worth) / 1000).toFixed(0) + 'k',
+        players: mi.players.filter(p => p.team === t).sort((a, b) => b.net_worth - a.net_worth).map(p => ({ id: String(p.account_id), name: names[p.account_id] || 'Player ' + p.account_id, sub: hm[p.hero_id] || 'Hero ' + p.hero_id,
+          cols: [p.kills, p.deaths, p.assists, (p.net_worth / 1000).toFixed(1) + 'k', f(p.net_worth / min), p.last_hits, p.level] })) }));
+      return { title: `Match ${id}`, sub: `${date(mi.start_time * 1000)} · ${Math.round(min)} min`, teams, cols: ['K', 'D', 'A', 'Souls', 'SPM', 'LH', 'Lvl'],
+        link: { name: 'Statlocker', url: `https://statlocker.gg/match/${id}` }, replay: { game: 'deadlock', id } };
+    },
+  },
+};
+
+// ---------- rendering pieces
+const view = () => $('#view');
+function head(title, crumbs = [], accent = 'var(--txt)') {
+  $('#title').textContent = title;
+  $('#crumb').innerHTML = crumbs.map(([t, h]) => h ? `<a href="${h}">${esc(t)}</a>` : esc(t)).join(' / ');
+  document.documentElement.style.setProperty('--accent', accent);
+  document.title = title + ' · All Tracker';
+}
+const readouts = tiles => `<div class="readouts" style="--n:${tiles.length % 4 === 0 || tiles.length > 6 ? 4 : tiles.length % 3 === 0 ? 3 : Math.min(tiles.length, 4)}">${tiles.map(([k, v, u, s]) => `<div class="ro"><div class="k">${esc(k)}</div><div><div class="v">${esc(v)}${u ? `<small>${esc(u)}</small>` : ''}</div>${s ? `<div class="s">${esc(s)}</div>` : ''}</div></div>`).join('')}</div>`;
+const formStrip = ms => `<div class="form" title="Oldest to newest">${ms.slice(0, 20).reverse().map(m => `<i class="${m.res}"></i>`).join('')}</div>`;
+function spark(vals) {
+  if (vals.length < 2) return '<div class="dim mono" style="font-size:12px;padding:18px 0">Not enough matches yet</div>';
+  const w = 600, h = 56, lo = Math.min(...vals), hi = Math.max(...vals), sy = v => h - 4 - ((v - lo) / (hi - lo || 1)) * (h - 8), sx = i => (i / (vals.length - 1)) * w;
+  const d = vals.map((v, i) => `${i ? 'L' : 'M'}${sx(i).toFixed(1)} ${sy(v).toFixed(1)}`).join('');
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><line x1="0" x2="${w}" y1="${sy(avg)}" y2="${sy(avg)}"/><path class="ar" d="${d}L${w} ${h}L0 ${h}Z"/><path class="ln" d="${d}" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function matchTable(g, ms, statLabel) {
+  if (!ms.length) return '<div class="panel empty">No matches yet</div>';
+  return `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th></th><th>Match</th><th class="hide-s">Mode</th><th class="r">Score</th><th class="r">K / D / A</th><th class="r">${statLabel}</th><th class="r hide-s">When</th></tr></thead><tbody>
+    ${ms.map(m => `<tr class="click" data-href="#/${g}/match/${encodeURIComponent(m.id)}"><td class="res"><i class="${m.res}"></i></td><td class="main">${esc(m.title)}</td><td class="mut hide-s">${esc(m.sub)}</td>
+      <td class="r mono">${esc(m.score)}</td><td class="r mono">${m.k ?? '—'} / ${m.d ?? '—'} / ${m.a ?? '—'}</td><td class="r mono">${esc(m.stat)}</td><td class="r dim hide-s">${ago(m.t)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+const statLabel = { cs2: 'Rating', valorant: 'ACS', deadlock: 'SPM' };
+
+// ---------- pages
+function setupNeeded(g) {
+  return `<div class="panel empty"><div>${GAMES[g].name} account not set up.</div><div class="hint" style="margin-top:6px">${{ cs2: 'Needs your Steam64 ID and a free Leetify API key.', valorant: 'Needs your Riot ID (name#tag) and a free HenrikDev API key.', deadlock: 'Needs your Steam ID. No key required.' }[g]}</div><a class="btn pri" href="#/settings">Open settings</a></div>`;
+}
+
+function gamePage(ctx, g, rawId, me) {
+  const id = rawId && decodeURIComponent(rawId);
+  head(me ? GAMES[g].name : 'Player', me ? [['Games'], [GAMES[g].name]] : [['Players', '#/players'], [GAMES[g].name]], GAMES[g].c);
+  if (me && !ready(g)) return (view().innerHTML = setupNeeded(g));
+  if (!me && g !== 'deadlock' && !ready(g)) return (view().innerHTML = setupNeeded(g));
+  view().innerHTML = `<div class="prof"><div class="av"></div><div><div class="skel" style="width:180px;height:18px"></div></div></div><div class="readouts">${'<div class="ro"><div class="skel" style="width:60%"></div></div>'.repeat(6)}</div>`;
+  if (!me) remember(g, id);
+  return swr(ctx, `prof:${g}:${id}`, () => P[g].profile(id), me ? S.refresh : 300, d => {
+    if (me) checkNew(g, d);
+    const tr = tracker(g, g === 'cs2' ? id : g === 'deadlock' ? id : d.name);
+    view().innerHTML = `
+      <div class="prof">${d.avatar ? `<img class="av" src="${esc(d.avatar)}" alt="">` : '<div class="av"></div>'}
+        <div><div class="name">${esc(d.name)}</div><div class="meta">${esc(d.rankSub)}</div></div>
+        <div class="acts">${me ? '' : `<button class="btn" data-act="compare" data-g="${g}" data-id="${esc(id)}">Compare with me</button>`}<a class="btn" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(tr.name)}</a></div></div>
+      ${readouts(d.tiles)}
+      <div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">${esc(d.trend.label)} · trend</span></div>${spark(d.trend.values)}</div>
+        <div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Form · last ${Math.min(d.matches.length, 20)}</span><span class="mono mut" style="font-size:12px">${d.matches.slice(0, 20).filter(m => m.res === 'W').length}W ${d.matches.slice(0, 20).filter(m => m.res === 'L').length}L</span></div>${formStrip(d.matches)}</div></div>
+      <div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard</span></div>
+      ${matchTable(g, d.matches, statLabel[g])}
+      ${d.mates?.length ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} ${esc(m.name)} <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : ''}`;
+  });
+}
+
+function matchPage(ctx, g, rawId) {
+  const id = decodeURIComponent(rawId);
+  head('Match', [['Games'], [GAMES[g].name, '#/' + g], ['Match']], GAMES[g].c);
+  if (g !== 'deadlock' && !ready(g)) return (view().innerHTML = setupNeeded(g));
+  view().innerHTML = '<div class="panel pad"><div class="skel" style="width:40%"></div></div>';
+  const mine = String(myId(g) || '').toLowerCase(), mine3 = g === 'deadlock' && myId(g) ? id3(myId(g)) : '';
+  return swr(ctx, `match:${g}:${id}`, () => P[g].match(id), 86400, d => {
+    head(d.title, [['Games'], [GAMES[g].name, '#/' + g], ['Match']], GAMES[g].c);
+    view().innerHTML = `
+      <div class="row-flex" style="margin-bottom:16px"><span class="mono mut">${esc(d.sub)}</span><span class="grow"></span>
+        ${d.replay && isApp ? `<button class="btn" data-act="dl-match" data-id="${esc(d.replay.id)}">${icon('download')} Download replay</button>` : ''}
+        ${d.link ? `<a class="btn" href="${esc(d.link.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(d.link.name)}</a>` : ''}</div>
+      ${d.teams.map(t => `<div class="sec"><span class="label">${esc(t.name)} <span class="${t.won ? 'w' : 'l'}" style="margin-left:8px">${t.won ? 'WIN' : 'LOSS'}</span></span><span class="mono" style="font-size:18px">${esc(t.score ?? '')}</span></div>
+        <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Player</th>${d.cols.map(c => `<th class="r">${esc(c)}</th>`).join('')}<th></th></tr></thead><tbody>
+        ${t.players.map(p => { const isMe = p.id.toLowerCase() === mine || p.id === mine3; return `<tr class="click${isMe ? ' me' : ''}" data-href="#/p/${g}/${encodeURIComponent(p.id)}" title="Look up ${esc(p.name)}">
+          <td class="main">${esc(p.name)}${p.sub ? ` <span class="dim">· ${esc(p.sub)}</span>` : ''}${isMe ? ' <span class="tag">you</span>' : ''}</td>${p.cols.map(c => `<td class="r mono">${esc(c)}</td>`).join('')}<td class="r dim">${icon('search').replace('<svg', '<svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:1.6"')}</td></tr>`; }).join('')}
+        </tbody></table></div>`).join('')}`;
+  });
+}
+
+const RECENT = 'atRecent';
+function remember(g, id) {
+  const r = JSON.parse(localStorage.getItem(RECENT) || '[]').filter(x => !(x.g === g && x.id === id));
+  localStorage.setItem(RECENT, JSON.stringify([{ g, id }, ...r].slice(0, 12)));
+}
+function guessGame(q) {
+  if (q.includes('#')) return 'valorant';
+  if (/steamcommunity\.com\/profiles\/(\d{17})/.test(q) || /^\d{17}$/.test(q)) return null; // CS2 or Deadlock: ask
+  if (/^\d{5,10}$/.test(q)) return 'deadlock';
+  return 'deadlock'; // names: only Deadlock has a name search
+}
+function playersPage(ctx) {
+  head('Players', [['Library'], ['Players']]);
+  const recent = JSON.parse(localStorage.getItem(RECENT) || '[]');
+  const g0 = sessionStorage.getItem('atPg') || 'cs2';
+  view().innerHTML = `
+    <div class="panel pad"><div class="row-flex">
+      <div class="seg" id="pg">${Object.entries(GAMES).map(([g, x]) => `<button data-g="${g}" class="${g === g0 ? 'on' : ''}">${x.name}</button>`).join('')}</div>
+      <input class="in grow" id="pq" placeholder="Steam64 ID, profile URL, name#tag or Deadlock name" autofocus>
+      <button class="btn pri" data-act="lookup">${icon('search')} Look up</button></div>
+      <div class="hint" style="margin-top:10px">CS2: Steam64 ID or steamcommunity.com/profiles/… link. Valorant: name#tag. Deadlock: Steam ID or player name. Teammates and enemies: open any match and click a player.</div>
+      <div id="pres"></div></div>
+    ${recent.length ? `<div class="sec"><span class="label">Recent lookups</span><button class="btn" data-act="clear-recent">Clear</button></div>
+      <div class="panel tbl-wrap"><table class="tbl"><tbody>${recent.map(r => `<tr class="click" data-href="#/p/${r.g}/${encodeURIComponent(r.id)}"><td style="width:110px"><span class="tag gtag" style="--c:${GAMES[r.g].c}">${GAMES[r.g].name}</span></td><td class="main mono">${esc(r.id)}</td><td class="r dim">${icon('search').replace('<svg', '<svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:1.6"')}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+  $('#pg').onclick = e => { const g = e.target.dataset.g; if (!g) return; sessionStorage.setItem('atPg', g); $('#pg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target)); };
+  $('#pq').onkeydown = e => e.key === 'Enter' && lookup();
+}
+async function lookup(q = $('#pq')?.value.trim(), g = sessionStorage.getItem('atPg') || 'cs2') {
+  if (!q) return;
+  const url = q.match(/(\d{17})/);
+  if (q.includes('#')) g = 'valorant';
+  if (g === 'valorant') return q.includes('#') ? go(`#/p/valorant/${encodeURIComponent(q)}`) : toast('Valorant needs name#tag', { bad: true });
+  if (url) return go(`#/p/${g}/${url[1]}`);
+  if (g === 'cs2') return toast('CS2 lookup needs a Steam64 ID or profile link', { bad: true });
+  if (/^\d+$/.test(q)) return go(`#/p/deadlock/${q}`);
+  const box = $('#pres');
+  if (box) box.innerHTML = '<div class="skel" style="margin-top:14px;width:30%"></div>';
+  try {
+    const res = await get(`${DLA}/players/steam-search?search_query=${encodeURIComponent(q)}&limit=12`);
+    if (box) box.innerHTML = res.length ? `<table class="tbl" style="margin-top:12px"><tbody>${res.map(p => `<tr class="click" data-href="#/p/deadlock/${p.account_id}"><td style="width:40px"><img src="${esc(p.avatar)}" width="24" height="24" style="border-radius:4px;display:block" alt=""></td><td class="main">${esc(p.personaname)}</td><td class="mono dim">${p.account_id}</td></tr>`).join('')}</tbody></table>` : '<div class="hint" style="margin-top:12px">No Deadlock players found</div>';
+  } catch (e) { if (box) box.innerHTML = `<div class="err" style="margin-top:12px">${esc(e.message)}</div>`; }
+}
+
+function sessionStart() {
+  const d = new Date(); d.setHours(S.resetHour, 0, 0, 0);
+  if (d > new Date()) d.setDate(d.getDate() - 1);
+  return d.getTime();
+}
+function overview(ctx) {
+  head('Overview', [['All Tracker']]);
+  const paint = () => {
+    if (!ctx.alive()) return;
+    const since = sessionStart(), cards = [], recent = [];
+    let sW = 0, sL = 0;
+    const sess = Object.keys(GAMES).map(g => {
+      const d = ready(g) && cget(`prof:${g}:${myId(g)}`)?.data;
+      if (!ready(g)) { cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/settings"><div class="top"><span class="label">${GAMES[g].name}</span><span class="tag">set up</span></div><div class="mut">Connect your account in settings.</div></a>`); return ''; }
+      if (!d) { cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/${g}"><div class="top"><span class="label">${GAMES[g].name}</span></div><div class="skel" style="width:50%;height:20px"></div><div class="skel"></div></a>`); return ''; }
+      const l20 = d.matches.slice(0, 20), s = d.matches.filter(m => m.t >= since), W = s.filter(m => m.res === 'W').length, L = s.filter(m => m.res === 'L').length;
+      sW += W; sL += L;
+      d.matches.slice(0, 5).forEach(m => recent.push({ ...m, g }));
+      cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/${g}"><div class="top"><span class="label" style="color:${GAMES[g].c}">${GAMES[g].name}</span>${live[g] ? '<span class="live-h">live</span>' : `<span class="dim mono" style="font-size:11px">${l20[0] ? ago(l20[0].t) : ''}</span>`}</div>
+        <div><div class="rank">${esc(d.rank)}</div><div class="mono dim" style="font-size:12px">${esc(d.name)}</div></div>
+        <div class="nums"><div><span class="k">K/D</span><b>${kd(sum(l20, m => m.k), sum(l20, m => m.d))}</b></div><div><span class="k">Win</span><b>${f(l20.filter(m => m.res === 'W').length / Math.max(l20.length, 1) * 100)}%</b></div><div><span class="k">${statLabel[g]}</span><b>${esc(l20[0]?.stat ?? '—')}</b></div></div>
+        ${formStrip(d.matches)}</a>`);
+      const rr = g === 'valorant' && d.rr ? sum(d.rr.filter(x => x.t >= since), x => x.d) : null;
+      return s.length ? `<tr><td><span class="tag gtag" style="--c:${GAMES[g].c}">${GAMES[g].name}</span></td><td class="mono r">${s.length}</td><td class="mono r"><span class="w">${W}</span> – <span class="l">${L}</span></td><td class="mono r">${kd(sum(s, m => m.k), sum(s, m => m.d))}</td><td class="mono r">${rr == null ? '—' : `<span class="${rr >= 0 ? 'w' : 'l'}">${rr > 0 ? '+' : ''}${rr} RR</span>`}</td></tr>` : '';
+    }).join('');
+    recent.sort((a, b) => b.t - a.t);
+    view().innerHTML = `<div class="ov">${cards.join('')}</div>
+      <div class="sec"><span class="label">Session · since ${new Date(since).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span><span class="mono" style="font-size:12px"><span class="w">${sW}W</span> <span class="l">${sL}L</span></span></div>
+      ${sess ? `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Game</th><th class="r">Matches</th><th class="r">W – L</th><th class="r">K/D</th><th class="r">Rank change</th></tr></thead><tbody>${sess}</tbody></table></div>` : '<div class="panel empty">No matches this session yet. Go play.</div>'}
+      <div class="sec"><span class="label">Recent activity</span></div>
+      ${recent.length ? `<div class="panel tbl-wrap"><table class="tbl"><tbody>${recent.slice(0, 10).map(m => `<tr class="click" data-href="#/${m.g}/match/${encodeURIComponent(m.id)}"><td class="res"><i class="${m.res}"></i></td><td style="width:100px"><span class="tag gtag" style="--c:${GAMES[m.g].c}">${GAMES[m.g].name}</span></td><td class="main">${esc(m.title)}</td><td class="r mono">${esc(m.score)}</td><td class="r mono">${m.k ?? '—'}/${m.d ?? '—'}/${m.a ?? '—'}</td><td class="r dim">${ago(m.t)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="panel empty">Nothing yet</div>'}`;
+  };
+  paint();
+  const due = Object.keys(GAMES).filter(ready);
+  Promise.allSettled(due.map(g => fetchC(`prof:${g}:${myId(g)}`, () => P[g].profile(myId(g)), S.refresh).then(d => (checkNew(g, d), d)))).then(r => {
+    paint(); markSync(Date.now());
+    r.forEach((x, i) => x.status === 'rejected' && ctx.alive() && toast(`${GAMES[due[i]].name}: ${x.reason.message}`, { bad: true }));
+  });
+}
+
+// ---------- replays
+let reps = [], rf = { q: '', game: 'all', sort: 'modified', desc: true }, editing = null, dlPoll;
+const cmdFor = r => `playdemo ${r.dir ? r.dir + '/' : ''}${r.name.replace(/\.dem$/, '')}`;
+function replaysPage(ctx) {
+  head('Replays', [['Library'], ['Replays']]);
+  if (!isApp) return (view().innerHTML = '<div class="panel empty">The replay manager needs the All Tracker PC app (it reads your game folders).</div>');
+  view().innerHTML = `
+    <div class="panel pad"><div class="label" style="margin-bottom:10px">Download</div>
+      <div class="row-flex"><input class="in grow" id="dlUrl" placeholder="Paste a demo link (replay###.valve.net/…) or a Deadlock match ID"><button class="btn pri" data-act="dl-url">${icon('download')} Download</button></div>
+      <div class="hint" style="margin-top:8px">CS2: copy the demo download link from Leetify or the match page of your tracker. Deadlock: a match ID is enough. Files go to the game's replays folder.</div>
+      <div id="dls"></div></div>
+    <div class="sec"><span class="label" id="repSum">Library</span><div class="row-flex"><input class="in" id="rq" type="search" placeholder="Search" value="${esc(rf.q)}" style="width:220px">
+      <div class="seg" id="rg">${['all', 'cs2', 'deadlock'].map(g => `<button data-g="${g}" class="${rf.game === g ? 'on' : ''}">${GAMES[g]?.name || 'All'}</button>`).join('')}</div></div></div>
+    <div class="panel tbl-wrap" id="rl"><div class="pad"><div class="skel" style="width:30%"></div></div></div>
+    <div class="hint" style="margin-top:10px">Copy command, then in game open the console and paste. Launch starts the game with the replay (close the game first).</div>`;
+  $('#rq').oninput = e => { rf.q = e.target.value; repList(); };
+  $('#rg').onclick = e => { const g = e.target.dataset.g; if (!g) return; rf.game = g; $('#rg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target)); repList(); };
+  $('#dlUrl').onkeydown = e => e.key === 'Enter' && dlUrl();
+  loadReps(ctx); pollDl();
+}
+async function loadReps(ctx) {
+  try { reps = await api('/replays'); } catch (e) { $('#rl').innerHTML = `<div class="pad err">${esc(e.message)}</div>`; return; }
+  if (ctx.alive() && editing === null) repList();
+}
+function repList() {
+  const el = $('#rl'); if (!el) return;
+  const gb = a => (sum(a, r => r.size) / 1e9).toFixed(1);
+  $('#repSum').textContent = `Library · ${reps.length} replays · ${gb(reps)} GB`;
+  const q = rf.q.toLowerCase(), k = rf.sort, dir = rf.desc ? -1 : 1;
+  const rows = reps.map((r, i) => ({ ...r, i })).filter(r => (rf.game === 'all' || r.game === rf.game) && r.name.toLowerCase().includes(q)).sort((a, b) => (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 : 0) * dir);
+  const th = (key, label, cls = '') => `<th class="sort ${cls} ${k === key ? 'on' : ''}" data-sort="${key}">${label}${k === key ? (rf.desc ? ' ↓' : ' ↑') : ''}</th>`;
+  el.innerHTML = rows.length ? `<table class="tbl"><thead><tr><th></th>${th('name', 'Name')}${th('size', 'Size', 'r')}${th('modified', 'Date', 'r hide-s')}<th class="r">Actions</th></tr></thead><tbody>
+    ${rows.map(r => `<tr data-i="${r.i}"><td style="width:90px"><span class="tag gtag" style="--c:${GAMES[r.game].c}">${GAMES[r.game].name}</span></td>
+      <td class="main">${editing === r.i ? `<input class="in" id="rn" value="${esc(r.name.replace(/\.dem$/, ''))}" style="width:100%;height:28px" aria-label="New name">` : `<span title="${esc(r.name)}">${esc(r.name.replace(/\.dem$/, ''))}</span>${r.dir ? ' <span class="dim">replays/</span>' : ''}`}</td>
+      <td class="r mono">${(r.size / 1e6).toFixed(0)} MB</td><td class="r mono dim hide-s">${date(r.modified * 1000)}</td>
+      <td><div class="acts"><button class="btn" data-act="rep-copy" title="Copy playdemo command">${icon('terminal')} Copy command</button>${ib('play', 'rep-play', 'Launch game with replay (game must be closed)')}${ib('edit', 'rep-rename', 'Rename')}${ib('folder', 'rep-show', 'Show in folder')}<button class="ib danger" data-act="rep-delete" title="Delete" aria-label="Delete">${icon('trash')}</button></div></td></tr>`).join('')}
+    </tbody></table>` : `<div class="empty">${reps.length ? 'No replays match' : 'No replays found in your CS2 or Deadlock folders'}</div>`;
+  const rn = $('#rn');
+  if (rn) {
+    rn.focus(); rn.select();
+    rn.onkeydown = async e => {
+      if (e.key === 'Escape') { editing = null; return repList(); }
+      if (e.key !== 'Enter') return;
+      try { await api('/replays/rename', { ...reps[editing], to: rn.value.trim() }); editing = null; toast('Renamed'); loadReps(ctxNow()); } catch (err) { toast(err.message, { bad: true }); }
+    };
+    rn.onblur = () => setTimeout(() => { if (editing !== null && document.activeElement !== rn) { editing = null; repList(); } }, 150);
+  }
+}
+async function dlUrl() {
+  const v = $('#dlUrl').value.trim();
+  if (!v) return;
+  try {
+    if (/^\d+$/.test(v)) await dlMatch(v);
+    else await api('/replays/download', { game: /\/1422450\//.test(v) ? 'deadlock' : 'cs2', url: v });
+    $('#dlUrl').value = ''; toast('Download started'); pollDl();
+  } catch (e) { toast(e.message, { bad: true }); }
+}
+async function dlMatch(id) {
+  const s = await get(`${DLA}/matches/${id}/salts`);
+  if (!s.demo_url) throw new Error('Replay not available for this match');
+  await api('/replays/download', { game: 'deadlock', url: s.demo_url, name: `${id}.dem` });
+}
+async function pollDl() {
+  clearTimeout(dlPoll);
+  let list = [];
+  try { list = await api('/downloads'); } catch { return; }
+  const box = $('#dls'), active = list.some(d => d.state === 'downloading');
+  if (box) box.innerHTML = list.slice().reverse().slice(0, 5).map(d => {
+    const pct = d.state === 'done' ? 100 : d.total ? (d.done / d.total) * 100 : 0;
+    return `<div class="dl"><div><div class="main" style="font-weight:500">${esc(d.name)}</div><div class="${d.state.startsWith('error') ? 'err' : 'dim mono'}" style="font-size:11px">${esc(d.state === 'downloading' ? `${(d.done / 1e6).toFixed(0)} / ${(d.total / 1e6).toFixed(0)} MB` : d.state)}</div></div>
+      <div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div><div class="r mono dim" style="text-align:right">${f(pct)}%</div></div>`;
+  }).join('');
+  if (list.some(d => d.state === 'done' && !d.seen)) { d0: for (const d of list) if (d.state === 'done' && !seenDl.has(d.id)) { seenDl.add(d.id); toast(`Downloaded ${d.name}`); if ($('#rl')) loadReps(ctxNow()); break d0; } }
+  if (active) dlPoll = setTimeout(pollDl, 1000);
+}
+const seenDl = new Set();
+
+// ---------- tools
+function sensTool() {
+  const YAW = { CS2: 0.022, Valorant: 0.07, Deadlock: 0.044, 'Apex Legends': 0.022, 'Overwatch 2': 0.0066, 'Call of Duty': 0.0066, 'Team Fortress 2': 0.022 };
+  const st = JSON.parse(localStorage.getItem('atSens') || '{"g":"CS2","s":1.2,"dpi":800}');
+  const html = `<div class="panel pad"><div class="row-flex">
+      <label class="label">From</label><select class="in" id="sg">${Object.keys(YAW).map(g => `<option ${g === st.g ? 'selected' : ''}>${g}</option>`).join('')}</select>
+      <label class="label">Sensitivity</label><input class="in mono" id="ss" type="number" step="0.001" value="${st.s}" style="width:110px">
+      <label class="label">DPI</label><input class="in mono" id="sd" type="number" step="50" value="${st.dpi}" style="width:100px"></div>
+      <div class="readouts" style="margin-top:14px" id="sro"></div></div>
+    <div class="sec"><span class="label">Same feel in other games</span><span class="dim mono" style="font-size:11px">click a value to copy</span></div>
+    <div class="panel tbl-wrap"><table class="tbl sens-out"><thead><tr><th>Game</th><th class="r">Sensitivity</th><th class="r">at DPI</th><th class="r">cm/360</th></tr></thead><tbody id="sout"></tbody></table></div>
+    <div class="hint" style="margin-top:10px">Converted by yaw (degrees per count) so a full turn takes the same mouse distance. Deadlock yaw 0.044, Valorant 0.07, CS2 0.022.</div>`;
+  return { html, mount() {
+    const calc = () => {
+      const g = $('#sg').value, s = +$('#ss').value || 0, dpi = +$('#sd').value || 0;
+      localStorage.setItem('atSens', JSON.stringify({ g, s, dpi }));
+      const deg = s * YAW[g] * dpi, cm = deg ? 360 / deg * 2.54 : 0;
+      $('#sro').innerHTML = [['cm / 360', f(cm, 1)], ['in / 360', f(cm / 2.54, 1)], ['eDPI', f(s * dpi, 0)], ['Degrees / inch', f(deg, 1)]].map(([k, v]) => `<div class="ro"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+      $('#sout').innerHTML = Object.entries(YAW).filter(([n]) => n !== g).map(([n, y]) => { const v = (s * YAW[g] / y); return `<tr class="click" data-act="copy-val" data-v="${v.toFixed(4)}"><td>${n}</td><td class="r mono">${v.toFixed(v < 1 ? 4 : 3)}</td><td class="r mono dim">${dpi}</td><td class="r mono dim">${f(cm, 1)}</td></tr>`; }).join('');
+    };
+    ['sg', 'ss', 'sd'].forEach(i => ($('#' + i).oninput = calc));
+    calc();
+  } };
+}
+function toolsPage(ctx, tab = 'crosshair') {
+  head(tab === 'sens' ? 'Sensitivity converter' : 'Crosshair studio', [['Library'], ['Tools']], 'var(--tools)');
+  const t = tab === 'sens' ? sensTool() : crosshairTool();
+  view().innerHTML = `<div class="seg" style="margin-bottom:16px"><button data-href="#/tools/crosshair" class="${tab !== 'sens' ? 'on' : ''}">Crosshair studio</button><button data-href="#/tools/sens" class="${tab === 'sens' ? 'on' : ''}">Sensitivity converter</button></div>${t.html}`;
+  t.mount();
+}
+
+// ---------- settings
+function settingsPage(ctx) {
+  head('Settings', [['All Tracker'], ['Settings']]);
+  const sel = (k, opts) => `<select class="in" data-k="${k}">${Object.entries(opts).map(([v, l]) => `<option value="${v}" ${String(S[k]) === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const inp = (k, ph, type = 'text') => `<input class="in" data-k="${k}" value="${esc(S[k])}" placeholder="${esc(ph)}" type="${type}" autocomplete="off" spellcheck="false">`;
+  const tr = g => Object.fromEntries(Object.entries(TRACKERS[g]).map(([k, v]) => [k, v[0]]));
+  view().innerHTML = `
+    <div class="set"><div><h3>CS2</h3><p>Stats from Leetify. Get a free key at leetify.com/app/developer.</p></div><div class="fields">
+      <label class="field"><span>Steam64 ID</span>${inp('cs2Id', '7656119…')}</label>
+      <label class="field"><span>Leetify API key</span>${inp('leetifyKey', 'key', 'password')}</label>
+      <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="test" data-g="cs2">Test connection</button><span id="t-cs2"></span></div></div></div></div>
+    <div class="set"><div><h3>Valorant</h3><p>Stats from HenrikDev (free key via their Discord, docs.henrikdev.xyz). Live round score works in the PC app.</p></div><div class="fields">
+      <label class="field"><span>Riot ID</span>${inp('valName', 'name#tag')}</label>
+      <label class="field"><span>Region</span>${sel('valRegion', { eu: 'Europe', na: 'North America', ap: 'Asia Pacific', kr: 'Korea', latam: 'LATAM', br: 'Brazil' })}</label>
+      <label class="field"><span>HenrikDev API key</span>${inp('henrikKey', 'HDEV-…', 'password')}</label>
+      <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="test" data-g="valorant">Test connection</button><span id="t-valorant"></span></div></div></div></div>
+    <div class="set"><div><h3>Deadlock</h3><p>Stats from deadlock-api.com. No key needed.</p></div><div class="fields">
+      <label class="field"><span>Steam ID</span>${inp('dlId', 'Steam64 or account ID')}</label>
+      <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="test" data-g="deadlock">Test connection</button><span id="t-deadlock"></span></div></div></div></div>
+    <div class="set"><div><h3>Trackers</h3><p>Where "open profile" buttons take you.</p></div><div class="fields">
+      <label class="field"><span>CS2</span>${sel('trackCs2', tr('cs2'))}</label><label class="field"><span>Valorant</span>${sel('trackVal', tr('valorant'))}</label><label class="field"><span>Deadlock</span>${sel('trackDl', tr('deadlock'))}</label></div></div>
+    <div class="set"><div><h3>General</h3><p>Refresh speed and when a session day starts.</p></div><div class="fields">
+      <label class="field"><span>Auto refresh</span>${sel('refresh', { 30: 'Every 30 seconds', 60: 'Every minute', 120: 'Every 2 minutes', 300: 'Every 5 minutes' })}</label>
+      <label class="field"><span>Session resets at</span>${sel('resetHour', Object.fromEntries([0, 3, 4, 5, 6, 8].map(h => [h, String(h).padStart(2, '0') + ':00'])))}</label></div></div>
+    ${isApp ? `<div class="set"><div><h3>App</h3><p>Updates come from GitHub releases.</p></div><div class="fields">
+      <div class="field"><span>Version</span><span class="mono" id="ver">…</span></div>
+      <label class="field"><span>Check on start</span><input type="checkbox" class="switch" data-k="autoUpdate" ${S.autoUpdate ? 'checked' : ''}></label>
+      <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="update-check">Check for updates</button><span id="upd"></span></div></div></div></div>` : ''}
+    <div class="set"><div><h3>Data</h3><p>Back up or move your settings and crosshair library.</p></div><div class="fields"><div class="row-flex">
+      <button class="btn" data-act="export">${icon('download')} Export</button><button class="btn" data-act="import">${icon('upload')} Import</button><button class="btn" data-act="clear-cache">Clear cache</button></div></div></div>`;
+  view().oninput = view().onchange = e => {
+    const k = e.target.dataset.k; if (!k) return;
+    S[k] = e.target.type === 'checkbox' ? e.target.checked : ['refresh', 'resetHour'].includes(k) ? +e.target.value : e.target.value.trim();
+    saveS();
+  };
+  if (isApp) api('/app').then(a => ($('#ver').textContent = 'v' + a.version)).catch(() => {});
+}
+async function testConn(g, out) {
+  out.className = 'mono dim'; out.textContent = 'testing…';
+  try { const d = await P[g].profile(myId(g)); cset(`prof:${g}:${myId(g)}`, d, true); out.className = 'ok'; out.textContent = 'OK · ' + d.name; }
+  catch (e) { out.className = 'err'; out.textContent = e.message; }
+}
+async function updateCheck(silent) {
+  if (!isApp) return;
+  try {
+    const u = await api('/update');
+    const out = $('#upd');
+    if (u.error) { if (out) out.innerHTML = `<span class="dim mono">${esc(u.error)}</span>`; return; }
+    if (u.newer) {
+      $('#sideFoot').innerHTML = `v${esc(u.current)} · <a class="link" href="#/settings">update ${esc(u.latest)}</a>`;
+      if (out) out.innerHTML = `<button class="btn pri" data-act="update-install">Install ${esc(u.latest)}</button>`;
+      if (silent) toast(`Update ${u.latest} available`, { action: { label: 'Install', fn: installUpdate }, ms: 10000 });
+    } else if (out) out.innerHTML = '<span class="ok">Up to date</span>';
+  } catch (e) { if (!silent) toast(e.message, { bad: true }); }
+}
+async function installUpdate() {
+  toast('Downloading update… the app restarts when done', { ms: 15000 });
+  try { await api('/update/install', {}); } catch (e) { toast(e.message, { bad: true }); }
+}
+
+// ---------- live
+const live = {}, liveT = {};
+function setLive(g, data, ttl) {
+  data ? (live[g] = data) : delete live[g];
+  clearTimeout(liveT[g]);
+  if (data && ttl) liveT[g] = setTimeout(() => setLive(g), ttl);
+  paintLive(); nav();
+}
+function paintLive() {
+  const g = (location.hash.match(/^#\/(cs2|valorant|deadlock)$/) || [])[1], d = g && live[g], el = $('#live');
+  el.hidden = !d;
+  if (d) el.innerHTML = `<div class="live-h">Live · ${esc(d.tag)}</div><div class="live-b"><span class="big">${esc(d.title)}</span><span class="big">${esc(d.big)}</span><span class="mut">${esc(d.sub)}</span>
+    ${d.players ? `<span class="grow"></span><span class="row-flex">${d.players.map(p => `<a class="tag" href="#/p/deadlock/${p.id}" title="Look up">${esc(p.name)}</a>`).join('')}</span>` : ''}</div>`;
+}
+let gameOver = false;
+window.gsi = d => {
+  const m = d.map, p = d.player || {}, st = p.match_stats || {}, hp = p.state || {};
+  if (!m) return setLive('cs2');
+  if (m.phase === 'gameover' && !gameOver) setTimeout(() => refreshAll(), 90000);
+  gameOver = m.phase === 'gameover';
+  setLive('cs2', { tag: `${m.mode} · round ${(m.round ?? 0) + 1}`, title: (m.name || '').replace(/^de_/, ''), big: `${m.team_ct?.score ?? 0} : ${m.team_t?.score ?? 0}`,
+    sub: `${st.kills ?? 0}/${st.deaths ?? 0}/${st.assists ?? 0} · ${hp.health ?? '—'} HP · $${hp.money ?? '—'} · ${st.mvps ?? 0} MVP · ${p.team ?? ''}` }, 30000);
+};
+const VMAPS = { Ascent: 'Ascent', Bonsai: 'Split', Triad: 'Haven', Duality: 'Bind', Port: 'Icebox', Foxtrot: 'Breeze', Canyon: 'Fracture', Pitt: 'Pearl', Jam: 'Lotus', Juliett: 'Sunset', Infinity: 'Abyss', Rook: 'Corrode', Range: 'The Range' };
+const findKey = (o, k) => o && typeof o === 'object' ? (k in o ? o[k] : Object.values(o).reduce((r, v) => r ?? findKey(v, k), undefined)) : undefined;
+let valWasIn = false;
+window.valLive = d => {
+  const state = findKey(d, 'sessionLoopState'), inGame = state === 'INGAME';
+  if (valWasIn && !inGame) setTimeout(() => refreshAll(), 60000);
+  valWasIn = inGame;
+  if (!d || !state || state === 'MENUS') return setLive('valorant');
+  const mapId = String(findKey(d, 'matchMap') || '').split('/').pop();
+  setLive('valorant', { tag: `${findKey(d, 'queueId') || 'custom'} · ${state === 'PREGAME' ? 'agent select' : 'in game'}`, title: VMAPS[mapId] || mapId || 'Loading',
+    big: inGame ? `${findKey(d, 'partyOwnerMatchScoreAllyTeam') ?? 0} : ${findKey(d, 'partyOwnerMatchScoreEnemyTeam') ?? 0}` : '—', sub: 'round score · you : enemy' });
+};
+async function dlLive() {
+  if (!S.dlId) return;
+  const id = +id3(S.dlId);
+  const ms = await get(`${DLA}/matches/active?account_ids=${id}`).catch(() => []);
+  const m = ms.find(m => m.players.some(p => p.account_id === id));
+  if (!m) return setLive('deadlock');
+  const me = m.players.find(p => p.account_id === id), mine = m.team_stats.find(t => t.team === me.team) || {}, them = m.team_stats.find(t => t.team !== me.team) || {}, hm = await heroMap();
+  const names = Object.fromEntries((await fetchC(`dlnames:${m.match_id}`, () => get(`${DLA}/players/steam?account_ids=${m.players.map(p => p.account_id).join(',')}`), 3600, false).catch(() => [])).map(p => [p.account_id, p.personaname]));
+  setLive('deadlock', { tag: `${m.match_mode_parsed} · ${Math.round((Date.now() / 1e3 - m.start_time) / 60)} min`, title: hm[me.hero_id] || 'Hero ' + me.hero_id,
+    big: `${((mine.net_worth ?? 0) / 1000).toFixed(1)}k : ${((them.net_worth ?? 0) / 1000).toFixed(1)}k`, sub: 'team souls',
+    players: m.players.filter(p => p.account_id !== id).map(p => ({ id: p.account_id, name: (names[p.account_id] || p.account_id) + ' · ' + (hm[p.hero_id] || '') })) });
+}
+
+// ---------- new match notifications + refresh loop
+const seen = JSON.parse(localStorage.getItem('atSeen') || '{}');
+function checkNew(g, d) {
+  const m = d.matches[0]; if (!m) return;
+  if (seen[g] && seen[g] !== m.id) toast(`New ${GAMES[g].name} match: ${m.res === 'W' ? 'win' : m.res === 'L' ? 'loss' : 'draw'} · ${m.title} · ${m.k ?? '-'}/${m.d ?? '-'}/${m.a ?? '-'}`, { ms: 6000 });
+  seen[g] = m.id; localStorage.setItem('atSeen', JSON.stringify(seen));
+}
+async function refreshAll(quiet = true) {
+  const b = $('#refreshBtn'); b.classList.add('spin');
+  await Promise.allSettled(Object.keys(GAMES).filter(ready).map(g => fetchC(`prof:${g}:${myId(g)}`, () => P[g].profile(myId(g)), 0).then(d => checkNew(g, d))));
+  dlLive();
+  b.classList.remove('spin');
+  if (!quiet || /^#\/(cs2|valorant|deadlock)?$|^$|^#\/$/.test(location.hash)) route(true);
+}
+let loop;
+const startLoop = () => { clearInterval(loop); loop = setInterval(() => !document.hidden && refreshAll(), S.refresh * 1000); };
+
+// ---------- navigation
+const NAV = [['', [['Overview', '#/']]], ['Games', [['CS2', '#/cs2', 'cs2'], ['Valorant', '#/valorant', 'valorant'], ['Deadlock', '#/deadlock', 'deadlock']]],
+  ['Library', [['Players', '#/players'], ['Replays', '#/replays'], ['Tools', '#/tools']]], ['', [['Settings', '#/settings']]]];
+const flatNav = NAV.flatMap(s => s[1]);
+function nav() {
+  const h = location.hash || '#/';
+  let n = 0;
+  $('#nav').innerHTML = NAV.map(([sec, items]) => (sec ? `<div class="nav-sec">${sec}</div>` : '<div style="height:8px"></div>') + items.map(([t, href, g]) => {
+    n++;
+    const on = href === '#/' ? h === '#/' || h === '' : h === href || h.startsWith(href + '/') || (href === '#/players' && h.startsWith('#/p/'));
+    return `<a class="nav-i${on ? ' on' : ''}" href="${href}" style="${g ? `--c:${GAMES[g].c}` : ''}">${t}${live[g] ? '<span class="dot" title="Live"></span>' : ''}<kbd>${n}</kbd></a>`;
+  }).join('')).join('');
+}
+const go = h => { location.hash = h; };
+let tok = 0;
+const ctxNow = () => { const t = tok; return { alive: () => t === tok }; };
+const ROUTES = [
+  [/^\/$/, overview], [/^\/(cs2|valorant|deadlock)$/, (c, g) => gamePage(c, g, myId(g), true)], [/^\/(cs2|valorant|deadlock)\/match\/(.+)$/, matchPage],
+  [/^\/players$/, playersPage], [/^\/p\/(cs2|valorant|deadlock)\/(.+)$/, (c, g, id) => gamePage(c, g, id, false)], [/^\/replays$/, replaysPage],
+  [/^\/tools(?:\/(crosshair|sens))?$/, toolsPage], [/^\/settings$/, settingsPage],
+];
+function route(keepScroll) {
+  tok++;
+  const h = location.hash.slice(1) || '/', ctx = ctxNow();
+  view().oninput = view().onchange = null;
+  if (!keepScroll) markSync(0);
+  nav(); paintLive();
+  if (!keepScroll) window.scrollTo(0, 0);
+  const r = ROUTES.find(([re]) => re.test(h));
+  if (!r) return go('#/');
+  const el = view(); el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  r[1](ctx, ...h.match(r[0]).slice(1));
+}
+window.addEventListener('hashchange', () => route());
+
+// ---------- command palette
+let palItems = [], palSel = 0;
+function palOpen() { $('#palIn').value = ''; palRender(); $('#pal').showModal(); $('#palIn').focus(); }
+function palRender() {
+  const q = $('#palIn').value.trim(), ql = q.toLowerCase();
+  const items = [...flatNav.map(([t, h]) => ({ t: 'Go to ' + t, h, k: 'page' })), { t: 'Crosshair studio', h: '#/tools/crosshair', k: 'tool' }, { t: 'Sensitivity converter', h: '#/tools/sens', k: 'tool' },
+    { t: 'Refresh all data', fn: () => refreshAll(false), k: 'action' }, ...(isApp ? [{ t: 'Check for updates', fn: () => (go('#/settings'), setTimeout(() => updateCheck(false), 50)), k: 'action' }] : []),
+    ...(JSON.parse(localStorage.getItem('atXhLib') || '[]')).map(x => ({ t: 'Copy crosshair: ' + x.name, fn: () => copy(x.code, 'Crosshair code copied'), k: x.game }))].filter(i => i.t.toLowerCase().includes(ql));
+  if (q.length > 2) {
+    if (q.includes('#')) items.unshift({ t: `Look up ${q} (Valorant)`, h: `#/p/valorant/${encodeURIComponent(q)}`, k: 'player' });
+    else if (/\d{17}/.test(q)) { const id = q.match(/\d{17}/)[0]; items.unshift({ t: `Look up ${id} (CS2)`, h: `#/p/cs2/${id}`, k: 'player' }, { t: `Look up ${id} (Deadlock)`, h: `#/p/deadlock/${id}`, k: 'player' }); }
+    else items.push({ t: `Search Deadlock players: ${q}`, fn: () => { sessionStorage.setItem('atPg', 'deadlock'); go('#/players'); setTimeout(() => { $('#pq').value = q; lookup(q, 'deadlock'); }, 30); }, k: 'player' });
+  }
+  palItems = items.slice(0, 12); palSel = 0; palPaint();
+}
+function palPaint() { $('#palList').innerHTML = palItems.map((i, n) => `<div class="pi${n === palSel ? ' on' : ''}" data-n="${n}"><span>${esc(i.t)}</span><small>${esc(i.k)}</small></div>`).join('') || '<div class="pi">No results</div>'; }
+function palRun(n) { const i = palItems[n]; if (!i) return; $('#pal').close(); i.h ? go(i.h) : i.fn(); }
+$('#palIn').oninput = palRender;
+$('#palIn').onkeydown = e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); palSel = (palSel + (e.key === 'ArrowDown' ? 1 : -1) + palItems.length) % Math.max(palItems.length, 1); palPaint(); }
+  if (e.key === 'Enter') palRun(palSel);
+};
+$('#palList').onclick = e => { const n = e.target.closest('.pi')?.dataset.n; if (n != null) palRun(+n); };
+$('#pal').onclick = e => e.target === $('#pal') && $('#pal').close();
+
+// ---------- global events
+document.addEventListener('keydown', e => {
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || $('#pal').open;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); return $('#pal').open ? $('#pal').close() : palOpen(); }
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === '/') { e.preventDefault(); palOpen(); }
+  else if (/^[1-8]$/.test(e.key)) go(flatNav[+e.key - 1][1]);
+  else if (e.key.toLowerCase() === 'r') refreshAll(false);
+});
+document.addEventListener('click', async e => {
+  const href = e.target.closest('[data-href]');
+  if (href && !e.target.closest('button:not([data-href]),a,input')) return go(href.dataset.href);
+  const sortTh = e.target.closest('[data-sort]');
+  if (sortTh) { rf.desc = rf.sort === sortTh.dataset.sort ? !rf.desc : sortTh.dataset.sort !== 'name'; rf.sort = sortTh.dataset.sort; return repList(); }
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const act = b.dataset.act, row = b.closest('tr[data-i]'), r = row && reps[+row.dataset.i];
+  try {
+    switch (act) {
+      case 'palette': return palOpen();
+      case 'refresh': return refreshAll(false);
+      case 'lookup': return lookup();
+      case 'clear-recent': localStorage.removeItem(RECENT); return route();
+      case 'compare': return compare(b.dataset.g, b.dataset.id);
+      case 'test': return testConn(b.dataset.g, $('#t-' + b.dataset.g));
+      case 'update-check': return updateCheck(false);
+      case 'update-install': return installUpdate();
+      case 'copy-val': return copy(b.dataset.v, 'Copied ' + b.dataset.v);
+      case 'dl-url': return dlUrl();
+      case 'dl-match': await dlMatch(b.dataset.id); toast('Download started. Track it in Replays.', { action: { label: 'Open', fn: () => go('#/replays') } }); return;
+      case 'rep-copy': return copy(cmdFor(r), 'Copied. In game press ~ to open the console, then paste.');
+      case 'rep-play': await api('/replays/play', r); return toast('Launching… (game must be closed)');
+      case 'rep-show': return api('/replays/show', r);
+      case 'rep-rename': editing = +row.dataset.i; return repList();
+      case 'rep-delete': if (!confirm(`Delete ${r.name}? This cannot be undone.`)) return; await api('/replays/delete', r); toast('Deleted'); return loadReps(ctxNow());
+      case 'clear-cache': clearCache(); Object.keys(mem).forEach(k => delete mem[k]); return toast('Cache cleared');
+      case 'export': {
+        const blob = new Blob([JSON.stringify({ settings: S, crosshairs: JSON.parse(localStorage.getItem('atXhLib') || '[]') }, null, 2)], { type: 'application/json' });
+        const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'all-tracker-backup.json' }); a.click(); return;
+      }
+      case 'import': {
+        const i = Object.assign(document.createElement('input'), { type: 'file', accept: '.json' });
+        i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); if (d.settings) Object.assign(S, d.settings), saveS(); if (d.crosshairs) localStorage.setItem('atXhLib', JSON.stringify(d.crosshairs)); toast('Imported'); route(); } catch { toast('Not a valid backup file', { bad: true }); } };
+        return i.click();
+      }
+    }
+  } catch (err) { toast(err.message, { bad: true }); }
+});
+
+async function compare(g, id) {
+  const mineK = `prof:${g}:${myId(g)}`;
+  if (!ready(g)) return toast('Set up your own account first', { bad: true });
+  const [a, b] = await Promise.all([fetchC(mineK, () => P[g].profile(myId(g)), 300), fetchC(`prof:${g}:${id}`, () => P[g].profile(id), 300)]);
+  const rows = a.tiles.map((t, i) => [t[0], t[1] + (t[2] || ''), (b.tiles[i]?.[1] ?? '—') + (b.tiles[i]?.[2] || '')]);
+  const box = document.createElement('div');
+  box.className = 'panel'; box.style.marginTop = '16px';
+  box.innerHTML = `<table class="tbl"><thead><tr><th>Stat</th><th class="r">You · ${esc(a.name)}</th><th class="r">${esc(b.name)}</th></tr></thead><tbody>${rows.map(r => `<tr><td class="mut">${esc(r[0])}</td><td class="r mono">${esc(r[1])}</td><td class="r mono">${esc(r[2])}</td></tr>`).join('')}</tbody></table>`;
+  $('.readouts').after(box);
+  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// ---------- boot
+$('#refreshBtn').innerHTML = icon('refresh');
+$('#sideFoot').textContent = isApp ? '' : 'web version';
+if (isApp) api('/app').then(a => { if (!$('#sideFoot').innerHTML.includes('update')) $('#sideFoot').textContent = 'v' + a.version; }).catch(() => {});
+route();
+startLoop();
+setInterval(() => !document.hidden && dlLive(), 60000);
+dlLive();
+if (isApp && S.autoUpdate) setTimeout(() => updateCheck(true), 3000);
+window.addEventListener('storage', startLoop);

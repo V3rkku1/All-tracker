@@ -48,7 +48,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valRegion: 'eu', henrikKey: '', dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [] };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valRegion: 'eu', henrikKey: '', dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
@@ -110,6 +110,7 @@ function paintErr(e) {
 // ---------- games + trackers
 const LEET = 'https://api-public.cs-prod.leetify.com', HEN = 'https://api.henrikdev.xyz/valorant', DLA = 'https://api.deadlock-api.com/v1';
 export const GAMES = { cs2: { name: 'CS2', c: 'var(--cs2)' }, valorant: { name: 'Valorant', c: 'var(--valorant)' }, deadlock: { name: 'Deadlock', c: 'var(--deadlock)' } };
+const kfmt = v => v == null ? '—' : (v / 1000).toFixed(1) + 'k';
 const id3 = v => { v = String(v).trim(); return /^\d{17}$/.test(v) ? String(BigInt(v) - 76561197960265728n) : v; };
 const steam64 = v => /^\d{17}$/.test(v) ? v : String(BigInt(v) + 76561197960265728n);
 const TRACKERS = {
@@ -123,6 +124,9 @@ const myId = g => ({ cs2: S.cs2Id, valorant: S.valName, deadlock: S.dlId })[g];
 const ready = g => ({ cs2: S.cs2Id && S.leetifyKey, valorant: S.valName.includes('#') && S.henrikKey, deadlock: S.dlId })[g];
 
 let heroes;
+let items;
+// Shop upgrades only (abilities and weapons share the id space). Empty map if the assets host is down.
+const itemMap = () => (items ??= get('https://assets.deadlock-api.com/v2/items').then(a => Object.fromEntries(a.filter(i => i.type === 'upgrade').map(i => [i.id, { n: i.name, c: i.cost, s: i.item_slot_type }]))).catch(() => ({})));
 const heroMap = () => (heroes ??= get('https://assets.deadlock-api.com/v2/heroes').then(a => Object.fromEntries(a.map(h => [h.id, h.name]))).catch(() => ({})));
 // Match ratings are fractions (0.0257 = +2.57); profile ranks.leetify is already scaled (-0.92), so pass scaled=true.
 const fmtLeet = (r, scaled) => { if (r == null) return '—'; const v = scaled ? r : r * 100; return (v >= 0 ? '+' : '') + v.toFixed(2); };
@@ -130,6 +134,45 @@ const fmtLeet = (r, scaled) => { if (r == null) return '—'; const v = scaled ?
 // Each provider returns one normalized shape:
 // profile: { name, avatar, rank, rankSub, tiles:[[label,value,unit,sub]], trend:{label,values}, matches:[{id,t,res,title,sub,k,d,a,score,stat}], mates:[{id,name,n}] }
 // match:   { title, sub, teams:[{name,score,won,players:[{id,name,sub,cols:[]}]}], cols:[], link, replay }
+// Round-level Valorant stats for one player from a match's rounds + kills. Pure; no requests.
+const BUY = ['Pistol', 'Eco', 'Half buy', 'Full buy'];
+function valDeep(g, puuid) {
+  const me = g.players.all_players.find(p => p.puuid === puuid); if (!me || !g.rounds?.length) return null;
+  const team = me.team, roster = t => g.players.all_players.filter(p => p.team === t).map(p => p.puuid);
+  const kills = g.kills || g.rounds.flatMap((r, i) => r.player_stats.flatMap(ps => ps.kill_events.map(k => ({ ...k, round: i }))));
+  const o = { n: g.rounds.length, fb: 0, fd: 0, kast: 0, cl: 0, clw: 0, mk: [0, 0, 0], pl: 0, df: 0, buy: BUY.map(() => [0, 0]), rounds: [] };
+  g.rounds.forEach((r, i) => {
+    const ks = kills.filter(k => k.round === i).sort((a, b) => a.kill_time_in_round - b.kill_time_in_round), won = r.winning_team === team;
+    const alive = { [team]: new Set(roster(team)), other: new Set(g.players.all_players.filter(p => p.team !== team).map(p => p.puuid)) };
+    let clutch = 0, myK = 0, died = null, traded = false, assist = false;
+    for (const k of ks) {
+      (k.victim_team === team ? alive[team] : alive.other).delete(k.victim_puuid);
+      if (k.killer_puuid === puuid) myK++;
+      if (k.assistants?.some(a => a.assistant_puuid === puuid)) assist = true;
+      if (k.victim_puuid === puuid) died = k;
+      else if (died && k.victim_puuid === died.killer_puuid && k.kill_time_in_round - died.kill_time_in_round <= 5000) traded = true;
+      if (!clutch && alive[team].size === 1 && alive[team].has(puuid) && alive.other.size) clutch = alive.other.size;
+    }
+    if (ks[0]?.killer_puuid === puuid) o.fb++; else if (ks[0]?.victim_puuid === puuid) o.fd++;
+    if (myK || assist || !died || traded) o.kast++;
+    if (clutch) { o.cl++; if (won) o.clw++; }
+    if (myK >= 3) o.mk[Math.min(myK, 5) - 3]++;
+    if (r.plant_events?.planted_by?.puuid === puuid) o.pl++;
+    if (r.defuse_events?.defused_by?.puuid === puuid) o.df++;
+    const eco = r.player_stats.filter(ps => ps.player_team === team).map(ps => ps.economy?.loadout_value || 0), avg = sum(eco, x => x) / Math.max(eco.length, 1);
+    const b = i === 0 || i === 12 ? 0 : avg < 2000 ? 1 : avg < 3900 ? 2 : 3; o.buy[b][0] += won; o.buy[b][1]++;
+    o.rounds.push({ won, end: r.end_type, k: myK, died: !!died, clutch: clutch && won ? clutch : 0, plant: r.bomb_planted, defuse: r.bomb_defused, b });
+  });
+  return o;
+}
+// Sums per-match valDeep results into readout tiles.
+function valDeepTiles(ds) {
+  ds = ds.filter(Boolean); if (!ds.length) return null;
+  const t = k => sum(ds, d => d[k]), n = t('n'), buy = BUY.map((_, i) => [sum(ds, d => d.buy[i][0]), sum(ds, d => d.buy[i][1])]);
+  return [['KAST', f(t('kast') / n * 100), '%', 'kill, assist, survive or trade'], ['First bloods', t('fb'), '', `${t('fd')} first deaths · ${f(t('fb') / Math.max(t('fb') + t('fd'), 1) * 100)}% won`],
+    ['Clutches', `${t('clw')}/${t('cl')}`, '', 'last alive, round won'], ['Multi-kills', sum(ds, d => d.mk[0] + d.mk[1] + d.mk[2]), '', `3K ${sum(ds, d => d.mk[0])} · 4K ${sum(ds, d => d.mk[1])} · Ace ${sum(ds, d => d.mk[2])}`],
+    ['Plants', t('pl'), '', `${t('df')} defuses`], ...buy.map(([w, c], i) => [BUY[i] + ' rounds', c ? f(w / c * 100) : '—', c ? '%' : '', `won ${w} of ${c}`])];
+}
 const P = {
   cs2: {
     async profile(id) {
@@ -198,7 +241,7 @@ const P = {
         g.players.all_players.forEach(x => { if (x.puuid !== p.puuid && x.team === p.team) names[`${x.name}#${x.tag}`] = (names[`${x.name}#${x.tag}`] || 0) + 1; });
         return { id: g.metadata.matchid, t: g.metadata.game_start * 1000, res: team.has_won ? 'W' : team.has_won === false ? (team.rounds_won === team.rounds_lost ? 'T' : 'L') : 'T', title: `${g.metadata.map} · ${p.character}`,
           sub: g.metadata.mode, k: p.stats.kills, d: p.stats.deaths, a: p.stats.assists, score: `${team.rounds_won ?? '?'}:${team.rounds_lost ?? '?'}`, acs: p.stats.score / r, stat: f(p.stats.score / r),
-          adr: p.damage_made / r, shots: [p.stats.headshots, p.stats.bodyshots, p.stats.legshots], card: p.assets?.card?.small };
+          adr: p.damage_made / r, shots: [p.stats.headshots, p.stats.bodyshots, p.stats.legshots], card: p.assets?.card?.small, deep: (({ rounds, ...d }) => d)(valDeep(g, p.puuid) || {}) };
       });
       const c = mmr.data?.current_data || {}, sh = [0, 1, 2].map(i => sum(matches, m => m.shots[i]));
       const elo = (hist.data || []).map(x => x.elo).reverse();
@@ -213,6 +256,7 @@ const P = {
         skills: matches.length && { hits: sh, bars: [['ACS', sum(matches, m => m.acs) / matches.length, '', 0, 400], ['ADR', sum(matches, m => m.adr) / matches.length, '', 0, 250],
           ['Kills per match', sum(matches, m => m.k) / matches.length, '', 0, 30, 1], ['KDA', (sum(matches, m => m.k) + sum(matches, m => m.a)) / Math.max(sum(matches, m => m.d), 1), '', 0, 4, 2],
           ['Assists per match', sum(matches, m => m.a) / matches.length, '', 0, 12, 1], ['Deaths per match', sum(matches, m => m.d) / matches.length, '', 25, 8, 1]] },
+        deep: valDeepTiles(matches.map(m => m.deep?.n && m.deep)),
         matches, rr: (hist.data || []).map(x => ({ t: x.date_raw * 1000, d: x.mmr_change_to_last_game })),
         mates: Object.entries(names).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id, n]) => ({ id, name: id, n })),
       };
@@ -224,7 +268,10 @@ const P = {
         players: g.players.all_players.filter(p => p.team.toLowerCase() === t).sort((a, b) => b.stats.score - a.stats.score).map(p => ({
           id: `${p.name}#${p.tag}`, name: `${p.name}#${p.tag}`, sub: p.character,
           cols: [p.currenttier_patched || '—', p.stats.kills, p.stats.deaths, p.stats.assists, f(p.stats.score / r), f(p.damage_made / r), f(p.stats.headshots / Math.max(p.stats.headshots + p.stats.bodyshots + p.stats.legshots, 1) * 100) + '%'] })) }));
+      // Round view from your side; for other people's matches, from the top scorer's.
+      const who = g.players.all_players.find(p => `${p.name}#${p.tag}`.toLowerCase() === S.valName.toLowerCase()) || [...g.players.all_players].sort((a, b) => b.stats.score - a.stats.score)[0], dp = valDeep(g, who.puuid);
       return { title: g.metadata.map, sub: `${date(g.metadata.game_start * 1000)} · ${g.metadata.mode} · ${g.metadata.cluster || ''}`, teams, cols: ['Rank', 'K', 'D', 'A', 'ACS', 'ADR', 'HS'],
+        rounds: dp && { who: `${who.name}#${who.tag}`, list: dp.rounds, tiles: valDeepTiles([dp]).slice(0, 4) },
         link: { name: 'tracker.gg', url: `https://tracker.gg/valorant/match/${id}` } };
     },
   },
@@ -252,14 +299,18 @@ const P = {
       };
     },
     async match(id) {
-      const [md, hm] = await Promise.all([get(`${DLA}/matches/${id}/metadata`), heroMap()]);
+      const [md, hm, im] = await Promise.all([get(`${DLA}/matches/${id}/metadata`), heroMap(), itemMap()]);
       const mi = md.match_info || md;
       const names = Object.fromEntries((await get(`${DLA}/players/steam?account_ids=${mi.players.map(p => p.account_id).join(',')}`).catch(() => [])).map(p => [p.account_id, p.personaname]));
       const min = mi.duration_s / 60;
       const teams = [0, 1].map(t => ({ name: `Team ${t + 1}`, won: mi.winning_team === t, score: (sum(mi.players.filter(p => p.team === t), p => p.net_worth) / 1000).toFixed(0) + 'k',
         players: mi.players.filter(p => p.team === t).sort((a, b) => b.net_worth - a.net_worth).map(p => ({ id: String(p.account_id), name: names[p.account_id] || 'Player ' + p.account_id, sub: hm[p.hero_id] || 'Hero ' + p.hero_id,
-          cols: [p.kills, p.deaths, p.assists, (p.net_worth / 1000).toFixed(1) + 'k', f(p.net_worth / min), p.last_hits, p.level] })) }));
-      return { title: `Match ${id}`, sub: `${date(mi.start_time * 1000)} · ${Math.round(min)} min`, teams, cols: ['K', 'D', 'A', 'Souls', 'SPM', 'LH', 'Lvl'],
+          cols: [p.kills, p.deaths, p.assists, (p.net_worth / 1000).toFixed(1) + 'k', f(p.net_worth / min), p.last_hits, p.level, kfmt(p.stats?.at(-1)?.player_damage), kfmt(p.stats?.at(-1)?.player_healing)] })) }));
+      const nm = p => names[p.account_id] || hm[p.hero_id] || 'Player ' + p.account_id, mine = myId('deadlock') && id3(myId('deadlock'));
+      const who = mi.players.find(p => String(p.account_id) === mine) || [...mi.players].sort((a, b) => b.net_worth - a.net_worth)[0];
+      return { title: `Match ${id}`, sub: `${date(mi.start_time * 1000)} · ${Math.round(min)} min`, teams, cols: ['K', 'D', 'A', 'Souls', 'SPM', 'LH', 'Lvl', 'Dmg', 'Heal'],
+        souls: { dur: mi.duration_s, lines: mi.players.map(p => ({ n: [nm(p), hm[p.hero_id]].filter(Boolean).join(' · '), t: p.team, me: p === who, pts: [[0, 0], ...(p.stats || []).map(s => [s.time_stamp_s, s.net_worth])] })) },
+        build: { who: [nm(who), hm[who.hero_id]].filter(Boolean).join(' · '), known: Object.keys(im).length > 0, items: (who.items || []).filter(i => im[i.item_id]).map(i => [i.game_time_s, im[i.item_id].n, i.sold_time_s, im[i.item_id].s]) },
         link: { name: 'Statlocker', url: `https://statlocker.gg/match/${id}` }, replay: { game: 'deadlock', id } };
     },
   },
@@ -488,13 +539,16 @@ function gamePage(ctx, g, rawId, me) {
         <div><div class="name">${esc(d.name)}<span data-sid="${esc(id)}" data-k="vac"></span></div><div class="meta">${esc(d.rankSub)}</div></div>
         <div class="acts">${me ? '' : `<button class="btn star${isFriend(g, id) ? ' on' : ''}" data-act="friend" data-g="${g}" data-id="${esc(id)}" data-name="${esc(d.name)}" aria-pressed="${isFriend(g, id)}">${icon('star')}<span> ${isFriend(g, id) ? 'Friend' : 'Add friend'}</span></button><button class="btn" data-act="compare" data-g="${g}" data-id="${esc(id)}">Compare with me</button>`}<button class="btn" data-act="share" title="Copy a stat card image">${icon('share')} Share</button><a class="btn" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(tr.name)}</a></div></div>`],
       ['stats', 'Stat tiles', readouts(d.tiles, g)],
+      ['deep', 'Round stats', d.deep ? `<div class="sec"><span class="label">Round stats</span><span class="dim" style="font-size:12px">from every round of the last ${d.matches.length} matches</span></div>${readouts(d.deep)}` : ''],
       ['perf', 'Performance & form', `<div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Performance</span></div>${chart(d.series)}</div>
         <div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Form · last ${Math.min(d.matches.length, 20)}</span><span class="mono mut" style="font-size:12px">${d.matches.slice(0, 20).filter(m => m.res === 'W').length}W ${d.matches.slice(0, 20).filter(m => m.res === 'L').length}L</span></div>${formStrip(d.matches)}${formStats(d.matches)}</div></div>`],
+      ['goals', 'Goals', me ? goalsView(g, d) : ''],
       ['skills', 'Skills', skillsPanel(d.skills)],
+      ['builds', 'Usual builds', g === 'deadlock' && d.matches.length ? '<div id="dlb"></div>' : ''],
       ['maps', g === 'deadlock' ? 'Heroes' : g === 'valorant' ? 'Maps & agents' : 'Maps', breakdown(g, d.matches)],
       ['matches', 'Matches', `<div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard</span></div>${matchTable(g, d.matches, statLabel[g])}`],
       ['mates', 'Played with recently', d.mates?.length ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']]);
-    lastProf = { g, d }; steamFill(g); wireChart(d.series); countUp();
+    lastProf = { g, d }; steamFill(g); wireChart(d.series); countUp(); if ($('#dlb')) dlBuilds(id3(id), d.matches);
   });
 }
 
@@ -514,9 +568,66 @@ function matchPage(ctx, g, rawId) {
         <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Player</th>${d.cols.map(c => `<th class="r">${esc(c)}</th>`).join('')}<th></th></tr></thead><tbody>
         ${t.players.map(p => { const isMe = p.id.toLowerCase() === mine || p.id === mine3; return `<tr class="click${isMe ? ' me' : ''}" data-href="#/p/${g}/${encodeURIComponent(p.id)}" title="Look up ${esc(p.name)}">
           <td class="main">${g === 'valorant' ? '' : `<span class="pav" data-sid="${esc(p.id)}" data-k="av"></span>`}${esc(p.name)}<span data-sid="${esc(p.id)}" data-k="vac"></span>${p.sub ? ` <span class="dim">· ${esc(p.sub)}</span>` : ''}${isMe ? ' <span class="tag">you</span>' : ''}</td>${p.cols.map(c => `<td class="r mono">${esc(c)}</td>`).join('')}<td class="r dim">${icon('search').replace('<svg', '<svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:1.6"')}</td></tr>`; }).join('')}
-        </tbody></table></div>`).join('')}`;
+        </tbody></table></div>`).join('')}${roundsView(d.rounds)}${soulsView(d.souls)}${buildView(d.build)}`;
     steamFill(g);
   });
+}
+
+const END = { Eliminated: 'Elim', 'Bomb defused': 'Defuse', 'Bomb detonated': 'Spike', 'Round timer expired': 'Time' };
+function roundsView(r) {
+  if (!r) return '';
+  return `<div class="sec"><span class="label">Rounds</span><span class="dim" style="font-size:12px">for ${esc(r.who)} · number = kills · ring = clutch</span></div>
+    <div class="panel pad"><div class="rtl">${r.list.map((x, i) => `${i === 12 || (i >= 24 && i % 2 === 0) ? '<span class="rtl-gap"></span>' : ''}<div class="rd ${x.won ? 'W' : 'L'}${x.clutch ? ' cl' : ''}" title="Round ${i + 1}: ${x.won ? 'won' : 'lost'} · ${esc(x.end || '')} · ${BUY[x.b]} · ${x.k} kills${x.died ? ', died' : ', survived'}${x.clutch ? ` · 1v${x.clutch} clutch` : ''}">
+      <b>${x.k || ''}</b><small>${END[x.end] || ''}</small><i>${i + 1}</i></div>`).join('')}</div></div>${readouts(r.tiles)}`;
+}
+
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function soulsView(s) {
+  if (!s) return '';
+  const max = Math.max(...s.lines.flatMap(l => l.pts.map(p => p[1])), 1), W = 600, H = 200;
+  const line = l => `<polyline class="${l.me ? 'me' : ''}" style="stroke:var(--${l.t ? 'teal' : 'orange'})" points="${l.pts.map(([t, v]) => `${(t / s.dur * W).toFixed(1)},${(H - v / max * H).toFixed(1)}`).join(' ')}"><title>${esc(l.n)}: ${(l.pts.at(-1)[1] / 1000).toFixed(1)}k</title></polyline>`;
+  return `<div class="sec"><span class="label">Souls over time</span><span class="dim" style="font-size:12px"><b style="color:var(--orange)">Team 1</b> · <b style="color:var(--teal)">Team 2</b> · thick line = ${esc(s.lines.find(l => l.me)?.n || '')} · hover a line</span></div>
+    <div class="panel pad"><svg class="souls" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${[...s.lines.filter(l => !l.me), ...s.lines.filter(l => l.me)].map(line).join('')}</svg>
+    <div class="row-flex mono dim" style="justify-content:space-between;font-size:11px"><span>0:00</span><span>peak ${(max / 1000).toFixed(1)}k</span><span>${mmss(s.dur)}</span></div></div>`;
+}
+function buildView(b) {
+  if (!b) return '';
+  return `<div class="sec"><span class="label">Item build</span><span class="dim" style="font-size:12px">${esc(b.who)} · in buy order</span></div>
+    <div class="panel pad">${b.known ? `<div class="build">${b.items.map(([t, n, sold, slot]) => `<span class="it ${slot || ''}${sold ? ' sold' : ''}" title="${sold ? 'sold at ' + mmss(sold) : 'kept'}"><i class="mono">${mmss(t)}</i>${esc(n)}</span>`).join('') || '<span class="dim">No items</span>'}</div>` : '<span class="dim">Item names unavailable (assets.deadlock-api.com not reachable)</span>'}</div>`;
+}
+
+// Items bought in at least 30% of your games on each of your top heroes, in average buy order (deadlock-api analytics; lags a few hours).
+async function dlBuilds(id, ms) {
+  const cnt = {}; ms.forEach(m => (cnt[m.hero] ??= { h: m.hero, n: m.title, c: 0 }).c++);
+  const top = Object.values(cnt).sort((a, b) => b.c - a.c).slice(0, 3), im = await itemMap();
+  if (!Object.keys(im).length) return;
+  const rows = await Promise.all(top.map(t => fetchC(`dlb:${id}:${t.h}`, () => get(`${DLA}/analytics/item-stats?account_id=${id}&hero_id=${t.h}`), 3600).catch(() => [])));
+  const html = top.map((t, i) => { const games = Math.max(...rows[i].map(r => r.matches), 1), its = rows[i].filter(r => im[r.item_id] && r.matches / games >= 0.3).sort((a, b) => a.avg_buy_time_s - b.avg_buy_time_s);
+    return its.length ? `<div class="panel pad"><div class="row-flex" style="justify-content:space-between;margin-bottom:10px"><b>${esc(t.n)}</b><span class="dim mono" style="font-size:12px">${games} games</span></div><div class="build">${its.map(r => `<span class="it ${im[r.item_id].s || ''}" title="bought in ${Math.round(r.matches / games * 100)}% of games · ${Math.round(r.wins / r.matches * 100)}% win rate with it"><i class="mono">${mmss(r.avg_buy_time_s)}</i>${esc(im[r.item_id].n)}</span>`).join('')}</div></div>` : ''; }).join('');
+  const el = $('#dlb'); if (el && html) el.innerHTML = `<div class="sec"><span class="label">Usual builds</span><span class="dim" style="font-size:12px">items in 30%+ of your games per hero · average buy time</span></div><div class="builds">${html}</div>`;
+}
+
+// ---------- goals: target a stat tile (or Valorant rank); progress from your latest profile, toast once when reached.
+const TIERS = ['Iron', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Ascendant', 'Immortal'].flatMap(t => [1, 2, 3].map(n => `${t} ${n}`)).concat('Radiant');
+const tierIdx = v => TIERS.findIndex(t => t.toLowerCase() === String(v).trim().toLowerCase());
+const goalNum = (g, k, v) => g === 'valorant' && k === 'Rank' ? tierIdx(v) : parseFloat(String(v).replace(/,/g, ''));
+const goalTiles = (g, d) => d.tiles.filter(([k, v]) => Number.isFinite(goalNum(g, k, v)) || (g === 'valorant' && k === 'Rank'));
+const goalCur = (g, d, k) => { const t = d.tiles.find(x => x[0] === k); return t ? goalNum(g, k, t[1]) : NaN; };
+function checkGoals(g, d) {
+  let hit = false;
+  for (const x of S.goals.filter(x => x.g === g && !x.done)) if (goalCur(g, d, x.k) >= goalNum(g, x.k, x.v)) { x.done = hit = Date.now(); toast(`Goal reached: ${GAMES[g].name} ${x.k} ${x.v}`, { ms: 8000 }); }
+  if (hit) saveS();
+}
+function goalsView(g, d) {
+  const mine = S.goals.map((x, i) => [x, i]).filter(([x]) => x.g === g), opts = goalTiles(g, d);
+  return `<div class="sec"><span class="label">Goals</span><span class="dim" style="font-size:12px">progress from your recent matches</span></div>
+    <div class="panel pad goals">${mine.map(([x, i]) => { const cur = goalCur(g, d, x.k), tgt = goalNum(g, x.k, x.v), rank = g === 'valorant' && x.k === 'Rank', pc = Math.max(0, Math.min(rank ? (cur + 1) / (tgt + 1) : cur / tgt, 1)) * 100;
+      return `<div class="goal"><div class="row-flex" style="justify-content:space-between"><span><b>${esc(x.k)}</b> <span class="dim">to</span> <b>${esc(x.v)}</b>${x.done ? ' <span class="tag" style="color:var(--win)">reached</span>' : ''}</span>
+        <span class="row-flex" style="gap:8px"><span class="mono mut">${esc(rank ? TIERS[cur] || 'Unranked' : Number.isFinite(cur) ? String(cur) : '—')} · ${Math.round(pc)}%</span><button class="ib" data-act="goal-del" data-i="${i}" title="Remove goal" aria-label="Remove goal">${icon('x')}</button></span></div>
+        <div class="sb-t"><i style="width:${pc.toFixed(1)}%;background:${pc >= 100 ? 'var(--win)' : 'var(--accent)'}"></i></div></div>`; }).join('') || '<div class="dim" style="margin-bottom:10px">No goals yet. Pick a stat and a target.</div>'}
+      <div class="row-flex goal-add"><select class="in" id="gk" aria-label="Stat">${opts.map(([k]) => `<option>${esc(k)}</option>`).join('')}</select>
+        <input class="in" id="gv" placeholder="Target, e.g. ${g === 'valorant' ? 'Immortal 1 or 1.2' : '1.2'}" list="gtiers" aria-label="Target"><datalist id="gtiers">${g === 'valorant' ? TIERS.map(t => `<option value="${t}">`).join('') : ''}</datalist>
+        <button class="btn pri" data-act="goal-add" data-g="${g}">Add goal</button></div></div>`;
 }
 
 const RECENT = 'atRecent';
@@ -848,6 +959,7 @@ async function dlLive() {
 // ---------- new match notifications + refresh loop
 const seen = JSON.parse(localStorage.getItem('atSeen') || '{}');
 function checkNew(g, d) {
+  checkGoals(g, d);
   const m = d.matches[0]; if (!m) return;
   if (seen[g] && seen[g] !== m.id) toast(`New ${GAMES[g].name} match: ${m.res === 'W' ? 'win' : m.res === 'L' ? 'loss' : 'draw'} · ${m.title} · ${m.k ?? '-'}/${m.d ?? '-'}/${m.a ?? '-'}`, { ms: 6000 });
   seen[g] = m.id; localStorage.setItem('atSeen', JSON.stringify(seen));
@@ -943,6 +1055,8 @@ document.addEventListener('click', async e => {
     switch (act) {
       case 'palette': return palOpen();
       case 'friend': return toggleFriend(b);
+      case 'goal-add': { const k = $('#gk').value, v = $('#gv').value.trim(), g = b.dataset.g; if (!Number.isFinite(goalNum(g, k, v)) || goalNum(g, k, v) < 0) return toast(k === 'Rank' ? 'Pick a rank like Immortal 1' : 'Enter a number', { bad: true }); S.goals.push({ g, k, v }); saveS(); if (lastProf?.g === g) checkGoals(g, lastProf.d); return route(true); }
+      case 'goal-del': S.goals.splice(+b.dataset.i, 1); saveS(); return route(true);
       case 'share': return await shareCard();
       case 'lay-edit': editMode = !editMode; $('#editBtn').classList.toggle('on', editMode); return route(true);
       case 'lay-reset': delete S.layouts[b.dataset.key]; if (b.dataset.key.startsWith('g:')) delete S.hideTiles[b.dataset.key.slice(2)]; saveS(); return route(true);

@@ -12,7 +12,7 @@ const ICONS = {
   download: '<path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/>', refresh: '<path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/>',
   ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   terminal: '<path d="m5 7 5 5-5 5M12 18h7"/>', save: '<path d="M5 3h11l3 3v15H5zM8 3v6h8V3M8 21v-7h8v7"/>', upload: '<path d="M12 20V8m0 0-4 4m4-4 4 4M5 4h14"/>',
-  back: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  star: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>', back: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
   grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
   target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>', val: '<path d="M4 5l8 14 3-5M14 5h6l-4 7"/>',
   hex: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 8v8"/>', person: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
@@ -43,7 +43,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valRegion: 'eu', henrikKey: '', dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, theme: 'dark' };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valRegion: 'eu', henrikKey: '', dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, theme: 'dark', repKeepDays: 0 };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const theme = () => (document.documentElement.dataset.theme = S.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : S.theme);
 export const saveS = () => { localStorage.setItem('at2', JSON.stringify(S)); theme(); };
@@ -255,6 +255,42 @@ function setupNeeded(g) {
   return `<div class="panel empty"><div>${GAMES[g].name} account not set up.</div><div class="hint" style="margin-top:6px">${{ cs2: 'Needs your Steam64 ID and a free Leetify API key.', valorant: 'Needs your Riot ID (name#tag) and a free HenrikDev API key.', deadlock: 'Needs your Steam ID. No key required.' }[g]}</div><a class="btn pri" href="#/settings">Open settings</a></div>`;
 }
 
+// Per-map (and per-agent) win rate + K/D from match history, with plain-language insights.
+function breakdown(g, ms) {
+  if (ms.length < 3) return '';
+  const groups = [[g === 'deadlock' ? 'Heroes' : 'Maps', m => m.title.split(' · ')[0]], ...(g === 'valorant' ? [['Agents', m => m.title.split(' · ')[1]]] : [])].map(([name, key]) => {
+    const by = {};
+    for (const m of ms) { const k = key(m); if (!k) continue; const r = (by[k] ??= { k, n: 0, w: 0, kills: 0, deaths: 0 }); r.n++; r.w += m.res === 'W'; r.kills += m.k || 0; r.deaths += m.d || 0; }
+    return [name, Object.values(by).sort((a, b) => b.n - a.n || b.w / b.n - a.w / a.n)];
+  });
+  const tips = [], rated = groups[0][1].filter(r => r.n >= 3).sort((a, b) => b.w / b.n - a.w / a.n), what = g === 'deadlock' ? 'hero' : 'map', pct = r => Math.round(r.w / r.n * 100) + '%';
+  if (rated.length) tips.push(['w', `Best ${what}: ${rated[0].k}, ${pct(rated[0])} wins in ${rated[0].n}`]);
+  if (rated.length > 1 && rated.at(-1).w / rated.at(-1).n < 0.5) tips.push(['l', `Weakest ${what}: ${rated.at(-1).k}, ${pct(rated.at(-1))} wins in ${rated.at(-1).n}`]);
+  const streak = ms.findIndex(m => m.res !== ms[0].res), sn = streak < 0 ? ms.length : streak;
+  if (sn >= 3 && ms[0].res !== 'T') tips.push([ms[0].res === 'W' ? 'w' : 'l', `${sn}-${ms[0].res === 'W' ? 'win' : 'loss'} streak`]);
+  if (groups[1]) { const a = groups[1][1].filter(r => r.n >= 3).sort((a, b) => b.kills / Math.max(b.deaths, 1) - a.kills / Math.max(a.deaths, 1))[0]; if (a) tips.push(['w', `Best agent by K/D: ${a.k}, ${kd(a.kills, a.deaths)}`]); }
+  return `<div class="sec"><span class="label">${groups.map(x => x[0]).join(' & ')}</span><span class="dim" style="font-size:12px">last ${ms.length} matches</span></div>
+    ${tips.length ? `<div class="row-flex" style="margin-bottom:12px">${tips.map(([c, t]) => `<span class="tip ${c}">${esc(t)}</span>`).join('')}</div>` : ''}
+    <div class="charts bd" style="--g:${groups.length}">${groups.map(([name, rows]) => `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>${name.replace(/s$/, '')}</th><th class="r">Games</th><th style="width:38%">Win rate</th><th class="r">K/D</th></tr></thead><tbody>
+      ${rows.slice(0, 8).map(r => `<tr><td class="main">${esc(r.k)}</td><td class="r">${r.n}</td><td><div class="row-flex" style="gap:8px;flex-wrap:nowrap"><div class="bar grow"><i style="width:${r.w / r.n * 100}%;background:var(--${r.w / r.n >= 0.5 ? 'win' : 'loss'})"></i></div><span class="mono" style="width:36px;text-align:right">${pct(r)}</span></div></td><td class="r">${kd(r.kills, r.deaths)}</td></tr>`).join('')}
+    </tbody></table></div>`).join('')}</div>`;
+}
+
+// Steam avatars, names and VAC flags (PC app only: the browser can't read steamcommunity.com). Fills [data-sid][data-k=av|name|vac].
+const steamMem = {};
+async function steamFill(g) {
+  if (!isApp || g === 'valorant') return;
+  const els = [...view().querySelectorAll('[data-sid]')], to64 = id => /^\d{17}$/.test(id) ? id : /^\d+$/.test(id) ? String(BigInt(id) + 76561197960265728n) : '';
+  const ids = [...new Set(els.map(e => to64(e.dataset.sid)))].filter(i => i && !(i in steamMem));
+  if (ids.length) Object.assign(steamMem, await api('/steam', ids).catch(() => ({})));
+  for (const e of els) {
+    const st = steamMem[to64(e.dataset.sid)]; if (!st || !e.isConnected) continue;
+    if (e.dataset.k === 'av' && st.avatar) e.outerHTML = `<img class="${e.className}" src="${esc(st.avatar)}" alt="">`;
+    else if (e.dataset.k === 'name' && st.name && e.textContent === e.dataset.sid) e.textContent = st.name;
+    else if (e.dataset.k === 'vac' && st.vac) e.innerHTML = ' <span class="tag vac" title="VAC ban on record">VAC</span>';
+  }
+}
+
 function gamePage(ctx, g, rawId, me) {
   const id = rawId && decodeURIComponent(rawId);
   head(me ? GAMES[g].name : 'Player', me ? [['Games'], [GAMES[g].name]] : [['Players', '#/players'], [GAMES[g].name]], GAMES[g].c);
@@ -266,15 +302,17 @@ function gamePage(ctx, g, rawId, me) {
     if (me) checkNew(g, d);
     const tr = tracker(g, g === 'cs2' ? id : g === 'deadlock' ? id : d.name);
     view().innerHTML = `
-      <div class="prof">${d.avatar ? `<img class="av" src="${esc(d.avatar)}" alt="">` : '<div class="av"></div>'}
-        <div><div class="name">${esc(d.name)}</div><div class="meta">${esc(d.rankSub)}</div></div>
+      <div class="prof">${d.avatar ? `<img class="av" src="${esc(d.avatar)}" alt="">` : `<div class="av" data-sid="${esc(id)}" data-k="av"></div>`}
+        <div><div class="name">${esc(d.name)}<span data-sid="${esc(id)}" data-k="vac"></span></div><div class="meta">${esc(d.rankSub)}</div></div>
         <div class="acts">${me ? '' : `<button class="btn" data-act="compare" data-g="${g}" data-id="${esc(id)}">Compare with me</button>`}<a class="btn" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(tr.name)}</a></div></div>
       ${readouts(d.tiles)}
       <div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">${esc(d.trend.label)} · trend</span></div>${spark(d.trend.values)}</div>
         <div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Form · last ${Math.min(d.matches.length, 20)}</span><span class="mono mut" style="font-size:12px">${d.matches.slice(0, 20).filter(m => m.res === 'W').length}W ${d.matches.slice(0, 20).filter(m => m.res === 'L').length}L</span></div>${formStrip(d.matches)}</div></div>
+      ${breakdown(g, d.matches)}
       <div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard</span></div>
       ${matchTable(g, d.matches, statLabel[g])}
-      ${d.mates?.length ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} ${esc(m.name)} <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : ''}`;
+      ${d.mates?.length ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : ''}`;
+    steamFill(g);
   });
 }
 
@@ -293,8 +331,9 @@ function matchPage(ctx, g, rawId) {
       ${d.teams.map(t => `<div class="sec"><span class="label">${esc(t.name)} <span class="${t.won ? 'w' : 'l'}" style="margin-left:8px">${t.won ? 'WIN' : 'LOSS'}</span></span><span class="mono" style="font-size:18px">${esc(t.score ?? '')}</span></div>
         <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Player</th>${d.cols.map(c => `<th class="r">${esc(c)}</th>`).join('')}<th></th></tr></thead><tbody>
         ${t.players.map(p => { const isMe = p.id.toLowerCase() === mine || p.id === mine3; return `<tr class="click${isMe ? ' me' : ''}" data-href="#/p/${g}/${encodeURIComponent(p.id)}" title="Look up ${esc(p.name)}">
-          <td class="main">${esc(p.name)}${p.sub ? ` <span class="dim">· ${esc(p.sub)}</span>` : ''}${isMe ? ' <span class="tag">you</span>' : ''}</td>${p.cols.map(c => `<td class="r mono">${esc(c)}</td>`).join('')}<td class="r dim">${icon('search').replace('<svg', '<svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:1.6"')}</td></tr>`; }).join('')}
+          <td class="main">${g === 'valorant' ? '' : `<span class="pav" data-sid="${esc(p.id)}" data-k="av"></span>`}${esc(p.name)}<span data-sid="${esc(p.id)}" data-k="vac"></span>${p.sub ? ` <span class="dim">· ${esc(p.sub)}</span>` : ''}${isMe ? ' <span class="tag">you</span>' : ''}</td>${p.cols.map(c => `<td class="r mono">${esc(c)}</td>`).join('')}<td class="r dim">${icon('search').replace('<svg', '<svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:1.6"')}</td></tr>`; }).join('')}
         </tbody></table></div>`).join('')}`;
+    steamFill(g);
   });
 }
 
@@ -383,6 +422,17 @@ function overview(ctx) {
 
 // ---------- replays
 let reps = [], rf = { q: '', game: 'all', sort: 'modified', desc: true }, editing = null, dlPoll;
+// Starred replays are never auto-deleted. Keyed by game/dir/name.
+const repKey = r => `${r.game}/${r.dir}/${r.name}`, stars = new Set(JSON.parse(localStorage.getItem('atStars') || '[]'));
+const saveStars = () => localStorage.setItem('atStars', JSON.stringify([...stars]));
+const oldReps = () => S.repKeepDays ? reps.filter(r => !stars.has(repKey(r)) && r.modified * 1000 < Date.now() - S.repKeepDays * 864e5) : [];
+async function cleanReps(auto) {
+  const old = oldReps(); if (!old.length) return auto || toast('Nothing to clean');
+  if (!auto && !confirm(`Delete ${old.length} replays older than ${S.repKeepDays} days (${(sum(old, r => r.size) / 1e9).toFixed(1)} GB)? Starred replays are kept.`)) return;
+  let n = 0; for (const r of old) n += await api('/replays/delete', r).then(() => 1, () => 0);
+  toast(`Deleted ${n} old replay${n === 1 ? '' : 's'}, freed ${(sum(old, r => r.size) / 1e9).toFixed(1)} GB`);
+  reps = await api('/replays').catch(() => reps); repList();
+}
 const cmdFor = r => `playdemo ${r.dir ? r.dir + '/' : ''}${r.name.replace(/\.dem$/, '')}`;
 function replaysPage(ctx) {
   head('Replays', [['Library'], ['Replays']]);
@@ -395,7 +445,11 @@ function replaysPage(ctx) {
     <div class="sec"><span class="label" id="repSum">Library</span><div class="row-flex"><input class="in" id="rq" type="search" placeholder="Search" value="${esc(rf.q)}" style="width:220px">
       <div class="seg" id="rg">${['all', 'cs2', 'deadlock'].map(g => `<button data-g="${g}" class="${rf.game === g ? 'on' : ''}">${GAMES[g]?.name || 'All'}</button>`).join('')}</div></div></div>
     <div class="panel tbl-wrap" id="rl"><div class="pad"><div class="skel" style="width:30%"></div></div></div>
-    <div class="hint" style="margin-top:10px">Copy command, then in game open the console and paste. Launch starts the game with the replay (close the game first).</div>`;
+    <div class="hint" style="margin-top:10px">Copy command, then in game open the console and paste. Launch starts the game with the replay (close the game first).</div>
+    <div class="sec"><span class="label">Cleanup</span></div>
+    <div class="fields" style="max-width:none"><label class="field"><span>Auto-delete replays older than</span><select class="in" id="keep">${[[0, 'Never'], [7, '7 days'], [14, '14 days'], [30, '30 days'], [60, '60 days']].map(([v, t]) => `<option value="${v}" ${S.repKeepDays === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <div class="field"><span class="hint">Starred replays are always kept. Runs when you open this page.</span><div class="row-flex" style="justify-content:flex-end"><span class="dim" id="oldN"></span><button class="btn" data-act="rep-clean">${icon('trash')} Clean now</button></div></div></div>`;
+  $('#keep').onchange = e => { S.repKeepDays = +e.target.value; saveS(); repList(); };
   $('#rq').oninput = e => { rf.q = e.target.value; repList(); };
   $('#rg').onclick = e => { const g = e.target.dataset.g; if (!g) return; rf.game = g; $('#rg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target)); repList(); };
   $('#dlUrl').onkeydown = e => e.key === 'Enter' && dlUrl();
@@ -404,16 +458,18 @@ function replaysPage(ctx) {
 async function loadReps(ctx) {
   try { reps = await api('/replays'); } catch (e) { $('#rl').innerHTML = `<div class="pad err">${esc(e.message)}</div>`; return; }
   if (ctx.alive() && editing === null) repList();
+  if (ctx.alive() && oldReps().length) cleanReps(true);
 }
 function repList() {
   const el = $('#rl'); if (!el) return;
   const gb = a => (sum(a, r => r.size) / 1e9).toFixed(1);
   $('#repSum').textContent = `Library · ${reps.length} replays · ${gb(reps)} GB`;
+  const old = oldReps(); $('#oldN').textContent = old.length ? `${old.length} old · ${gb(old)} GB` : '';
   const q = rf.q.toLowerCase(), k = rf.sort, dir = rf.desc ? -1 : 1;
   const rows = reps.map((r, i) => ({ ...r, i })).filter(r => (rf.game === 'all' || r.game === rf.game) && r.name.toLowerCase().includes(q)).sort((a, b) => (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 : 0) * dir);
   const th = (key, label, cls = '') => `<th class="sort ${cls} ${k === key ? 'on' : ''}" data-sort="${key}">${label}${k === key ? (rf.desc ? ' ↓' : ' ↑') : ''}</th>`;
   el.innerHTML = rows.length ? `<table class="tbl"><thead><tr><th></th>${th('name', 'Name')}${th('size', 'Size', 'r')}${th('modified', 'Date', 'r hide-s')}<th class="r">Actions</th></tr></thead><tbody>
-    ${rows.map(r => `<tr data-i="${r.i}"><td style="width:90px"><span class="tag gtag" style="--c:${GAMES[r.game].c}">${GAMES[r.game].name}</span></td>
+    ${rows.map(r => `<tr data-i="${r.i}"> <td style="width:118px"><button class="ib star${stars.has(repKey(r)) ? ' on' : ''}" data-act="rep-star" title="Star (never auto-delete)" aria-label="Star" aria-pressed="${stars.has(repKey(r))}">${icon('star')}</button> <span class="tag gtag" style="--c:${GAMES[r.game].c}">${GAMES[r.game].name}</span></td>
       <td class="main">${editing === r.i ? `<input class="in" id="rn" value="${esc(r.name.replace(/\.dem$/, ''))}" style="width:100%;height:28px" aria-label="New name">` : `<span title="${esc(r.name)}">${esc(r.name.replace(/\.dem$/, ''))}</span>${r.dir ? ' <span class="dim">replays/</span>' : ''}`}</td>
       <td class="r mono">${(r.size / 1e6).toFixed(0)} MB</td><td class="r mono dim hide-s">${date(r.modified * 1000)}</td>
       <td><div class="acts"><button class="btn" data-act="rep-copy" title="Copy playdemo command">${icon('terminal')} Copy command</button>${ib('play', 'rep-play', 'Launch game with replay (game must be closed)')}${ib('edit', 'rep-rename', 'Rename')}${ib('folder', 'rep-show', 'Show in folder')}<button class="ib danger" data-act="rep-delete" title="Delete" aria-label="Delete">${icon('trash')}</button></div></td></tr>`).join('')}
@@ -424,7 +480,7 @@ function repList() {
     rn.onkeydown = async e => {
       if (e.key === 'Escape') { editing = null; return repList(); }
       if (e.key !== 'Enter') return;
-      try { await api('/replays/rename', { ...reps[editing], to: rn.value.trim() }); editing = null; toast('Renamed'); loadReps(ctxNow()); } catch (err) { toast(err.message, { bad: true }); }
+      try { const r = reps[editing], to = rn.value.trim(); await api('/replays/rename', { ...r, to }); if (stars.delete(repKey(r))) { stars.add(repKey({ ...r, name: to.endsWith('.dem') ? to : to + '.dem' })); saveStars(); } editing = null; toast('Renamed'); loadReps(ctxNow()); } catch (err) { toast(err.message, { bad: true }); }
     };
     rn.onblur = () => setTimeout(() => { if (editing !== null && document.activeElement !== rn) { editing = null; repList(); } }, 150);
   }
@@ -704,11 +760,13 @@ document.addEventListener('click', async e => {
       case 'update-install': return installUpdate();
       case 'copy-val': return copy(b.dataset.v, 'Copied ' + b.dataset.v);
       case 'dl-url': return dlUrl();
+      case 'rep-clean': return cleanReps(false);
       case 'dl-match': await dlMatch(b.dataset.id); toast('Download started. Track it in Replays.', { action: { label: 'Open', fn: () => go('#/replays') } }); return;
       case 'rep-copy': return copy(cmdFor(r), 'Copied. In game press ~ to open the console, then paste.');
       case 'rep-play': await api('/replays/play', r); return toast('Launching… (game must be closed)');
       case 'rep-show': return api('/replays/show', r);
       case 'rep-rename': editing = +row.dataset.i; return repList();
+      case 'rep-star': { const k = repKey(r); stars.has(k) ? stars.delete(k) : stars.add(k); saveStars(); return repList(); }
       case 'rep-delete': if (!confirm(`Delete ${r.name}? This cannot be undone.`)) return; await api('/replays/delete', r); toast('Deleted'); return loadReps(ctxNow());
       case 'clear-cache': clearCache(); Object.keys(mem).forEach(k => delete mem[k]); return toast('Cache cleared');
       case 'export': {

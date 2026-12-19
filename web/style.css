@@ -131,6 +131,7 @@ select.in{padding-right:8px;cursor:pointer}
 .spark path.ar{fill:color-mix(in srgb,var(--accent) 16%,transparent)}
 .spark line{stroke:var(--sep);stroke-dasharray:2 4}
 .charts{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-top:12px}
+.charts.bd{grid-template-columns:repeat(var(--g),1fr);margin-top:0}
 
 /* Tables: inset grouped list */
 .tbl{width:100%;border-collapse:collapse}
@@ -249,7 +250,7 @@ dialog#pal::backdrop{background:rgba(0,0,0,.25)}
   #main{padding:0 16px 96px}
   #top{margin:0 -16px 18px;padding:18px 16px 12px}
   h1{font-size:28px}
-  .ov,.charts,.xh,.set{grid-template-columns:1fr}
+  .ov,.charts,.charts.bd,.xh,.set{grid-template-columns:1fr}
   .set{gap:10px}
   .readouts{grid-template-columns:repeat(2,1fr);gap:10px}
   .field{grid-template-columns:1fr auto}
@@ -257,3 +258,10 @@ dialog#pal::backdrop{background:rgba(0,0,0,.25)}
   #toasts{bottom:90px}
 }
 .panel .sec>.label{font:600 15px var(--sans);letter-spacing:-.01em}
+.pav{display:inline-block;width:24px;height:24px;border-radius:50%;background:var(--card2);vertical-align:middle;margin:-4px 10px -4px 0;object-fit:cover}
+.tag.vac{background:color-mix(in srgb,var(--red) 18%,transparent);color:var(--red);margin-left:6px;vertical-align:middle}
+.tip{font-size:13px;font-weight:500;padding:6px 12px;border-radius:980px;background:var(--card)}
+.tip::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:8px;vertical-align:1px;background:var(--win)}
+.tip.l::before{background:var(--loss)}
+.ib.star{color:var(--dim);background:none;width:28px;height:28px;vertical-align:middle}
+.ib.star.on{color:var(--yellow)}.ib.star.on svg{fill:currentColor}

@@ -1,0 +1,31 @@
+// Pro crosshair codes. Pros change crosshairs often; each list names its source and date so users can judge freshness.
+export const PRO_SRC = {
+  cs2: ['turbosmurfs.gg, seen in pro matches 2–11 Oct 2026', 'https://turbosmurfs.gg/article/best-cs2-crosshairs'],
+  valorant: ['prosettings.net, updated Mar 2026', 'https://prosettings.net/blog/best-valorant-crosshair-codes'],
+};
+export const PROS = [
+  ['cs2', 'ZywOo', 'Vitality', 'CSH2Rx7cGRU5apQ4VSnZwjsr9RyLEiOrCAaVYWYvW6dz7H'],
+  ['cs2', 'donk', 'Spirit', 'CSyyzoL6p5V6viP9XbXtuCmROKZpkeYRZPY6wiOTjxnRcU'],
+  ['cs2', 'm0NESY', 'Falcons', 'CSEdromTGM7ij4BWeDiWRhvP5pGSYTZoO3TFLyE2uKT4PF'],
+  ['cs2', 'sh1ro', 'Spirit', 'CS5PWqQSbXN9fnThjTKffcss2wz9krMny2DkaULJsj6GpK'],
+  ['cs2', 'Twistzz', 'FaZe', 'CSyAqUtN69wWNvDFi89hfa9qHCnj5JURoPsvD99oC8V6wL'],
+  ['cs2', 'frozen', 'FaZe', 'CS62C8ZqWuKx7XoOLnEn75cdbdtMMJMBaH5AjAS63CFNqF'],
+  ['cs2', 'XANTARES', 'Aurora', 'CSbTEaGDR5GhNAifhXfx8dnavVdRCvsLSCeTDvSS8ndJQE'],
+  ['cs2', 'b1t', 'NaVi', 'CSqvLJtn4UrvzStpGJP9PjwVCYhsA44tkbwDWbeiLZKGhF'],
+  ['cs2', 'w0nderful', 'NaVi', 'CSEWBHkDuZHeCScfVw355DMHiW2aryNDJcouthPzFQCZQD'],
+  ['cs2', 'KSCERATO', 'FURIA', 'CSGnKXo8CobQEM34B5ZELVTK6tX3vx3S2EoiPFK5QhC3ze'],
+  ['cs2', 'molodoy', 'FURIA', 'CSRUXaWTBjUfzzmH2BzzB2GtdpxqMyODDzDFuafsDeOSrB'],
+  ['cs2', 'flameZ', 'Vitality', 'CSCTWJSVydL9ecJ292AFNuNd7tj4qfJTDzV34iQqryCjhj'],
+  ['valorant', 'TenZ', '', '0;P;c;5;h;0;0l;4;0o;2;0a;1;1b;0'],
+  ['valorant', 'aspas', '', '0;s;1;P;c;5;o;1;0l;4;0v;3;0g;1;0o;0;0a;1;0f;0;1b;0;S;c;0;s;1.2;o;1'],
+  ['valorant', 'Demon1', '', '0;s;1;P;o;1;d;1;m;1;0b;0;1b;0'],
+  ['valorant', 'Derke', '', '0;P;c;8;b;1;t;1;o;1;z;2;a;1;0t;2;0l;6;0v;6;0o;3;0a;0.8;0s;1;0e;1;1t;2;1l;2;1v;2;1o;10;1a;0.35;1s;1;1e;1;u;FFFFFF;d;1;h;1;0g;0;1g;0;0f;0;1f;1;0m;0;1m;1;0b;0;1b;0;m;0'],
+  ['valorant', 'cNed', '', '0;s;1;P;h;0;f;0;0l;5;0o;0;0a;1;0f;0;1b;0;S;c;6;s;0.949;o;1'],
+  ['valorant', 'ZmjjKK', '', '0;s;1;P;c;7;u;000000FF;h;0;0l;3;0v;3;0g;1;0o;2;0a;1;0f;0;1b;0;S;c;0;s;1.2;o;1'],
+  ['valorant', 'Jinggg', '', '0;s;1;P;c;5;u;000000FF;h;0;0l;4;0v;4;0o;0;0a;1;0f;0;1b;0;S;c;5;t;000000FF;s;0;o;1'],
+  ['valorant', 'Boaster', '', '0;s;1;P;c;1;o;1;d;1;0l;0;0o;2;0a;1;0f;0;1t;0;1l;0;1o;0;1a;0;S;c;1;o;1'],
+  ['valorant', 'Leo', '', '0;P;h;0;0l;3;0o;0;0a;1;0f;0;1b;0'],
+  ['valorant', 'Chronicle', '', '0;P;c;7;o;1;f;0;0t;1;0l;3;0v;3;0g;1;0o;2;0a;1;0f;0;1b;0'],
+  ['valorant', 'tarik', '', '0;s;1;P;o;1;d;1;f;0;0b;0;1b;0;S;d;0'],
+  ['valorant', 'ScreaM', '', '0;s;1;P;c;5;o;1;d;1;z;3;f;0;0t;6;0l;0;0a;1;0f;0;1b;0;S;c;6;s;0.949;o;1'],
+];

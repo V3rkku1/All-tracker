@@ -11,6 +11,7 @@ use wry::WebViewBuilder;
 
 mod cs2;
 mod replays;
+mod steam;
 mod update;
 mod valorant;
 
@@ -26,6 +27,7 @@ const FILES: &[(&str, &str, &str)] = files! {
     "/style.css" => "text/css",
     "/app.js" => "text/javascript",
     "/crosshair.js" => "text/javascript",
+    "/pros.js" => "text/javascript",
     "/vendor/csgo-sharecode/index.js" => "text/javascript",
     "/vendor/csgo-sharecode/share-code.js" => "text/javascript",
     "/vendor/csgo-sharecode/crosshair.js" => "text/javascript",
@@ -60,6 +62,7 @@ fn api(path: &str, body: &str) -> Resp {
         "/api/replays" => json(replays::list()),
         "/api/replays/download" => done(replays::download(body).map_err(String::from)),
         "/api/downloads" => json(replays::downloads()),
+        "/api/steam" => json(steam::profiles(body)),
         "/api/update" => json(update::check()),
         "/api/update/install" => done(update::install()),
         p => match p.strip_prefix("/api/replays/") {

@@ -1,3 +1,4 @@
+import { PROS, PRO_SRC } from './pros.js';
 // Crosshair studio: CS2 + Valorant editor, live pixel preview, code import/export, local library.
 // CS2 codes via vendored csgo-sharecode (MIT, AkiVer). Valorant codes: semicolon key/value profile format, primary section edited, other sections kept.
 import { decodeCrosshairShareCode, encodeCrosshair, crosshairToConVars } from './vendor/csgo-sharecode/index.js';
@@ -150,7 +151,9 @@ export function crosshairTool() {
         <div class="hint" id="xnote" style="margin-top:8px"></div></div>
       <div class="panel pad"><div class="seg" id="xg" style="margin-bottom:6px"><button data-g="cs2">CS2</button><button data-g="valorant">Valorant</button></div><div class="ctrls" id="xctrl"></div></div></div>
     <div class="sec"><span class="label">Library</span><span class="dim mono" style="font-size:11px">click to load · saved on this device · export in settings</span></div>
-    <div class="lib" id="xlib"></div>`;
+    <div class="lib" id="xlib"></div>
+    <div class="sec"><span class="label">Pro crosshairs</span><a class="dim" id="xprosrc" target="_blank" rel="noopener" style="font-size:12px"></a></div>
+    <div class="lib" id="xpro"></div>`;
 
   function syncControls() {
     const st = states[game];
@@ -172,7 +175,7 @@ export function crosshairTool() {
     game = g;
     $('#xg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.g === g));
     $('#xctrl').innerHTML = CTRL[g]();
-    syncControls(); paint();
+    syncControls(); paint(); if ($('#xpro')) proPaint();
   }
   function libPaint() {
     const l = lib();
@@ -182,6 +185,15 @@ export function crosshairTool() {
       const x = l.find(i => i.id === el.dataset.id), c = el.querySelector('canvas');
       fit(c);
       try { drawCross(c, x.game, x.game === 'cs2' ? toV1(decodeCrosshairShareCode(x.code)) : parseVal(x.code), 'dark', 2); } catch { /* bad code: blank preview */ }
+    });
+  }
+  function proPaint() {
+    const l = PROS.filter(p => p[0] === game);
+    $('#xprosrc').textContent = 'Source: ' + PRO_SRC[game][0]; $('#xprosrc').href = PRO_SRC[game][1];
+    $('#xpro').innerHTML = l.map(([, n, t, c]) => `<div class="lib-i" data-code="${esc(c)}" data-name="${esc(n)}"><canvas></canvas><div class="b"><span title="${esc(n)}">${esc(n)}${t ? ` <span class="dim">${esc(t)}</span>` : ''}</span><span class="row-flex" style="gap:4px;flex-wrap:nowrap">${ib('copy', 'xp-copy', 'Copy code')}${ib('save', 'xp-save', 'Save to library')}</span></div></div>`).join('');
+    $('#xpro').querySelectorAll('.lib-i').forEach(el => {
+      const c = el.querySelector('canvas'); fit(c);
+      try { drawCross(c, game, game === 'cs2' ? toV1(decodeCrosshairShareCode(el.dataset.code)) : parseVal(el.dataset.code), 'dark', 2); } catch { /* bad code: blank preview */ }
     });
   }
   function importCode(raw, name) {
@@ -223,6 +235,14 @@ export function crosshairTool() {
     const doImport = () => { try { importCode($('#ximp').value); $('#ximp').value = ''; toast('Imported'); } catch (e) { toast('Could not read that code: ' + e.message, { bad: true }); } };
     $('#ximpb').onclick = doImport;
     $('#ximp').onkeydown = e => e.key === 'Enter' && doImport();
+    $('#xpro').onclick = e => {
+      const card = e.target.closest('.lib-i'); if (!card) return;
+      const act = e.target.closest('[data-act]')?.dataset.act, { code: c, name: n } = card.dataset;
+      e.stopPropagation();
+      if (act === 'xp-copy') return copy(c, `${n}'s crosshair copied`);
+      if (act === 'xp-save') { saveLib([{ id: Date.now().toString(36), name: n, game, code: c, t: Date.now() }, ...lib()]); libPaint(); return toast(`Saved ${n} to library`); }
+      try { importCode(c); toast(`Loaded ${n}'s crosshair`); window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (err) { toast(err.message, { bad: true }); }
+    };
     $('#xlib').onclick = e => {
       const card = e.target.closest('.lib-i'); if (!card) return;
       const l = lib(), x = l.find(i => i.id === card.dataset.id), act = e.target.closest('[data-act]')?.dataset.act;

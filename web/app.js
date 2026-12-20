@@ -604,6 +604,7 @@ function gamePage(ctx, g, rawId, me) {
       ['builds', 'Usual builds', g === 'deadlock' && d.matches.length ? '<div id="dlb"></div>' : ''],
       ['records', 'All-time records', me ? records(g, all) : ''],
       ['activity', 'Activity', me ? activity(all) : ''],
+      ['mappool', 'Map picks & bans', g === 'cs2' ? mapPool(all) : ''],
       ['maps', g === 'deadlock' ? 'Heroes' : 'Maps', breakdown(g, all)],
       ['arsenal', 'Agents & weapons', g === 'valorant' ? arsenal(all) : ''],
       ['pool', 'Agent pool', g === 'valorant' ? agentPool(all) : ''],
@@ -922,7 +923,18 @@ async function dlPatches(all) {
     <div class="panel pad">${hits.length ? hits.map(p => `<div class="patch"><div class="row-flex" style="justify-content:space-between"><a href="${esc(p.u)}" target="_blank" rel="noopener"><b>${esc(p.t)}</b></a><span class="dim mono" style="font-size:12px">${new Date(p.d).toLocaleDateString()}</span></div><ul>${p.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`).join('') : '<span class="dim">No changes to your heroes in the latest posts.</span>'}</div>`;
 }
 
-const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rrday', 'premier', 'accounts', 'patch', 'goals']], ['matches', 'Matches', ['matches', 'mates']], ['stats', 'Stats', ['deep', 'skills', 'arsenal', 'pool', 'tiers', 'rankcmp', 'lanes', 'builds', 'maps']], ['inv', 'Inventory', ['inv']], ['all', 'All-time', ['records', 'acts', 'activity']]];
+const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rrday', 'premier', 'accounts', 'patch', 'goals']], ['matches', 'Matches', ['matches', 'mates']], ['stats', 'Stats', ['mappool', 'deep', 'skills', 'arsenal', 'pool', 'tiers', 'rankcmp', 'lanes', 'builds', 'maps']], ['inv', 'Inventory', ['inv']], ['all', 'All-time', ['records', 'acts', 'activity']]];
+// CS2 Premier veto help: best maps to pick and worst to ban by win rate (Premier matches, else all), 3+ games each.
+function mapPool(ms) {
+  const prem = ms.filter(m => m.rank > 0), use = prem.length >= 10 ? prem : ms, by = {};
+  for (const m of use) { if (!m.title) continue; const x = (by[m.title] ??= { m: m.title, n: 0, w: 0 }); x.n++; x.w += m.res === 'W'; }
+  const rows = Object.values(by).filter(x => x.n >= 3).sort((a, b) => b.w / b.n - a.w / a.n || b.n - a.n);
+  if (rows.length < 2) return '';
+  const pct = x => Math.round(x.w / x.n * 100) + '%', cap = t => t[0].toUpperCase() + t.slice(1), half = Math.min(2, Math.floor(rows.length / 2));
+  const chip = (c, x) => `<span class="tip ${c}">${esc(cap(x.m))} ${pct(x)} · ${x.n} games</span>`;
+  return `<div class="sec"><span class="label">Map picks & bans</span><span class="dim" style="font-size:12px">${use === prem ? 'Premier' : 'all'} matches, maps with 3+ games</span></div>
+    <div class="panel pad"><div class="row-flex"><b style="width:44px">Pick</b>${rows.slice(0, half).map(x => chip('w', x)).join('')}</div><div class="row-flex" style="margin-top:8px"><b style="width:44px">Ban</b>${rows.slice(-half).reverse().map(x => chip('l', x)).join('')}</div></div>`;
+}
 // CS2 inventory value (PC app: Steam's inventory page has no CORS). Prices are Steam market averages in USD, shown in EUR too.
 async function csInv(id) {
   const el = () => $('#csinv');
@@ -1657,7 +1669,7 @@ function setLive(g, data, ttl) {
   if (data && ttl) liveT[g] = setTimeout(() => setLive(g), ttl);
   paintLive(); nav(); discordSync();
 }
-const liveHtml = d => `<div class="live-h">Live · ${esc(d.tag)}</div><div class="live-b"><span class="big">${esc(d.title)}</span><span class="big">${esc(d.big)}</span><span class="mut">${esc(d.sub)}</span>${d.note ? `<span class="hint">${esc(d.note)}</span>` : ''}
+const liveHtml = d => `<div class="live-h">Live · ${esc(d.tag)}</div><div class="live-b"><span class="big">${esc(d.title)}</span><span class="big">${esc(d.big)}</span><span class="mut">${esc(d.sub)}</span>${d.note ? `<span class="hint">${esc(d.note)}</span>` : ''}${(d.links || []).map(([t, u]) => `<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${icon('ext')} ${esc(t)}</a>`).join('')}
     ${d.players ? `<span class="grow"></span><span class="row-flex">${d.players.map(p => `<a class="tag" href="#/p/deadlock/${p.id}" title="Look up">${esc(p.name)}</a>`).join('')}</span>` : ''}</div>${d.vplayers ? valLobby(d) : ''}`;
 function paintLive() {
   const g = (location.hash.match(/^#\/(cs2|valorant|deadlock)$/) || [])[1], d = g && live[g], el = $('#live');
@@ -1824,9 +1836,18 @@ window.valLive = (d, lob) => {
   if (valWasIn && !inGame) setTimeout(() => refreshAll(), 60000);
   valWasIn = inGame;
   if (!d || !state || state === 'MENUS') return setLive('valorant');
-  const mapId = String(findKey(d, 'matchMap') || '').split('/').pop();
-  setLive('valorant', { tag: `${findKey(d, 'queueId') || 'custom'} · ${state === 'PREGAME' ? 'agent select' : 'in game'}`, title: VMAPS[mapId] || mapId || 'Loading',
+  const mapId = String(findKey(d, 'matchMap') || '').split('/').pop(), map = VMAPS[mapId] || '';
+  // Agent select: your best agents on this map from saved matches, and lineup videos for the agent you're on.
+  const mine = lob?.players?.find(p => p.me), myAg = VAG?.[String(mine?.agent).toLowerCase()];
+  const extra = state === 'PREGAME' ? { note: agentTip(map), links: myAg && map ? [[`${myAg} lineups on ${map}`, `https://www.youtube.com/results?search_query=${encodeURIComponent(`${myAg} ${map} lineups valorant`)}`]] : [] } : {};
+  setLive('valorant', { ...extra, tag: `${findKey(d, 'queueId') || 'custom'} · ${state === 'PREGAME' ? 'agent select' : 'in game'}`, title: VMAPS[mapId] || mapId || 'Loading',
     big: inGame ? `${findKey(d, 'partyOwnerMatchScoreAllyTeam') ?? 0} : ${findKey(d, 'partyOwnerMatchScoreEnemyTeam') ?? 0}` : '—', sub: inGame ? 'round score · you : enemy' : 'enemy team shows when the match starts', vplayers: lob?.players, vstate: lob?.state, vreg: lob?.region });
+};
+const agentTip = map => {
+  const by = {}, ms = hist('valorant').filter(m => m.title?.startsWith(map + ' · '));
+  for (const m of ms) { const a = m.title.split(' · ')[1], x = (by[a] ??= { a, n: 0, w: 0 }); x.n++; x.w += m.res === 'W'; }
+  const top = Object.values(by).filter(x => x.n >= 2).sort((x, y) => y.w / y.n - x.w / x.n || y.n - x.n).slice(0, 3);
+  return map && top.length ? `Your best on ${map}: ${top.map(x => `${x.a} ${Math.round(x.w / x.n * 100)}% (${x.n})`).join(' · ')}` : map ? `No saved matches with 2+ games of one agent on ${map} yet.` : '';
 };
 // Deadlock live: the PC app sees the game running; deadlock-api adds heroes and players only for the top-200 matches (in-game watch tab).
 let dlWasIn = false, dlStart = 0, dlForce = false;

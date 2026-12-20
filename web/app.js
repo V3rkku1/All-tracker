@@ -207,7 +207,10 @@ const P = {
   cs2: {
     async profile(id) {
       const h = { Authorization: 'Bearer ' + key('cs2') };
-      const [p, ms] = await Promise.all([get(`${LEET}/v3/profile?steam64_id=${id}`, h), get(`${LEET}/v3/profile/matches?steam64_id=${id}`, h).catch(() => null)]);
+      // Only the matches call has kills/deaths. It fails more often (rate limit, timeout): retry once, then keep the last good matches.
+      const msGet = () => get(`${LEET}/v3/profile/matches?steam64_id=${id}`, h);
+      const [p, ms] = await Promise.all([get(`${LEET}/v3/profile?steam64_id=${id}`, h), msGet().catch(() => new Promise(r => setTimeout(r, 2000)).then(msGet)).catch(() => null)]);
+      const old = !ms?.length && cget(`prof:cs2:${id}`)?.data?.matches?.filter(m => m.k != null);
       const names = {}, prem = Object.fromEntries((p.recent_matches || []).filter(m => m.rank_type === 'premier' && m.rank > 0).map(m => [m.id, m.rank]));
       const matches = ms?.length ? ms.slice(0, 30).map(m => {
         m.stats.forEach(s => (names[s.steam64_id] = s.name));
@@ -215,7 +218,7 @@ const P = {
         return { id: m.id, t: Date.parse(m.finished_at), res: mine > theirs ? 'W' : mine < theirs ? 'L' : 'T', title: (m.map_name || '').replace(/^de_/, ''), sub: m.data_source,
           k: me.total_kills, d: me.total_deaths, a: me.total_assists, score: `${mine ?? '?'}:${theirs ?? '?'}`, stat: fmtLeet(me.leetify_rating), raw: me.leetify_rating,
           adr: me.total_damage / Math.max(me.rounds_count, 1), hs: me.total_hs_kills / Math.max(me.total_kills, 1), rank: prem[m.id] };
-      }) : (p.recent_matches || []).map(m => ({ id: m.id, t: Date.parse(m.finished_at), res: m.outcome === 'win' ? 'W' : m.outcome === 'loss' ? 'L' : 'T', title: (m.map_name || '').replace(/^de_/, ''),
+      }) : old?.length ? old : (p.recent_matches || []).map(m => ({ id: m.id, t: Date.parse(m.finished_at), res: m.outcome === 'win' ? 'W' : m.outcome === 'loss' ? 'L' : 'T', title: (m.map_name || '').replace(/^de_/, ''),
         sub: m.data_source, score: (m.score || []).join(':'), stat: fmtLeet(m.leetify_rating), raw: m.leetify_rating, rank: m.rank_type === 'premier' ? m.rank : null }));
       const n = matches.filter(m => m.k != null), wr = p.winrate > 1 ? p.winrate : p.winrate * 100;
       const faceit = p.ranks?.faceit ? 'lvl ' + p.ranks.faceit : p.ranks?.faceit_elo ? p.ranks.faceit_elo + ' elo' : '';

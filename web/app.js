@@ -1179,29 +1179,84 @@ function overview(ctx) {
   });
 }
 
-// ---------- achievements: from saved match history and play time; new unlocks toast once.
-const BADGES = [
-  ['first', 'First win', 'Win a match', ms => ms.some(m => m.res === 'W')],
-  ['m100', 'Regular', 'Play 100 matches', ms => ms.length >= 100],
-  ['m500', 'No-lifer', 'Play 500 matches', ms => ms.length >= 500],
-  ['s5', 'Hot streak', 'Win 5 in a row', ms => streak(ms) >= 5],
-  ['s10', 'Unstoppable', 'Win 10 in a row', ms => streak(ms) >= 10],
-  ['k30', 'Fragger', '30+ kills in one match', ms => ms.some(m => m.k >= 30)],
-  ['kd3', 'Clean game', 'K/D of 3+ with 15+ kills', ms => ms.some(m => m.k >= 15 && m.k / Math.max(m.d, 1) >= 3)],
-  ['ace', 'Ace', 'Kill the whole team in a round (Valorant)', ms => ms.some(m => m.deep?.mk?.[2])],
-  ['c13', 'Clutch king', 'Win a 1v3 or bigger (Valorant)', ms => ms.some(m => m.deep?.clx?.slice(2).some(x => x[0]))],
-  ['all3', 'All-rounder', 'Win in CS2, Valorant and Deadlock', (ms, by) => ['cs2', 'valorant', 'deadlock'].every(g => by[g].some(m => m.res === 'W'))],
-  ['h100', 'Dedicated', '100 hours played (counted by the app)', (ms, by, sec) => sec >= 360000],
+// ---------- achievements (Steam-style): progress from saved match history, play time and profiles.
+// Each: [key, icon, title, description, tier, game|'', progress(X) -> [now, goal], hidden]. Unlock time is when the app first saw it.
+// Tiers stand in for Steam's global unlock %, which the app can't know.
+const TIER = { c: ['Common', '#8e8e93'], r: ['Rare', '#0a84ff'], e: ['Epic', '#bf5af2'], l: ['Legendary', '#ff9f0a'] };
+const wins = ms => ms.filter(m => m.res === 'W').length, any = (ms, fn) => [ms.some(fn) ? 1 : 0, 1];
+const ACH = [
+  ['first', '🎯', 'First Blood', 'Win your first match', 'c', '', X => [Math.min(wins(X.all), 1), 1]],
+  ['m10', '🎮', 'Warming Up', 'Play 10 matches', 'c', '', X => [X.all.length, 10]],
+  ['m100', '🕹️', 'Regular', 'Play 100 matches', 'r', '', X => [X.all.length, 100]],
+  ['m500', '🏟️', 'No-Lifer', 'Play 500 matches', 'e', '', X => [X.all.length, 500]],
+  ['m1000', '👑', 'Living Legend', 'Play 1,000 matches', 'l', '', X => [X.all.length, 1000]],
+  ['w50', '✌️', 'Winner', 'Win 50 matches', 'r', '', X => [wins(X.all), 50]],
+  ['w250', '🏆', 'Champion', 'Win 250 matches', 'e', '', X => [wins(X.all), 250]],
+  ['s5', '🔥', 'Hot Streak', 'Win 5 matches in a row', 'r', '', X => [streak(X.all), 5]],
+  ['s10', '☄️', 'Unstoppable', 'Win 10 matches in a row', 'l', '', X => [streak(X.all), 10]],
+  ['day10', '🏃', 'Marathon', 'Play 10 matches in one day', 'r', '', X => [Math.max(0, ...Object.values(X.perDay)), 10]],
+  ['days30', '📅', 'Committed', 'Play on 30 different days', 'e', '', X => [Object.keys(X.perDay).length, 30]],
+  ['h10', '⏱️', 'Getting Comfortable', 'Play 10 hours (counted by the app)', 'c', '', X => [Math.floor(X.sec / 3600), 10]],
+  ['h100', '⌛', 'Dedicated', 'Play 100 hours (counted by the app)', 'e', '', X => [Math.floor(X.sec / 3600), 100]],
+  ['all3', '🌐', 'All-Rounder', 'Win in CS2, Valorant and Deadlock', 'e', '', X => [['cs2', 'valorant', 'deadlock'].filter(g => X.by[g].some(m => m.res === 'W')).length, 3]],
+  ['k30', '💥', 'Fragger', 'Get 30 kills in one match', 'r', '', X => any(X.all, m => m.k >= 30)],
+  ['k40', '🌋', 'Massacre', 'Get 40 kills in one match', 'l', '', X => any(X.all, m => m.k >= 40)],
+  ['kd3', '🧼', 'Clean Game', 'K/D of 3 or more with 15+ kills', 'r', '', X => any(X.all, m => m.k >= 15 && m.k / Math.max(m.d, 1) >= 3)],
+  ['night', '🦉', 'Night Owl', 'Win a match between 2 and 5 AM', 'r', '', X => any(X.all, m => m.res === 'W' && new Date(m.t).getHours() >= 2 && new Date(m.t).getHours() < 5), true],
+  ['ace', '🃏', 'Ace', 'Kill the whole enemy team in one round', 'e', 'valorant', X => any(X.by.valorant, m => m.deep?.mk?.[2])],
+  ['k4x10', '🎰', 'Four of a Kind', 'Get 10 four-kill rounds', 'r', 'valorant', X => [sum(X.by.valorant, m => m.deep?.mk?.[1] || 0), 10]],
+  ['c13', '🧊', 'Ice Cold', 'Win a 1v3 clutch', 'e', 'valorant', X => any(X.by.valorant, m => m.deep?.clx?.slice(2).some(x => x[0]))],
+  ['c15', '😱', 'The Impossible', 'Win a 1v5 clutch', 'l', 'valorant', X => any(X.by.valorant, m => m.deep?.clx?.[4]?.[0]), true],
+  ['ag5', '🎭', 'Flex Player', 'Win with 5 different agents', 'r', 'valorant', X => [new Set(X.by.valorant.filter(m => m.res === 'W').map(m => m.title.split(' · ')[1])).size, 5]],
+  ['dia', '💎', 'Diamond Hands', 'Reach Diamond in Valorant', 'e', 'valorant', X => [Math.max(0, Math.min(tierIdx(X.prof.valorant?.rank || '') - 14, 1)), 1]],
+  ['p15', '⭐', 'Premier Pro', 'Reach 15,000 Premier rating', 'e', 'cs2', X => [Math.min(Math.max(0, ...X.by.cs2.map(m => m.rank || 0)), 15000), 15000]],
+  ['p20', '🌟', 'Premier Elite', 'Reach 20,000 Premier rating', 'l', 'cs2', X => [Math.min(Math.max(0, ...X.by.cs2.map(m => m.rank || 0)), 20000), 20000]],
+  ['cs50', '🔫', 'Global Offensive', 'Win 50 CS2 matches', 'r', 'cs2', X => [wins(X.by.cs2), 50]],
+  ['dl25', '🔮', 'Soul Collector', 'Win 25 Deadlock matches', 'r', 'deadlock', X => [wins(X.by.deadlock), 25]],
 ];
 // Longest win streak in time order.
 const streak = ms => { let best = 0, run = 0; for (const m of [...ms].sort((a, b) => a.t - b.t)) { run = m.res === 'W' ? run + 1 : 0; best = Math.max(best, run); } return best; };
+// Every achievement with progress and unlock time; stores new unlocks and pops the Steam-style toast for them.
+function achState() {
+  const by = Object.fromEntries(Object.keys(GAMES).map(g => [g, hist(g)])), all = Object.values(by).flat(), perDay = {};
+  for (const m of all) perDay[dayKey(m.t)] = (perDay[dayKey(m.t)] || 0) + 1;
+  const X = { by, all, perDay, sec: sum(Object.values(playGet()), d => sum(Object.values(d), x => x)), prof: Object.fromEntries(Object.keys(GAMES).map(g => [g, cget(`prof:${g}:${myId(g)}`)?.data])) };
+  const first = !S.ach, got = { ...(Array.isArray(S.badges) ? Object.fromEntries(S.badges.map(k => [k, 0])) : {}), ...S.ach }; // 0 = unlocked before dates were kept
+  const list = ACH.map(([k, ic, t, desc, tier, g, fn, hidden]) => { const [n, goal] = fn(X), done = n >= goal; return { k, ic, t, desc, tier, g, hidden, n: Math.min(n, goal), goal, done, at: got[k] }; });
+  const fresh = list.filter(a => a.done && !(a.k in got));
+  if (fresh.length || first) { fresh.forEach(a => (got[a.k] = Date.now())); S.ach = got; delete S.badges; saveS(); if (!first) { fresh.slice(0, 3).forEach((a, i) => setTimeout(() => achPop(a), i * 5500)); if (fresh.length > 3) toast(`+${fresh.length - 3} more achievements unlocked`, { action: { label: 'See all', fn: () => go('#/achievements') } }); } }
+  list.forEach(a => (a.at = got[a.k]));
+  return list;
+}
+// Bottom-right popup like Steam's overlay.
+function achPop(a) {
+  const el = document.createElement('div'); el.className = 'ach-pop'; el.setAttribute('role', 'status');
+  el.innerHTML = `<span class="ach-ic" style="--t:${TIER[a.tier][1]}">${a.ic}</span><div><small>Achievement unlocked</small><b>${esc(a.t)}</b><span>${esc(a.desc)}</span></div>`;
+  document.body.append(el); setTimeout(() => el.classList.add('out'), 5000); setTimeout(() => el.remove(), 5600);
+}
+const achRow = a => { const hid = a.hidden && !a.done, pct = a.goal ? a.n / a.goal * 100 : 0;
+  return `<div class="ach${a.done ? ' on' : ''}"><span class="ach-ic" style="--t:${TIER[a.tier][1]}">${hid ? '❔' : a.ic}</span>
+    <div class="ach-b"><b>${hid ? 'Hidden achievement' : esc(a.t)}</b><span>${hid ? 'Keep playing to find out.' : esc(a.desc)}</span>
+      ${!a.done && !hid && a.goal > 1 ? `<div class="ach-p"><div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div><small class="mono">${a.n.toLocaleString()} / ${a.goal.toLocaleString()}</small></div>` : ''}</div>
+    <div class="ach-r"><span class="ach-t" style="color:${TIER[a.tier][1]}">${TIER[a.tier][0]}</span>${a.g ? `<span class="tag gtag" style="--c:${GAMES[a.g].c}">${GAMES[a.g].name}</span>` : ''}
+      <small class="dim">${a.done ? (a.at ? 'Unlocked ' + new Date(a.at).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : 'Unlocked') : hid ? '' : Math.round(pct) + '%'}</small></div></div>`; };
+const achHead = list => { const n = list.filter(a => a.done).length;
+  return `<div class="panel pad ach-sum"><div><b>${n}</b> of ${list.length} achievements unlocked <span class="dim">(${Math.round(n / list.length * 100)}%)</span></div><div class="bar"><i style="width:${n / list.length * 100}%"></i></div></div>`; };
+// Overview block: totals, latest unlocks and the closest ones to get.
 function badgesView() {
-  const by = Object.fromEntries(Object.keys(GAMES).map(g => [g, hist(g)])), all = Object.values(by).flat();
-  const sec = sum(Object.values(playGet()), d => sum(Object.values(d), x => x)), got = BADGES.filter(b => b[3](all, by, sec)).map(b => b[0]);
-  const seen = new Set(S.badges || []), fresh = got.filter(k => !seen.has(k));
-  if (fresh.length) { if (S.badges) fresh.forEach(k => toast('🏆 Achievement: ' + BADGES.find(b => b[0] === k)[1])); S.badges = got; saveS(); } // first run: no toast flood
-  return `<div class="sec"><span class="label">Achievements</span><span class="dim" style="font-size:12px">${got.length} / ${BADGES.length}</span></div>
-    <div class="badges">${BADGES.map(([k, t, how]) => `<div class="badge${got.includes(k) ? ' on' : ''}" title="${esc(how)}"><b>${got.includes(k) ? '🏆' : '🔒'}</b><span>${esc(t)}</span><small>${esc(how)}</small></div>`).join('')}</div>`;
+  const list = achState(), recent = list.filter(a => a.done).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 3);
+  const near = list.filter(a => !a.done && !a.hidden).sort((a, b) => b.n / b.goal - a.n / a.goal).slice(0, 3);
+  return `<div class="sec"><span class="label">Achievements</span><a class="dim" href="#/achievements" style="font-size:12px">See all ${list.length}</a></div>${achHead(list)}
+    <div class="charts bd" style="--g:2;margin-top:10px"><div class="panel ach-list"><div class="ach-h">Recently unlocked</div>${recent.map(achRow).join('') || '<div class="hint pad">None yet. Win a match!</div>'}</div>
+    <div class="panel ach-list"><div class="ach-h">Almost there</div>${near.map(achRow).join('')}</div></div>`;
+}
+function achPage(ctx, f = 'all') {
+  head('Achievements', [['Library'], ['Achievements']], 'var(--orange)');
+  const list = achState(), show = list.filter(a => f === 'all' || (f === 'done' ? a.done : f === 'todo' ? !a.done : a.g === f))
+    .sort((a, b) => b.done - a.done || (b.done ? (b.at || 0) - (a.at || 0) : b.n / b.goal - a.n / a.goal));
+  view().innerHTML = achHead(list) + `<div class="seg" style="margin:14px 0">${[['all', 'All'], ['done', 'Unlocked'], ['todo', 'Locked'], ['cs2', 'CS2'], ['valorant', 'Valorant'], ['deadlock', 'Deadlock']].map(([k, l]) => `<button class="${k === f ? 'on' : ''}" data-href="#/achievements${k === 'all' ? '' : '/' + k}">${l}</button>`).join('')}</div>
+    <div class="panel ach-list">${show.map(achRow).join('') || '<div class="hint pad">Nothing here yet.</div>'}</div>
+    <div class="hint" style="margin-top:10px">Counted from matches the app has saved and play time it measured. Unlock dates are when the app first saw them.</div>`;
 }
 
 // ---------- replays
@@ -2021,7 +2076,7 @@ const startLoop = () => { clearInterval(loop); loop = setInterval(() => !documen
 // ---------- navigation
 // [title, href, game, icon, tile color]
 const NAV = [['', [['Overview', '#/', '', 'grid', 'var(--blue)']]], ['Games', [['CS2', '#/cs2', 'cs2', 'target'], ['Valorant', '#/valorant', 'valorant', 'val'], ['Deadlock', '#/deadlock', 'deadlock', 'hex']]],
-  ['Library', [['Players', '#/players', '', 'person', 'var(--green)'], ['Replays', '#/replays', '', 'film', 'var(--indigo)'], ['Tools', '#/tools', '', 'wrench', 'var(--teal)'], ['Valorant shop', '#/shop', '', 'val', 'var(--valorant)']]], ['', [['Settings', '#/settings', '', 'gear', 'var(--gray)']]]];
+  ['Library', [['Players', '#/players', '', 'person', 'var(--green)'], ['Replays', '#/replays', '', 'film', 'var(--indigo)'], ['Tools', '#/tools', '', 'wrench', 'var(--teal)'], ['Achievements', '#/achievements', '', 'star', 'var(--orange)'], ['Valorant shop', '#/shop', '', 'val', 'var(--valorant)']]], ['', [['Settings', '#/settings', '', 'gear', 'var(--gray)']]]];
 const flatNav = NAV.flatMap(s => s[1]);
 function nav() {
   const h = location.hash || '#/';
@@ -2040,7 +2095,7 @@ const ctxNow = () => { const t = tok; return { alive: () => t === tok }; };
 const ROUTES = [
   [/^\/$/, overview], [/^\/(cs2|valorant|deadlock)$/, (c, g) => gamePage(c, g, myId(g), true)], [/^\/(cs2|valorant|deadlock)\/match\/(.+)$/, matchPage],
   [/^\/players$/, playersPage], [/^\/p\/(cs2|valorant|deadlock)\/(.+)$/, (c, g, id) => gamePage(c, g, id, false)], [/^\/replays$/, replaysPage],
-  [/^\/tools(?:\/(crosshair|sens|music|phone))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(?!(?:collection|loadout|pass|prices|stats)$)([^/]+))?(?:\/(collection|loadout|pass|prices|stats))?$/, (c, a, v) => shopPage(c, a && decodeURIComponent(a), v)], [/^\/live$/, livePage], [/^\/compare\/(cs2|valorant|deadlock)\/([^/]+)\/([^/]+)$/, comparePage],
+  [/^\/tools(?:\/(crosshair|sens|music|phone))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(?!(?:collection|loadout|pass|prices|stats)$)([^/]+))?(?:\/(collection|loadout|pass|prices|stats))?$/, (c, a, v) => shopPage(c, a && decodeURIComponent(a), v)], [/^\/live$/, livePage], [/^\/achievements(?:\/(done|todo|cs2|valorant|deadlock))?$/, achPage], [/^\/compare\/(cs2|valorant|deadlock)\/([^/]+)\/([^/]+)$/, comparePage],
 ];
 function route(keepScroll, quiet) {
   tok++;

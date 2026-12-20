@@ -57,10 +57,10 @@ const theme = () => {
   r.dataset.theme = S.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : S.theme;
   r.style.setProperty('--blue', ACCENT_HEX[S.accent] || ''); // empty = theme default blue
   window.ipc?.postMessage(r.dataset.theme); // desktop app: title bar follows theme
-  r.classList.toggle('compact', S.density === 'compact'); r.classList.toggle('mini', !!S.sideMini); r.classList.toggle('square', S.corners === 'square');
+  r.classList.toggle('compact', S.density === 'compact'); r.classList.toggle('mini', !!S.sideMini || innerWidth < 1000); // small window: icon sidebar r.classList.toggle('square', S.corners === 'square');
 };
 export const saveS = () => { localStorage.setItem('at2', JSON.stringify(S)); theme(); };
-theme(); matchMedia('(prefers-color-scheme: light)').onchange = theme;
+theme(); matchMedia('(prefers-color-scheme: light)').onchange = theme; addEventListener('resize', () => document.documentElement.classList.toggle('mini', !!S.sideMini || innerWidth < 1000));
 
 // ---------- network + cache
 export const isApp = location.host === '127.0.0.1:3417';
@@ -366,7 +366,7 @@ function head(title, crumbs = [], accent = 'var(--blue)') {
 }
 const readouts = (all, key) => {
   const hid = (key && S.hideTiles[key]) || [], tiles = editMode ? all : all.filter(t => !hid.includes(t[0]));
-  return `<div class="readouts" style="--n:${tiles.length % 4 === 0 || tiles.length > 6 ? 4 : tiles.length % 3 === 0 ? 3 : Math.min(tiles.length, 4)}">${tiles.map(([k, v, u, s, img]) => `<div class="ro${hid.includes(k) ? ' off' : ''}">${editMode && key ? `<button class="ib tile-t" data-act="tile-toggle" data-key="${esc(key)}" data-k="${esc(k)}" title="${hid.includes(k) ? 'Show' : 'Hide'} tile" aria-label="${hid.includes(k) ? 'Show' : 'Hide'} ${esc(k)}">${icon(hid.includes(k) ? 'eyeoff' : 'eye')}</button>` : ''}<div class="k">${esc(k)}</div><div><div class="v">${img || ''}${esc(v)}${u ? `<small>${esc(u)}</small>` : ''}</div>${s ? `<div class="s">${esc(s)}</div>` : ''}</div></div>`).join('')}</div>`;
+  return `<div class="readouts" style="--n:${tiles.length % 4 === 0 || tiles.length > 6 ? 4 : tiles.length % 3 === 0 ? 3 : Math.min(tiles.length, 4)}">${tiles.map(([k, v, u, s, img]) => `<div class="ro${hid.includes(k) ? ' off' : ''}">${editMode && key ? `<button class="ib tile-t" data-act="tile-toggle" data-key="${esc(key)}" data-k="${esc(k)}" title="${hid.includes(k) ? 'Show' : 'Hide'} tile" aria-label="${hid.includes(k) ? 'Show' : 'Hide'} ${esc(k)}">${icon(hid.includes(k) ? 'eyeoff' : 'eye')}</button>` : ''}<div class="k">${esc(k)}</div><div><div class="v">${img || ''}${esc(v)}${u ? `<small>${esc(u)}</small>` : ''}</div><div class="s">${s ? esc(s) : '&nbsp;'}</div></div></div>`).join('')}</div>`; // empty sub keeps values in line
 };
 // ---------- customisable layout: per-page section order + hidden sections, edited in place.
 let editMode = false;
@@ -820,7 +820,7 @@ function mondayRecap() {
 function premierView(all) {
   const ms = all.filter(m => m.rank > 0); if (ms.length < 2) return '';
   const cur = ms[0].rank, peak = Math.max(...ms.map(m => m.rank)), old = ms.find(m => m.t < Date.now() - 30 * 864e5) || ms.at(-1), ch = cur - old.rank;
-  return `<div class="sec"><span class="label">Premier rating</span><span class="dim" style="font-size:12px">${ms.length} Premier matches saved</span></div>` + readouts([['Now', cur.toLocaleString()], ['Peak', peak.toLocaleString(), '', cur === peak ? 'you are at your peak' : (peak - cur).toLocaleString() + ' below'],
+  return `<div class="sec"><span class="label">Premier rating</span><span class="dim" style="font-size:12px">${ms.length} Premier matches saved</span></div>` + readouts([['Now', cur.toLocaleString(), '', `${cur - ms[1].rank >= 0 ? '+' : ''}${(cur - ms[1].rank).toLocaleString()} last match`], ['Peak', peak.toLocaleString(), '', cur === peak ? 'you are at your peak' : (peak - cur).toLocaleString() + ' below'],
     ['30 days', (ch > 0 ? '+' : '') + ch.toLocaleString(), '', 'since ' + date(old.t)]]) + `<div class="panel pad" style="margin-top:12px">${spark(ms.slice(0, 60).map(m => m.rank).reverse())}</div>`;
 }
 // Valorant agents (with round stats) and kills by weapon.
@@ -1145,7 +1145,7 @@ function overview(ctx) {
     let sW = 0, sL = 0;
     const sess = Object.keys(GAMES).map(g => {
       const d = ready(g) && cget(`prof:${g}:${myId(g)}`)?.data;
-      if (!ready(g)) { cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/settings"><div class="top"><span class="label">${GAMES[g].name}</span><span class="tag">set up</span></div><div class="mut">Connect your account in settings.</div></a>`); return ''; }
+      if (!ready(g)) { cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/settings"><div class="top"><span class="label">${GAMES[g].name}</span><span class="tag">set up</span></div><div class="mut">Connect your account to see rank, K/D and matches here.</div><span class="btn" style="margin-top:auto;align-self:flex-start">${icon('gear')} Set up</span></a>`); return ''; }
       if (!d) { cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/${g}"><div class="top"><span class="label">${GAMES[g].name}</span></div><div class="skel" style="width:50%;height:20px"></div><div class="skel"></div></a>`); return ''; }
       const l20 = d.matches.slice(0, 20), s = d.matches.filter(m => m.t >= since), W = s.filter(m => m.res === 'W').length, L = s.filter(m => m.res === 'L').length;
       sW += W; sL += L; sessM.push(...s);
@@ -1224,6 +1224,7 @@ function achState() {
   const first = !S.ach, got = { ...(Array.isArray(S.badges) ? Object.fromEntries(S.badges.map(k => [k, 0])) : {}), ...S.ach }; // 0 = unlocked before dates were kept
   const list = ACH.map(([k, ic, t, desc, tier, g, fn, hidden]) => { const [n, goal] = fn(X), done = n >= goal; return { k, ic, t, desc, tier, g, hidden, n: Math.min(n, goal), goal, done, at: got[k] }; });
   const fresh = list.filter(a => a.done && !(a.k in got));
+  if (first && !all.length) return list; // stats not loaded yet: wait, so what you already earned doesn't pop up all at once
   if (fresh.length || first) { fresh.forEach(a => (got[a.k] = Date.now())); S.ach = got; delete S.badges; saveS(); if (!first) { fresh.slice(0, 3).forEach((a, i) => setTimeout(() => achPop(a), i * 5500)); if (fresh.length > 3) toast(`+${fresh.length - 3} more achievements unlocked`, { action: { label: 'See all', fn: () => go('#/achievements') } }); } }
   list.forEach(a => (a.at = got[a.k]));
   return list;

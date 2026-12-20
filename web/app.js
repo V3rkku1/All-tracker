@@ -1580,8 +1580,7 @@ function settingsPage(ctx) {
       <div id="upd" class="upd"></div></div></div>
     <div class="set"><div><h3>Phone live view</h3><p>Shows the Live card on your phone, for when you have no second monitor. The phone must be on the same Wi-Fi. Windows may ask to allow All Tracker on private networks: allow it.</p></div><div class="fields">
       <label class="field"><span>Share live data on my network</span><input type="checkbox" class="switch" data-k="phone" ${S.phone ? 'checked' : ''}></label>
-      <div class="field"><span>Phone link</span><span class="mono grow" id="phoneUrl" style="user-select:all;word-break:break-all">${S.phone ? '…' : 'Off'}</span>${S.phone ? '<button class="btn" data-act="phone-copy">Copy</button>' : ''}</div>
-      <div class="field"><span></span><span class="hint grow">Open the link in your phone's browser. Only devices with the link can see it, and only the live card is shared.</span></div></div></div>
+      ${S.phone ? `<div class="phone-box" id="phoneBox">${phoneBox()}</div>` : ''}</div></div>
     <div class="set"><div><h3>Discord status</h3><p>Shows the game, map, score and your rank on your Discord profile while you play.</p></div><div class="fields">
       <label class="field"><span>Show on Discord</span><input type="checkbox" class="switch" data-k="discord" ${S.discord ? 'checked' : ''}></label>
       <label class="field"><span>Application ID</span>${inp('discordId', '123456789012345678')}</label>
@@ -1600,7 +1599,16 @@ function settingsPage(ctx) {
   if (isApp) { api('/app').then(a => ($('#ver').textContent = 'v' + a.version)).catch(() => {}); updPaint(); phoneSync(); }
 }
 // Phone live view: renders the Live card (ranks filled in) off-screen and hands it to the app's network page (phone.rs).
-let phoneLast = null, phoneUrl = '', phoneLob = {};
+let phoneLast = null, phoneUrl = '', phoneLob = {}, phoneQr = '', phoneSeen = null;
+// Settings card: QR to scan, the link, and whether a phone is watching (it polls every 2s).
+const phoneBox = () => {
+  const on = phoneSeen != null && phoneSeen < 6;
+  return `<div class="phone-qr">${phoneQr || '<div class="skel" style="width:100%;height:100%"></div>'}</div>
+    <div class="phone-i"><span class="pill ${on ? 'on' : ''}"><i></i>${on ? 'Phone connected' : 'Waiting for your phone'}</span>
+      <ol><li>Connect your phone to the same Wi-Fi as this PC</li><li>Scan the code with the phone camera</li><li>Keep the page open while you play</li></ol>
+      <div class="row-flex"><span class="mono phone-url">${esc(phoneUrl || '…')}</span><button class="btn" data-act="phone-copy">${icon('share')} Copy link</button></div>
+      <span class="hint">Only devices with this link see it, and only the live card is shared. The link changes when the app restarts.</span></div>`;
+};
 async function phoneSync() {
   if (!isApp || (!S.phone && phoneLast === 'off')) return;
   if (!S.phone) { phoneLast = 'off'; return api('/phone', { on: false }).catch(() => {}); }
@@ -1611,10 +1619,10 @@ async function phoneSync() {
     if (phoneLob.k === k) lob?.replaceWith(...Object.assign(document.createElement('div'), { innerHTML: phoneLob.h }).children);
     else { await valRanks(d.vreg, el); phoneLob = { k, h: (el.querySelector('.smurf-sum')?.outerHTML || '') + (el.querySelector('.vlob')?.outerHTML || '') }; }
   } }
-  const html = el.innerHTML, paint = () => $('#phoneUrl') && ($('#phoneUrl').textContent = S.phone ? phoneUrl || '…' : 'Off');
-  if (html === phoneLast) return paint();
-  const r = await api('/phone', { on: true, html }).catch(e => (toast('Phone view: ' + e.message, { bad: true }), (S.phone = false), saveS(), null));
-  phoneLast = r ? html : 'off'; phoneUrl = r?.url || ''; paint();
+  // Posted every tick (localhost, cheap): the answer also says whether a phone is still polling.
+  const r = await api('/phone', { on: true, html: el.innerHTML }).catch(e => (toast('Phone view: ' + e.message, { bad: true }), (S.phone = false), saveS(), null));
+  phoneLast = r ? 'on' : 'off'; phoneUrl = r?.url || ''; phoneQr = r?.qr || ''; phoneSeen = r?.seen ?? null;
+  const box = $('#phoneBox'), next = box && phoneBox(); if (box && box.innerHTML !== next) box.innerHTML = next;
 }
 if (isApp) setInterval(phoneSync, 2000);
 async function testConn(g, out) {

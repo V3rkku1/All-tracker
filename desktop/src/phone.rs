@@ -16,18 +16,24 @@ const PAGE: &str = r##"<!doctype html><html data-theme="dark"><head><meta charse
 <meta name="theme-color" content="#000"><meta name="apple-mobile-web-app-capable" content="yes"><title>All Tracker Live</title><link rel="stylesheet" href="/style.css?k=KEY">
 <style>body{display:block;min-width:0;padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));overflow:auto}body::before{display:none}
 .board .big.hp{display:none}.board{grid-template-columns:repeat(3,1fr)!important;gap:8px}
-@media (orientation:landscape) and (max-height:600px){body{display:grid;grid-template-columns:1fr 200px;gap:0 14px;align-items:start}.ph-top{grid-column:1/-1;margin-bottom:8px}.ph-ctl{margin-top:0;position:sticky;top:8px}
+@media (orientation:landscape) and (max-height:600px){body{display:grid;grid-template-columns:1fr 250px;gap:0 14px;align-items:start}.ph-top{grid-column:1/-1;margin-bottom:8px}
 .ph-wait{min-height:60vh}.live-b .big{font-size:24px}.board .v{font-size:22px}}
 .ph-wake{margin-left:8px;padding:4px 10px;border:0;border-radius:99px;background:var(--card);color:var(--txt);font:600 12px var(--sans)}.ph-wake.on{background:var(--green);color:#000}
 .ph-top{display:flex;align-items:center;gap:10px;margin-bottom:14px}.ph-top b{font-size:17px;letter-spacing:-.01em}.ph-top span{margin-left:auto;font-size:12px;color:var(--mut);display:flex;align-items:center;gap:6px}
 .ph-top i{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}.off .ph-top i{background:var(--loss,#ff453a);box-shadow:none}
-.ph-wait{display:grid;place-items:center;align-content:center;text-align:center;gap:8px;min-height:70vh;color:var(--mut)}.ph-wait b{color:var(--txt);font-size:18px}.ph-wait svg{opacity:.5;animation:ph 2s ease-in-out infinite}
+.ph-wait{display:grid;place-items:center;align-content:center;text-align:center;gap:8px;min-height:50vh;color:var(--mut)}.ph-wait b{color:var(--txt);font-size:18px}.ph-wait svg{opacity:.5;animation:ph 2s ease-in-out infinite}
 @keyframes ph{50%{opacity:.15}}.vlob{grid-template-columns:1fr!important}.vlob .tbl th:nth-child(4),.vlob .tbl td[data-c=Peak]{display:none}.vlob .tbl{font-size:13px}.vlob .tbl th,.vlob .tbl td{padding-left:8px;padding-right:8px}
-.ph-ctl{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:16px}.ph-ctl button{padding:12px;border:0;border-radius:12px;background:var(--card);color:var(--txt);font:600 14px var(--sans)}.ph-ctl button:active{opacity:.6}
-.ph-ctl .l{grid-column:1/-1;font-size:12px;color:var(--mut);margin-top:6px}</style></head>
+.mp{position:relative;overflow:hidden;margin-top:16px;padding:14px;border-radius:18px;background:var(--card)}.mp-bg{position:absolute;inset:-30px;background:center/cover;filter:blur(30px) saturate(1.6);opacity:.45;transition:background-image .4s}
+.mp>*:not(.mp-bg){position:relative}.mp-h{display:flex;gap:12px;align-items:center}.mp-h img{width:64px;height:64px;border-radius:10px;object-fit:cover;background:#0006;flex:none}
+.mp-h div{min-width:0}.mp-h b,.mp-h span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mp-h b{font-size:16px}.mp-h span{font-size:13px;color:var(--mut)}.mp-h em{font-style:normal;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
+.mp-bar{height:4px;margin-top:14px;border-radius:2px;background:#fff3}.mp-bar i{display:block;height:100%;border-radius:2px;background:var(--txt);width:0}.mp-tm{display:flex;justify-content:space-between;font-size:11px;color:var(--mut);margin-top:4px;font-variant-numeric:tabular-nums}
+.mp-b{display:flex;justify-content:center;align-items:center;gap:22px;margin-top:6px}.mp-b button{display:grid;place-items:center;width:48px;height:48px;border:0;border-radius:50%;background:none;color:var(--txt)}.mp-b button:active{opacity:.5;transform:scale(.92)}
+.mp-b #mpg{width:60px;height:60px;background:var(--txt);color:#000}.mp-b svg{width:24px;height:24px;fill:currentColor}.mp.none .mp-bar,.mp.none .mp-tm,.mp.none .mp-bg{visibility:hidden}.mp.none img{opacity:.3}
+@media (orientation:landscape) and (max-height:600px){.mp{margin-top:0;position:sticky;top:8px}.mp{padding:12px}.mp-h img{width:52px;height:52px}.mp-b{gap:6px}.mp-b #mpg{width:52px;height:52px}}</style></head>
 <body><div class="ph-top"><b>All Tracker</b><span><i></i><em id="st" style="font-style:normal">Connecting…</em><button class="ph-wake" id="wake">☀ Keep screen on</button></span></div><div id="v"></div>
-<div class="ph-ctl"><span class="l">Music</span><button data-a="pause">⏸ Pause</button><button data-a="play">▶ Play</button>
-<span class="l">Start a game on the PC</span><button data-a="cs2">CS2</button><button data-a="valorant">Valorant</button><button data-a="deadlock" style="grid-column:1/-1">Deadlock</button></div><script>
+<div class="mp none" id="mp"><div class="mp-bg"></div><div class="mp-h"><img id="mpa" alt=""><div><em id="mpx">Music</em><b id="mpt">Nothing playing</b><span id="mpr">Play something on the PC</span></div></div>
+<div class="mp-bar"><i id="mpb"></i></div><div class="mp-tm"><span id="mpp">0:00</span><span id="mpd">0:00</span></div>
+<div class="mp-b"><button data-a="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button><button data-a="toggle" id="mpg" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path id="mpi" d="M7 4v16l13-8z"/></svg></button><button data-a="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button></div></div><script>
 // Keep the screen on. Wake Lock needs https, and this page is plain http on the home network, so (like NoSleep.js)
 // a tiny muted looping video plays instead; iPhones only start it from a tap.
 const wb = document.getElementById('wake'), vid = Object.assign(document.createElement('video'), { muted: true, loop: true, playsInline: true, src: 'data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAMrbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAB9AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAlV0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAB9AAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAfQAAAAAAABAAAAAAHNbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAgABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABeG1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAThzdGJsAAAAuHN0c2QAAAAAAAAAAQAAAKhhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABFUxhdmM2MC4zMS4xMDIgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAALmF2Y0MBQsAK/+EAFmdCwArZHsBEAAADAAQAAAMACDxImSABAAVoy4PLIAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAAApAAAAKQAAAABhzdHRzAAAAAAAAAAEAAAACAABAAAAAABRzdHNzAAAAAAAAAAEAAAABAAAAHHN0c2MAAAAAAAAAAQAAAAEAAAACAAAAAQAAABxzdHN6AAAAAAAAAAAAAAACAAAChgAAAAoAAAAUc3RjbwAAAAAAAAABAAADWwAAAGJ1ZHRhAAAAWm1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALWlsc3QAAAAlqXRvbwAAAB1kYXRhAAAAAQAAAABMYXZmNjAuMTYuMTAwAAAACGZyZWUAAAKYbWRhdAAAAnAGBf//bNxF6b3m2Ui3lizYINkj7u94MjY0IC0gY29yZSAxNjQgcjMxMDggMzFlMTlmOSAtIEguMjY0L01QRUctNCBBVkMgY29kZWMgLSBDb3B5bGVmdCAyMDAzLTIwMjMgLSBodHRwOi8vd3d3LnZpZGVvbGFuLm9yZy94MjY0Lmh0bWwgLSBvcHRpb25zOiBjYWJhYz0wIHJlZj0zIGRlYmxvY2s9MTowOjAgYW5hbHlzZT0weDE6MHgxMTEgbWU9aGV4IHN1Ym1lPTcgcHN5PTEgcHN5X3JkPTEuMDA6MC4wMCBtaXhlZF9yZWY9MSBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTEgOHg4ZGN0PTAgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9LTIgdGhyZWFkcz0xIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MCB3ZWlnaHRwPTAga2V5aW50PTI1MCBrZXlpbnRfbWluPTEgc2NlbmVjdXQ9NDAgaW50cmFfcmVmcmVzaD0wIHJjX2xvb2thaGVhZD00MCByYz1jcmYgbWJ0cmVlPTEgY3JmPTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MToxLjAwAIAAAAAOZYiEBb///w9FAAFPf4AAAAAGQZo4CvqA' });
@@ -39,15 +45,29 @@ wb.onclick = () => wb.classList.contains('on') ? wakeOff() : wakeOn();
 // Was on last time: turn back on with the first tap, and again when the page comes back to the front.
 if (localStorage.wake) document.addEventListener('click', () => wb.classList.contains('on') || wakeOn(), { once: true });
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && wb.classList.contains('on') && wakeOn());
-document.querySelector('.ph-ctl').onclick = e => { const a = e.target.dataset.a; if (!a) return; e.target.disabled = true;
-  fetch('/act?a=' + a + '&k=' + encodeURIComponent(k), { method: 'POST' }).then(r => r.text()).then(t => { const b = e.target, was = b.textContent; b.textContent = t === 'ok' ? '✓ Done' : t; setTimeout(() => { b.textContent = was; b.disabled = false; }, 1500); }); };
 const k = new URLSearchParams(location.search).get('k'), v = document.getElementById('v'), st = document.getElementById('st');
 const wait = '<div class="ph-wait"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><b>Waiting for a match</b><div>Start CS2, Valorant or Deadlock. This page updates by itself.</div></div>';
 let last = null;
 const tick = () => fetch('/live?k=' + encodeURIComponent(k)).then(r => { if (!r.ok) throw 0; return r.text(); })
   .then(h => { document.body.classList.remove('off'); st.textContent = 'Connected'; h = h || wait; if (h !== last) v.innerHTML = last = h; })
   .catch(() => { document.body.classList.add('off'); st.textContent = 'PC not reachable'; });
-tick(); setInterval(tick, 2000);
+// Music player: polls the PC, runs the progress bar locally between polls.
+const $m = id => document.getElementById(id), mp = $m('mp'), fmt = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+let m = null, mAt = 0, art = '';
+const draw = () => { if (!m) return; const p = Math.min(m.dur, m.pos + (m.playing ? (Date.now() - mAt) / 1000 : 0));
+  $m('mpb').style.width = (m.dur ? p / m.dur * 100 : 0) + '%'; $m('mpp').textContent = fmt(p); $m('mpd').textContent = fmt(m.dur);
+  $m('mpi').setAttribute('d', m.playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4v16l13-8z'); };
+const music = () => fetch('/media?k=' + encodeURIComponent(k)).then(r => r.json()).then(d => {
+  m = d && d.title ? d : null; mAt = Date.now(); mp.classList.toggle('none', !m);
+  $m('mpt').textContent = m ? m.title : 'Nothing playing'; $m('mpr').textContent = m ? [m.artist, m.album].filter(Boolean).join(' · ') : 'Play something on the PC'; $m('mpx').textContent = m?.app || 'Music';
+  const a = m ? '/art?k=' + encodeURIComponent(k) + '&t=' + encodeURIComponent(m.title + m.artist) : '';
+  if (a !== art) { art = a; $m('mpa').src = a || 'data:,'; mp.firstChild.style.backgroundImage = a ? 'url("' + a + '")' : ''; }
+  if (!m) $m('mpi').setAttribute('d', 'M7 4v16l13-8z'); draw(); }).catch(() => {});
+mp.onclick = e => { const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.a === 'toggle' && m) { m.pos += m.playing ? (Date.now() - mAt) / 1000 : 0; mAt = Date.now(); m.playing = !m.playing; draw(); }
+  fetch('/act?a=' + b.dataset.a + '&k=' + encodeURIComponent(k), { method: 'POST' }).then(r => r.text()).then(t => { if (t !== 'ok') $m('mpr').textContent = t; setTimeout(music, 500); }); };
+$m('mpa').onerror = function () { this.removeAttribute('src'); };
+tick(); music(); setInterval(tick, 2000); setInterval(music, 2000); setInterval(draw, 500);
 </script></body></html>"##;
 
 /// The link as an SVG QR code (dark modules on white, with the quiet zone scanners need).
@@ -103,11 +123,19 @@ fn serve(s: &Server, k: &str) {
         let (body, ty, code) = match (ok, path) {
             (true, "/") => (PAGE.replace("KEY", k), "text/html", 200),
             (true, "/live") => { *SEEN.lock().unwrap() = Some(std::time::Instant::now()); (HTML.lock().unwrap().clone(), "text/html", 200) }
-            // Phone remote: music and game launch only, the same actions the desktop page has. POST so a link preview can't fire it.
+            (true, "/media") => (crate::media::now().to_string(), "application/json", 200),
+            (true, "/art") => {
+                let r = match crate::media::art() {
+                    Some((b, ty)) => Response::from_data(b).with_header(Header::from_bytes("Content-Type", ty).unwrap()),
+                    None => Response::from_data(vec![]).with_status_code(404),
+                };
+                let _ = req.respond(r);
+                continue;
+            }
+            // Phone remote: music controls only. POST so a link preview can't fire it.
             (true, "/act") if *req.method() == tiny_http::Method::Post => {
                 let r = match q.split('&').find_map(|p| p.strip_prefix("a=")) {
-                    Some(a @ ("pause" | "play")) => crate::media::set(a == "pause").map_err(|_| "music control failed"),
-                    Some(g @ ("cs2" | "valorant" | "deadlock")) => crate::system::launch(g),
+                    Some(a @ ("prev" | "toggle" | "next")) => crate::media::act(a),
                     _ => Err("unknown action"),
                 };
                 (r.map_or_else(String::from, |_| "ok".into()), "text/plain", 200)

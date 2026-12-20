@@ -15,7 +15,7 @@ ruzstd = "0.9.1"
 qrcodegen = "1.8"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.61", features = ["Media_Control", "Foundation_Collections"] }
+windows = { version = "0.61", features = ["Media_Control", "Foundation_Collections", "Storage_Streams"] }
 
 [profile.release]
 strip = true

@@ -143,7 +143,8 @@ const SKIN_T: &str = "e7c63390-eda7-46e0-bb7a-a6abdacd2433";
 // Accessory entitlement types (same ids as ACC_T in app.js).
 const ACC_T: [(&str, &str); 4] = [("dd3bf334-87f3-40bd-b043-682a57a8dc3a", "buddy"), ("3f296c07-64c3-494c-923b-fe692a4fa1bd", "card"), ("d5f120f8-ff8c-4aac-92ea-f2b5acbe9475", "spray"), ("de7caa6b-adf7-4588-bbd1-143831e786c6", "title")];
 const VP: &str = "85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741";
-pub fn shop(region: &str) -> Result<Value, &'static str> {
+/// The signed-in Riot Client with the region filled in (from Valorant, else the app's setting) and its remote tokens.
+fn session(region: &str) -> Result<(Client, String, String), &'static str> {
     let local = local_agent();
     let mut c = lockfile().and_then(|l| Client::new(&local, l)).ok_or("Open the Riot Client and sign in")?;
     if c.region.is_empty() {
@@ -158,7 +159,22 @@ pub fn shop(region: &str) -> Result<Value, &'static str> {
     }
     let t = c.get(&local, "/entitlements/v1/token").ok_or("Riot Client gave no token")?;
     let (Some(access), Some(ent)) = (t["accessToken"].as_str(), t["token"].as_str()) else { return Err("Riot Client gave no token") };
-    let r = Riot { web: &crate::http(), access: access.into(), ent: ent.into(), c: &c };
+    Ok((c, access.into(), ent.into()))
+}
+
+/// Battle pass and agent contract progress, missions and equipped loadout of the signed-in account.
+pub fn account(region: &str) -> Result<Value, &'static str> {
+    let (c, access, ent) = session(region)?;
+    let r = Riot { web: &crate::http(), access, ent, c: &c };
+    let pd = format!("https://pd.{}.a.pvp.net", c.shard);
+    let contracts = r.call(&format!("{pd}/contracts/v1/contracts/{}", c.puuid), None).ok_or("Riot did not answer: try again")?;
+    let loadout = r.call(&format!("{pd}/personalization/v2/players/{}/playerloadout", c.puuid), None).unwrap_or_default();
+    Ok(json!({ "account": c.riot_id, "contracts": contracts, "loadout": loadout }))
+}
+
+pub fn shop(region: &str) -> Result<Value, &'static str> {
+    let (c, access, ent) = session(region)?;
+    let r = Riot { web: &crate::http(), access, ent, c: &c };
     let s = r.post(&format!("https://pd.{}.a.pvp.net/store/v3/storefront/{}", c.shard, c.puuid), &json!({})).ok_or("Riot store did not answer: check your region in Settings, or try again")?;
     let wallet = r.call(&format!("https://pd.{}.a.pvp.net/store/v1/wallet/{}", c.shard, c.puuid), None).map_or(Value::Null, |w| w["Balances"].clone());
     // Every store item's VP price (skin base level, buddy, card, spray... id -> VP) and what this account owns per item type.

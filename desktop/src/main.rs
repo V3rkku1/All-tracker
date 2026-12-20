@@ -95,6 +95,8 @@ fn api(path: &str, body: &str) -> Resp {
         "/api/riot/save" => system::riot_save().map_or_else(|e| text(e, 400), |id| json(serde_json::json!(id))),
         "/api/riot/switch" => done(system::riot_switch(body).map_err(String::from)),
         "/api/riot/forget" => done(system::riot_forget(body).map_err(String::from)),
+        "/api/valaccount" => valorant::account(&serde_json::from_str::<String>(body).unwrap_or_default()).map_or_else(|e| text(e, 400), json),
+        "/api/cs2inv" => steam::inventory(body).map_or_else(|e| text(e, 400), json),
         "/api/valshop" => valorant::shop(&serde_json::from_str::<String>(body).unwrap_or_default()).map_or_else(|e| text(e, 400), json),
         "/api/downloads" => json(replays::downloads()),
         "/api/steam" => json(steam::profiles(body)),

@@ -611,6 +611,7 @@ function gamePage(ctx, g, rawId, me) {
       ['tiers', 'Hero tiers', g === 'deadlock' ? heroTiers(all) : ''],
       ['rankcmp', 'Vs your rank', g === 'deadlock' && d.badge && d.matches.length ? '<div id="dlrc"></div>' : ''],
       ['lanes', 'Lane matchups', g === 'deadlock' && d.matches.length ? '<div id="dll"></div>' : ''],
+      ['inv', 'Inventory', g === 'cs2' && isApp ? '<div id="csinv"><div class="panel pad"><div class="skel" style="width:30%"></div></div></div>' : ''],
       ['matches', 'Matches', `<div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard</span></div>${matchTable(g, d.matches, statLabel[g])}`],
       ['mates', 'Played with recently', d.mates?.length ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']];
     // Tabs keep the page short: each tab shows its own sections (still reorderable/hideable inside the tab).
@@ -620,6 +621,7 @@ function gamePage(ctx, g, rawId, me) {
       + blocks('g:' + g, list.filter(b => cur[2].includes(b[0])));
     view().querySelector('.heat')?.scrollTo(1e5, 0); // narrow screens: start at the latest weeks
     lastProf = { g, d }; steamFill(g); wireChart(series); countUp(); if ($('#dlb')) dlBuilds(id3(id), d.matches);
+    if ($('#csinv')) csInv(id);
     if ($('#dlrc')) dlRankCmp(d); if ($('#dll')) dlLanes(id3(id), d.matches); if ($('#dlp')) dlPatches(all); if (g === 'valorant') fillAccRanks(view());
   });
 }
@@ -650,7 +652,7 @@ function matchPage(ctx, g, rawId) {
 // Current (replaces rank-at-match) and peak rank per scoreboard player (one HenrikDev call each, cached 6h; 30 calls/min on a free key).
 async function valRanks(reg = S.valRegion, root = view()) {
   if (!key('valorant')) return;
-  await Promise.all([...root.querySelectorAll('tr[data-puuid]')].map(async tr => {
+  await smurfSum(root, Promise.all([...root.querySelectorAll('tr[data-puuid]')].map(async tr => {
     const m = await fetchC('vmmr:' + tr.dataset.puuid, () => get(`${HEN}/v2/by-puuid/mmr/${reg}/${tr.dataset.puuid}`, { Authorization: key('valorant') }).then(r => r.data), 21600).catch(() => null);
     const c = m?.current_data || {}, set = (k, v, t) => { const td = tr.querySelector(`td[data-c="${k}"]`); if (td) { td.innerHTML = rankCell(v); if (t) (td.querySelector('img') || td).title = t; } };
     const r0 = tr.querySelector('td[data-c="Rank"]'), then = r0?.querySelector('img')?.title || r0?.textContent;
@@ -658,11 +660,21 @@ async function valRanks(reg = S.valRegion, root = view()) {
     set('Peak', m?.highest_rank?.patched_tier, `${m?.highest_rank?.patched_tier} peak${m?.highest_rank?.season ? ', season ' + m.highest_rank.season : ''}`);
     // Live lobby only: recent K/D, then a smurf hint (low level with a high rank or K/D).
     const kdTd = tr.querySelector('td[data-c="K/D"]'); if (!kdTd) return;
-    const s = await fetchC('vkd:' + tr.dataset.puuid, () => get(`${HEN}/v1/by-puuid/stored-matches/${reg}/${tr.dataset.puuid}?size=10&mode=competitive`, { Authorization: key('valorant') }).then(r => (r.data || []).map(x => x.stats)).then(a => ({ k: sum(a, x => x.kills), d: sum(a, x => x.deaths), n: a.length })), 21600).catch(() => null);
+    const s = await fetchC('vkd:' + tr.dataset.puuid, () => get(`${HEN}/v1/by-puuid/stored-matches/${reg}/${tr.dataset.puuid}?size=10&mode=competitive`, { Authorization: key('valorant') }).then(r => (r.data || []).map(x => x.stats)).then(a => ({ k: sum(a, x => x.kills), d: sum(a, x => x.deaths), n: a.length, hs: sum(a, x => x.shots?.head || 0), shots: sum(a, x => (x.shots?.head || 0) + (x.shots?.body || 0) + (x.shots?.leg || 0)) })), 21600).catch(() => null);
     const kdv = s?.n ? s.k / Math.max(s.d, 1) : null; if (kdv != null) { kdTd.textContent = kdv.toFixed(2); kdTd.className = `r mono ${kdv >= 1 ? 'w' : 'l'}`; kdTd.title = `last ${s.n} competitive`; }
-    const lvl = +tr.querySelector('td[data-c="Level"]')?.textContent, tier = tierIdx(c.currenttierpatched);
-    if (lvl && lvl < 50 && (tier >= 15 || kdv >= 1.5)) tr.querySelector('td.main')?.insertAdjacentHTML('beforeend', ` <span class="tag smurf" title="Level ${lvl} with ${tier >= 15 ? c.currenttierpatched : 'a ' + kdv.toFixed(2) + ' K/D'}">smurf?</span>`);
-  }));
+    // Smurf check: two or more signs, or a very low level with a high rank. Signs and why go in the tag's tooltip.
+    const lvl = +tr.querySelector('td[data-c="Level"]')?.textContent, tier = tierIdx(c.currenttierpatched), hs = s?.shots ? s.hs / s.shots * 100 : null;
+    const why = [lvl && lvl < 60 && `level ${lvl}`, tier >= 15 && lvl && lvl < 100 && `${c.currenttierpatched} at level ${lvl}`, kdv >= 1.5 && `${kdv.toFixed(2)} K/D in last ${s.n}`,
+      hs >= 30 && `${Math.round(hs)}% headshots`, s && s.n < 5 && `only ${s.n} competitive matches stored`].filter(Boolean);
+    if (why.length >= 2 || (lvl && lvl < 30 && tier >= 12)) { tr.dataset.smurf = 1; tr.querySelector('td.main')?.insertAdjacentHTML('beforeend', ` <span class="tag smurf" title="${esc(why.join(' · '))}">smurf?</span>`); }
+  })));
+}
+// Lobby summary above the table: how many possible smurfs per side.
+async function smurfSum(root, done) {
+  await done;
+  const rows = [...root.querySelectorAll('tr[data-smurf]')]; root.querySelector('.smurf-sum')?.remove(); if (!rows.length) return;
+  const ally = rows.filter(t => t.closest('[data-team="ally"]')).length, enemy = rows.length - ally;
+  root.querySelector('.vlob')?.insertAdjacentHTML('beforebegin', `<div class="hint smurf-sum" style="margin:6px 0">Possible smurfs: ${[enemy && `${enemy} on the enemy team`, ally && `${ally} on your team`].filter(Boolean).join(', ')}. Hover the tag to see why.</div>`);
 }
 // CS2 scoreboard: each player's Premier rating and Faceit level from Leetify (cached 6h; private profiles stay —).
 async function leetRanks(root = view()) {
@@ -910,7 +922,18 @@ async function dlPatches(all) {
     <div class="panel pad">${hits.length ? hits.map(p => `<div class="patch"><div class="row-flex" style="justify-content:space-between"><a href="${esc(p.u)}" target="_blank" rel="noopener"><b>${esc(p.t)}</b></a><span class="dim mono" style="font-size:12px">${new Date(p.d).toLocaleDateString()}</span></div><ul>${p.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`).join('') : '<span class="dim">No changes to your heroes in the latest posts.</span>'}</div>`;
 }
 
-const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rrday', 'premier', 'accounts', 'patch', 'goals']], ['matches', 'Matches', ['matches', 'mates']], ['stats', 'Stats', ['deep', 'skills', 'arsenal', 'pool', 'tiers', 'rankcmp', 'lanes', 'builds', 'maps']], ['all', 'All-time', ['records', 'acts', 'activity']]];
+const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rrday', 'premier', 'accounts', 'patch', 'goals']], ['matches', 'Matches', ['matches', 'mates']], ['stats', 'Stats', ['deep', 'skills', 'arsenal', 'pool', 'tiers', 'rankcmp', 'lanes', 'builds', 'maps']], ['inv', 'Inventory', ['inv']], ['all', 'All-time', ['records', 'acts', 'activity']]];
+// CS2 inventory value (PC app: Steam's inventory page has no CORS). Prices are Steam market averages in USD, shown in EUR too.
+async function csInv(id) {
+  const el = () => $('#csinv');
+  const [d, rates] = await Promise.all([fetchC('csinv:' + id, () => api('/cs2inv', id), 3600).catch(e => ({ err: e.message })), fx()]);
+  if (!el()) return;
+  if (d.err) return (el().innerHTML = `<div class="panel empty">${esc(d.err)}</div>`);
+  const usd = v => '$' + v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), eur = v => rates.USD ? ' ≈ €' + (v / rates.USD).toLocaleString(undefined, { maximumFractionDigits: 2 }) : '';
+  const priced = d.items.filter(x => x.p), top = priced[0];
+  el().innerHTML = readouts([['Inventory value', usd(d.total), '', eur(d.total)], ['Items', d.items.reduce((t, x) => t + x.q, 0).toLocaleString(), '', `${priced.length} kinds with a market price`], ...(top ? [['Most valuable', usd(top.p), '', top.n]] : [])]) +
+    `<div class="sec"><span class="label">Items</span><span class="dim">Steam market averages · updated a few times a day</span></div><div class="shop">${d.items.slice(0, 200).map(x => `<div class="skin" style="--c:${x.c ? '#' + esc(x.c) : 'var(--gray)'}">${x.i ? `<img src="https://community.akamai.steamstatic.com/economy/image/${esc(x.i)}/192fx192f" alt="" loading="lazy">` : ''}<b>${esc(x.n)}</b><span class="mono">${x.p ? usd(x.p) : 'no price'}${x.q > 1 ? ` × ${x.q} = ${usd(x.p * x.q)}` : ''}</span>${x.p ? `<span class="cash mono">${esc(eur(x.p * x.q).slice(3))}</span>` : ''}</div>`).join('')}</div>${d.items.length > 200 ? `<div class="hint">${d.items.length - 200} cheaper items not shown.</div>` : ''}`;
+}
 // ---------- stat board: 4 headline cards (value, trend vs earlier, sparkline) + compact chips for the rest.
 const BIG = { cs2: ['K/D', 'ADR', 'HS', 'Win rate'], valorant: ['K/D', 'ACS', 'HS', 'Win rate'], deadlock: ['K/D', 'Souls/min', 'KDA', 'Win rate'] };
 const SPK = { HS: 'HS %' };
@@ -1364,6 +1387,40 @@ async function riotPaint() {
 }
 document.addEventListener('toggle', e => e.target.id === 'riotPop' && e.newState === 'open' && riotPaint(), true);
 document.addEventListener('change', e => { const n = e.target.dataset?.nick; if (n == null) return; S.riotNick = { ...S.riotNick, [n.toLowerCase()]: e.target.value.trim() }; saveS(); riotPaint(); });
+// Loadout and battle pass of the account signed in to the Riot Client. Names from valorant-api.com (cached a week).
+let accLast;
+const contractMap = () => fetchC('vcontracts', () => get('https://valorant-api.com/v1/contracts').then(r => Object.fromEntries(r.data.map(k => [k.uuid, { n: k.displayName, rel: k.content.relationType, act: k.content.relationUuid, xp: (k.content.chapters || []).flatMap(c => c.levels.map(l => l.xp)) }]))), 7 * 86400);
+const seasonEnd = () => fetchC('vseasons', () => get('https://valorant-api.com/v1/seasons').then(r => Object.fromEntries(r.data.map(x => [x.uuid, Date.parse(x.endTime)]))), 7 * 86400);
+const missionMap = () => fetchC('vmissions', () => get('https://valorant-api.com/v1/missions').then(r => Object.fromEntries(r.data.map(x => [x.uuid, { t: x.title || x.displayName || 'Mission', type: (x.type || '').split('::')[1], xp: x.xpGrant, need: x.progressToComplete }]))), 7 * 86400);
+async function valAccView(ctx, sub, acc, d, m) {
+  const el = () => ctx.alive() && $('#vacc');
+  if (d.err || !same(acc, d.account)) return el() && (el().innerHTML = `<div class="panel empty">${d.err ? esc(d.err) : `Shows for the account signed in to the Riot Client (${esc(d.account)}). Sign in to ${esc(acc)} there to see it.`}</div>`);
+  const a = await (accLast && Date.now() - accLast.t < 6e4 && same(accLast.d.account, acc) ? Promise.resolve(accLast.d) : api('/valaccount', S.valRegion).then(x => ((accLast = { t: Date.now(), d: x }), x))).catch(e => ({ err: e.message }));
+  if (!el()) return;
+  if (a.err) return (el().innerHTML = `<div class="panel empty">${esc(a.err)}</div>`);
+  if (sub === 'loadout') {
+    const guns = (a.loadout?.Guns || []).map(g => ({ g, v: m[String(g.SkinLevelID).toLowerCase()] })).filter(x => x.v).sort((x, y) => x.v.w.localeCompare(y.v.w));
+    if (!guns.length) return (el().innerHTML = '<div class="panel empty">Riot sent no loadout. Try again in a minute.</div>');
+    const prices = lsJ('atPrices', {}), worth = guns.reduce((t, x) => t + skinVP(x.v, prices), 0);
+    return (el().innerHTML = readouts([['Equipped worth', worth.toLocaleString(), ' VP', vpFmt && worth ? '≈ ' + vpFmt(worth) : ''], ['Custom skins', guns.filter(x => !/^Standard /.test(x.v.n)).length + ' / ' + guns.length]]) +
+      `<div class="sec"><span class="label">Equipped now</span><span class="dim">${esc(acc)}</span></div><div class="shop">${guns.map(x => skinCard(m, x.v.b, skinVP(x.v, prices) || null, ` · ${esc(x.v.w)}`)).join('')}</div>`);
+  }
+  const [K, E, M] = await Promise.all([contractMap(), seasonEnd(), missionMap()]).catch(() => [{}, {}, {}]);
+  if (!el()) return;
+  const cs = a.contracts?.Contracts || [], now = Date.now();
+  const bp = cs.map(c => ({ c, k: K[c.ContractDefinitionID] })).filter(x => x.k?.rel === 'Season' && (E[x.k.act] || 0) > now).sort((x, y) => E[y.k.act] - E[x.k.act])[0];
+  const prog = x => { const lvl = x.c.ProgressionLevelReached || 0, xp = x.k.xp, left = xp.slice(lvl).reduce((t, v) => t + v, 0) - (x.c.ProgressionTowardsNextLevel || 0); return { lvl, total: xp.length, left: Math.max(0, left) }; };
+  let html = '';
+  if (bp) { const p = prog(bp), days = Math.max(1, Math.ceil((E[bp.k.act] - now) / 864e5));
+    html += readouts([['Battle pass', `${p.lvl} / ${p.total}`, '', bp.k.n], ['XP to finish', p.left.toLocaleString(), ' XP', p.left ? `${Math.ceil(p.left / days).toLocaleString()} XP a day` : 'done'], ['Days left', days + '', '', new Date(E[bp.k.act]).toLocaleDateString()]]) +
+      `<div class="panel pad" style="margin-bottom:12px"><div class="bar"><i style="width:${p.total ? p.lvl / p.total * 100 : 0}%;background:var(--valorant)"></i></div></div>`; }
+  else html += '<div class="panel pad hint" style="margin-bottom:12px">No battle pass found for the current act.</div>';
+  const ag = K[a.contracts?.ActiveSpecialContract], agc = cs.find(c => c.ContractDefinitionID === a.contracts?.ActiveSpecialContract);
+  if (ag && agc) { const p = prog({ c: agc, k: ag }); html += `<div class="sec"><span class="label">Agent contract</span></div><div class="panel pad"><div class="row-flex"><b>${esc(ag.n)}</b><span class="dim">level ${p.lvl} / ${p.total} · ${p.left.toLocaleString()} XP to go</span></div><div class="bar" style="margin-top:8px"><i style="width:${p.total ? p.lvl / p.total * 100 : 0}%;background:var(--valorant)"></i></div></div>`; }
+  const ms = (a.contracts?.Missions || []).filter(x => !x.Complete).map(x => ({ x, d: M[x.ID] || { t: 'Mission' }, got: Object.values(x.Objectives || {})[0] || 0 })).sort((p, q) => Date.parse(p.x.ExpirationTime) - Date.parse(q.x.ExpirationTime));
+  html += `<div class="sec"><span class="label">Missions</span><span class="dim">${ms.length} open</span></div>` + (ms.length ? `<div class="panel tbl-wrap"><table class="tbl"><tbody>${ms.map(({ x, d: md, got }) => `<tr><td class="main">${esc(md.t)}${md.type ? ` <span class="dim">· ${esc(md.type)}</span>` : ''}</td><td style="width:30%"><div class="bar"><i style="width:${md.need ? Math.min(100, got / md.need * 100) : 0}%;background:var(--valorant)"></i></div></td><td class="r mono">${got.toLocaleString()}${md.need ? ' / ' + md.need.toLocaleString() : ''}</td><td class="r mono dim">${md.xp > 0 ? md.xp.toLocaleString() + ' XP' : ''}</td><td class="r dim">${x.ExpirationTime && !x.ExpirationTime.startsWith('0001') ? shopLeft((Date.parse(x.ExpirationTime) - now) / 1000) : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="panel empty">All missions done.</div>');
+  el().innerHTML = html;
+}
 let shopLast; // last store answer for 10 min (Refresh clears it): tab switches and wishlist stars don't re-ask Riot
 async function shopPage(ctx, pick, sub = '') {
   head('Valorant shop', [['Library'], ['Valorant shop']], 'var(--valorant)');
@@ -1390,7 +1447,8 @@ async function shopPage(ctx, pick, sub = '') {
       <span class="hint">Use the price your Riot client shows. Turkey prices apply to Turkey-registered accounts only.${rates.day ? ` Exchange rates: ECB, ${esc(rates.day)}.` : ''}</span></div></div>`;
   const tabs = accs.length > 1 ? `<div class="seg accs">${accs.map(n => `<button class="${n.toLowerCase() === acc.toLowerCase() ? 'on' : ''}" data-href="#/shop/${encodeURIComponent(n)}${sub && '/' + sub}" title="${esc(n)}">${esc(n.split('#')[0])}${n.toLowerCase() === d.account?.toLowerCase() ? ' · live' : ''}</button>`).join('')}</div>` : '';
   const base = '#/shop/' + encodeURIComponent(acc);
-  const views = `<div class="seg" style="margin-bottom:16px">${[['', 'Shop'], ['collection', 'Collection'], ['prices', 'Price list'], ['stats', 'Stats']].map(([v, t]) => `<button class="${v === sub ? 'on' : ''}" data-href="${base}${v && '/' + v}">${t}</button>`).join('')}</div>`;
+  const views = `<div class="seg" style="margin-bottom:16px">${[['', 'Shop'], ['collection', 'Collection'], ['loadout', 'Loadout'], ['pass', 'Battle pass'], ['prices', 'Price list'], ['stats', 'Stats']].map(([v, t]) => `<button class="${v === sub ? 'on' : ''}" data-href="${base}${v && '/' + v}">${t}</button>`).join('')}</div>`;
+  if (sub === 'loadout' || sub === 'pass') { view().innerHTML = `<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}<div id="vacc"><div class="panel pad"><div class="skel" style="width:30%"></div></div></div>`; return valAccView(ctx, sub, acc, d, m); }
   if (sub) return (view().innerHTML = `<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}` + { collection: collectionView, prices: priceView, stats: statsView }[sub](acc, m));
   if (!live) {
     const hist = shopHist(acc), last = hist[0];
@@ -1712,7 +1770,7 @@ function valLobby(d) {
     return `<tr data-puuid="${esc(p.puuid)}" class="${p.me ? 'me' : ''}${p.name ? ' click' : ''}"${p.name ? ` data-href="#/p/valorant/${encodeURIComponent(p.name)}" title="Look up ${esc(p.name)}"` : ''}>
       <td class="main">${p.agent ? `<img class="pav${picking ? ' picking' : ''}" src="https://media.valorant-api.com/agents/${esc(p.agent)}/displayicon.png" alt="" loading="lazy">` : '<span class="pav"></span>'}${pn(p) ? `<span class="party p${pn(p) % 4}" title="Party ${pn(p)}: queued together">${pn(p)}</span>` : ''}${esc(p.name || ag || 'Hidden')}${p.me ? ' <span class="tag">you</span>' : metTag(met[p.puuid])}<span class="dim">${!p.name ? ' · streamer mode' : ag ? ' · ' + esc(ag) : ''}${picking ? ' · picking' : ''}</span></td>
       <td class="r mono" data-c="Level">${p.level ?? '—'}</td><td class="r mono" data-c="Rank">—</td><td class="r mono" data-c="Peak">—</td><td class="r mono" data-c="K/D">—</td></tr>`; };
-  const team = (n, ps) => ps.length ? `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>${n}</th><th class="r">Level</th><th class="r">Rank</th><th class="r">Peak</th><th class="r" title="last 10 competitive">K/D</th></tr></thead><tbody>${ps.map(row).join('')}</tbody></table></div>` : '';
+  const team = (n, ps) => ps.length ? `<div class="panel tbl-wrap" data-team="${n === 'Your team' ? 'ally' : 'enemy'}"><table class="tbl"><thead><tr><th>${n}</th><th class="r">Level</th><th class="r">Rank</th><th class="r">Peak</th><th class="r" title="last 10 competitive">K/D</th></tr></thead><tbody>${ps.map(row).join('')}</tbody></table></div>` : '';
   const a = d.vplayers.filter(p => p.ally), e = d.vplayers.filter(p => !p.ally);
   return `<div class="charts bd vlob" style="--g:${e.length ? 2 : 1}">${team('Your team', a)}${team('Enemy team', e)}</div>`;
 }
@@ -1837,7 +1895,7 @@ const ctxNow = () => { const t = tok; return { alive: () => t === tok }; };
 const ROUTES = [
   [/^\/$/, overview], [/^\/(cs2|valorant|deadlock)$/, (c, g) => gamePage(c, g, myId(g), true)], [/^\/(cs2|valorant|deadlock)\/match\/(.+)$/, matchPage],
   [/^\/players$/, playersPage], [/^\/p\/(cs2|valorant|deadlock)\/(.+)$/, (c, g, id) => gamePage(c, g, id, false)], [/^\/replays$/, replaysPage],
-  [/^\/tools(?:\/(crosshair|sens|music))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(?!(?:collection|prices|stats)$)([^/]+))?(?:\/(collection|prices|stats))?$/, (c, a, v) => shopPage(c, a && decodeURIComponent(a), v)], [/^\/live$/, livePage], [/^\/compare\/(cs2|valorant|deadlock)\/([^/]+)\/([^/]+)$/, comparePage],
+  [/^\/tools(?:\/(crosshair|sens|music))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(?!(?:collection|loadout|pass|prices|stats)$)([^/]+))?(?:\/(collection|loadout|pass|prices|stats))?$/, (c, a, v) => shopPage(c, a && decodeURIComponent(a), v)], [/^\/live$/, livePage], [/^\/compare\/(cs2|valorant|deadlock)\/([^/]+)\/([^/]+)$/, comparePage],
 ];
 function route(keepScroll, quiet) {
   tok++;

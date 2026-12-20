@@ -1264,7 +1264,7 @@ function sensTool() {
     calc();
   } };
 }
-const TOOLS = { crosshair: ['Crosshair studio', () => crosshairTool()], sens: ['Sensitivity converter', () => sensTool()], music: ['Music auto-pause', () => musicTool()] };
+const TOOLS = { crosshair: ['Crosshair studio', () => crosshairTool()], sens: ['Sensitivity converter', () => sensTool()], music: ['Music auto-pause', () => musicTool()], phone: ['Phone view', () => phoneTool()] };
 function toolsPage(ctx, tab = 'crosshair') {
   head(TOOLS[tab][0], [['Library'], ['Tools']], 'var(--tools)');
   const t = TOOLS[tab][1]();
@@ -1579,8 +1579,7 @@ function settingsPage(ctx) {
       <label class="field"><span>Check on start</span><input type="checkbox" class="switch" data-k="autoUpdate" ${S.autoUpdate ? 'checked' : ''}></label>
       <div id="upd" class="upd"></div></div></div>
     <div class="set"><div><h3>Phone live view</h3><p>Shows the Live card on your phone, for when you have no second monitor. The phone must be on the same Wi-Fi. Windows may ask to allow All Tracker on private networks: allow it.</p></div><div class="fields">
-      <label class="field"><span>Share live data on my network</span><input type="checkbox" class="switch" data-k="phone" ${S.phone ? 'checked' : ''}></label>
-      ${S.phone ? `<div class="phone-box" id="phoneBox">${phoneBox()}</div>` : ''}</div></div>
+      ${phoneFields()}</div></div>
     <div class="set"><div><h3>Discord status</h3><p>Shows the game, map, score and your rank on your Discord profile while you play.</p></div><div class="fields">
       <label class="field"><span>Show on Discord</span><input type="checkbox" class="switch" data-k="discord" ${S.discord ? 'checked' : ''}></label>
       <label class="field"><span>Application ID</span>${inp('discordId', '123456789012345678')}</label>
@@ -1600,6 +1599,17 @@ function settingsPage(ctx) {
 }
 // Phone live view: renders the Live card (ranks filled in) off-screen and hands it to the app's network page (phone.rs).
 let phoneLast = null, phoneUrl = '', phoneLob = {}, phoneQr = '', phoneSeen = null;
+// Switch + QR card, shared by Settings and Tools. The switch's data-k="phone" is handled where it's shown.
+const phoneFields = () => `<label class="field"><span>Share live data on my network</span><input type="checkbox" class="switch" data-k="phone" ${S.phone ? 'checked' : ''} ${isApp ? '' : 'disabled'}></label>
+  ${S.phone ? `<div class="phone-box" id="phoneBox">${phoneBox()}</div>` : ''}`;
+function phoneTool() {
+  const html = `<div class="fields" style="max-width:none">${phoneFields()}</div>
+    <div class="panel pad" style="margin-top:14px"><div class="label">How it works</div><ul class="hint" style="margin:8px 0 0;padding-left:18px;line-height:1.7">
+      <li>No second monitor? Turn this on and scan the code: your phone shows the Live card (score, players, ranks, smurf tags) while you play.</li>
+      <li>The phone must be on the same Wi-Fi. Windows may ask to allow All Tracker on private networks: allow it.</li>
+      <li>Only devices with the link see it, and only the live card is shared. Off by default; the link changes when the app restarts.</li></ul>${isApp ? '' : '<div class="hint" style="margin-top:8px">Needs the All Tracker PC app.</div>'}</div>`;
+  return { html, mount: () => { view().onchange = e => { if (e.target.dataset.k !== 'phone') return; S.phone = e.target.checked; saveS(); phoneLast = null; phoneSync().then(() => route(true)); }; phoneSync(); } };
+}
 // Settings card: QR to scan, the link, and whether a phone is watching (it polls every 2s).
 const phoneBox = () => {
   const on = phoneSeen != null && phoneSeen < 6;
@@ -1723,7 +1733,7 @@ function livePaint() {
   el.innerHTML = d ? `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}
       <div class="charts bd" style="--g:2;margin-top:22px">${liveRecord(g, d.title)}${liveSession(g)}</div>${playPanel()}`
     : `<div class="sec" style="margin-top:0"><span class="label">Not in a match</span><span class="dim" style="font-size:12px">live data appears here by itself when a match starts</span></div>
-      <div class="ov">${Object.keys(GAMES).map(x => liveIdle(x)).join('')}</div>${playPanel()}`;
+      <div class="ov">${Object.keys(GAMES).map(x => liveIdle(x)).join('')}</div>${isApp ? `<div class="row-flex" style="margin-top:14px"><a class="btn" href="#/tools/phone">${icon('share')} ${S.phone ? 'Phone view is on' : 'Show live data on your phone'}</a><span class="hint">No second monitor? Scan a QR code and follow the match on your phone.</span></div>` : ''}${playPanel()}`;
   if (g === 'valorant') valRanks(live.valorant.vreg, el);
 }
 // Play time: every minute the PC app adds the time since the last tick to each game that's running.
@@ -1947,7 +1957,7 @@ const ctxNow = () => { const t = tok; return { alive: () => t === tok }; };
 const ROUTES = [
   [/^\/$/, overview], [/^\/(cs2|valorant|deadlock)$/, (c, g) => gamePage(c, g, myId(g), true)], [/^\/(cs2|valorant|deadlock)\/match\/(.+)$/, matchPage],
   [/^\/players$/, playersPage], [/^\/p\/(cs2|valorant|deadlock)\/(.+)$/, (c, g, id) => gamePage(c, g, id, false)], [/^\/replays$/, replaysPage],
-  [/^\/tools(?:\/(crosshair|sens|music))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(?!(?:collection|loadout|pass|prices|stats)$)([^/]+))?(?:\/(collection|loadout|pass|prices|stats))?$/, (c, a, v) => shopPage(c, a && decodeURIComponent(a), v)], [/^\/live$/, livePage], [/^\/compare\/(cs2|valorant|deadlock)\/([^/]+)\/([^/]+)$/, comparePage],
+  [/^\/tools(?:\/(crosshair|sens|music|phone))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(?!(?:collection|loadout|pass|prices|stats)$)([^/]+))?(?:\/(collection|loadout|pass|prices|stats))?$/, (c, a, v) => shopPage(c, a && decodeURIComponent(a), v)], [/^\/live$/, livePage], [/^\/compare\/(cs2|valorant|deadlock)\/([^/]+)\/([^/]+)$/, comparePage],
 ];
 function route(keepScroll, quiet) {
   tok++;
@@ -1968,7 +1978,7 @@ let palItems = [], palSel = 0;
 function palOpen() { $('#palIn').value = ''; palRender(); $('#pal').showModal(); $('#palIn').focus(); }
 function palRender() {
   const q = $('#palIn').value.trim(), ql = q.toLowerCase();
-  const items = [...flatNav.map(([t, h]) => ({ t: 'Go to ' + t, h, k: 'page' })), { t: 'Crosshair studio', h: '#/tools/crosshair', k: 'tool' }, { t: 'Sensitivity converter', h: '#/tools/sens', k: 'tool' }, { t: 'Music auto-pause', h: '#/tools/music', k: 'tool' },
+  const items = [...flatNav.map(([t, h]) => ({ t: 'Go to ' + t, h, k: 'page' })), { t: 'Crosshair studio', h: '#/tools/crosshair', k: 'tool' }, { t: 'Sensitivity converter', h: '#/tools/sens', k: 'tool' }, { t: 'Music auto-pause', h: '#/tools/music', k: 'tool' }, { t: 'Phone view: live data on your phone (QR)', h: '#/tools/phone', k: 'tool' },
     { t: 'Refresh all data', fn: () => refreshAll(false), k: 'action' },
     ...riotSaved.filter(n => !same(n, riotOn())).map(n => ({ t: 'Riot Client: switch to ' + (S.riotNick?.[n.toLowerCase()] ? `${S.riotNick[n.toLowerCase()]} (${n})` : n), fn: () => riotSwitch(n), k: 'account' })),
     ...(isApp ? Object.keys(GAMES).map(g => ({ t: 'Launch ' + GAMES[g].name, fn: () => launchGame(g), k: 'game' })) : []),

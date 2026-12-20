@@ -12,6 +12,7 @@ use wry::WebViewBuilder;
 mod cs2;
 mod discord;
 mod media;
+mod phone;
 mod replays;
 mod steam;
 mod system;
@@ -42,6 +43,11 @@ const FILES: &[(&str, &str, &str)] = files! {
     "/vendor/csgo-sharecode/legacy-crosshair.js" => "text/javascript",
     "/vendor/csgo-sharecode/match.js" => "text/javascript",
 };
+
+/// A baked-in web file by path.
+pub fn file(path: &str) -> Option<&'static str> {
+    FILES.iter().find(|f| f.0 == path).map(|f| f.2)
+}
 
 // Shared API keys baked in at build time (CI secrets), never in the repo. Anyone with the exe can extract them.
 const KEYS: [(&str, Option<&str>); 2] = [("cs2", option_env!("AT_LEETIFY_KEY")), ("valorant", option_env!("AT_HENRIK_KEY"))];
@@ -95,6 +101,7 @@ fn api(path: &str, body: &str) -> Resp {
         "/api/riot/save" => system::riot_save().map_or_else(|e| text(e, 400), |id| json(serde_json::json!(id))),
         "/api/riot/switch" => done(system::riot_switch(body).map_err(String::from)),
         "/api/riot/forget" => done(system::riot_forget(body).map_err(String::from)),
+        "/api/phone" => phone::set(body).map_or_else(|e| text(e, 400), json),
         "/api/valaccount" => valorant::account(&serde_json::from_str::<String>(body).unwrap_or_default()).map_or_else(|e| text(e, 400), json),
         "/api/cs2inv" => steam::inventory(body).map_or_else(|e| text(e, 400), json),
         "/api/valshop" => valorant::shop(&serde_json::from_str::<String>(body).unwrap_or_default()).map_or_else(|e| text(e, 400), json),

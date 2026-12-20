@@ -48,7 +48,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
@@ -1578,6 +1578,10 @@ function settingsPage(ctx) {
       <div class="field"><span>Version</span><span class="mono" id="ver">…</span></div>
       <label class="field"><span>Check on start</span><input type="checkbox" class="switch" data-k="autoUpdate" ${S.autoUpdate ? 'checked' : ''}></label>
       <div id="upd" class="upd"></div></div></div>
+    <div class="set"><div><h3>Phone live view</h3><p>Shows the Live card on your phone, for when you have no second monitor. The phone must be on the same Wi-Fi. Windows may ask to allow All Tracker on private networks: allow it.</p></div><div class="fields">
+      <label class="field"><span>Share live data on my network</span><input type="checkbox" class="switch" data-k="phone" ${S.phone ? 'checked' : ''}></label>
+      <div class="field"><span>Phone link</span><span class="mono grow" id="phoneUrl" style="user-select:all;word-break:break-all">${S.phone ? '…' : 'Off'}</span>${S.phone ? '<button class="btn" data-act="phone-copy">Copy</button>' : ''}</div>
+      <div class="field"><span></span><span class="hint grow">Open the link in your phone's browser. Only devices with the link can see it, and only the live card is shared.</span></div></div></div>
     <div class="set"><div><h3>Discord status</h3><p>Shows the game, map, score and your rank on your Discord profile while you play.</p></div><div class="fields">
       <label class="field"><span>Show on Discord</span><input type="checkbox" class="switch" data-k="discord" ${S.discord ? 'checked' : ''}></label>
       <label class="field"><span>Application ID</span>${inp('discordId', '123456789012345678')}</label>
@@ -1589,11 +1593,30 @@ function settingsPage(ctx) {
     S[k] = e.target.type === 'checkbox' ? e.target.checked : ['refresh', 'resetHour'].includes(k) ? +e.target.value : e.target.value.trim();
     if (k === 'ownLeet' || k === 'ownHen') { saveS(); return route(true); }
     if (k === 'discord' || k === 'discordId') { saveS(); return discordSync(); }
+    if (k === 'phone') { saveS(); phoneLast = null; return phoneSync().then(() => route(true)); }
     if (k === 'valName' && e.type === 'change') { S.valAccs = valAccs(); saveS(); return route(true); } // finished typing: keep it in the account list
     saveS();
   };
-  if (isApp) { api('/app').then(a => ($('#ver').textContent = 'v' + a.version)).catch(() => {}); updPaint(); }
+  if (isApp) { api('/app').then(a => ($('#ver').textContent = 'v' + a.version)).catch(() => {}); updPaint(); phoneSync(); }
 }
+// Phone live view: renders the Live card (ranks filled in) off-screen and hands it to the app's network page (phone.rs).
+let phoneLast = null, phoneUrl = '', phoneLob = {};
+async function phoneSync() {
+  if (!isApp || (!S.phone && phoneLast === 'off')) return;
+  if (!S.phone) { phoneLast = 'off'; return api('/phone', { on: false }).catch(() => {}); }
+  const g = liveGame(), d = g && live[g], el = document.createElement('div');
+  if (d) { el.innerHTML = `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}<div class="charts bd" style="--g:1;margin-top:16px">${liveSession(g)}</div>`; if (d.vplayers) {
+    // Ranks per lobby once: a new lobby (or new picks) re-asks, the score ticking doesn't.
+    const k = JSON.stringify(d.vplayers), lob = el.querySelector('.vlob');
+    if (phoneLob.k === k) lob?.replaceWith(...Object.assign(document.createElement('div'), { innerHTML: phoneLob.h }).children);
+    else { await valRanks(d.vreg, el); phoneLob = { k, h: (el.querySelector('.smurf-sum')?.outerHTML || '') + (el.querySelector('.vlob')?.outerHTML || '') }; }
+  } }
+  const html = el.innerHTML, paint = () => $('#phoneUrl') && ($('#phoneUrl').textContent = S.phone ? phoneUrl || '…' : 'Off');
+  if (html === phoneLast) return paint();
+  const r = await api('/phone', { on: true, html }).catch(e => (toast('Phone view: ' + e.message, { bad: true }), (S.phone = false), saveS(), null));
+  phoneLast = r ? html : 'off'; phoneUrl = r?.url || ''; paint();
+}
+if (isApp) setInterval(phoneSync, 2000);
 async function testConn(g, out) {
   out.className = 'mono dim'; out.textContent = 'testing…';
   try { const d = await P[g].profile(myId(g)); cset(`prof:${g}:${myId(g)}`, d, true); out.className = 'ok'; out.textContent = 'OK · ' + d.name; }
@@ -2004,6 +2027,7 @@ document.addEventListener('click', async e => {
       case 'skin': return skinView(b.dataset.id);
       case 'launch': return launchGame(b.dataset.g);
       case 'riot-save': return api('/riot/save').then(id => { toast('Saved login of ' + id); riotLoad(); if (location.hash.startsWith('#/shop')) route(true); }).catch(e => toast(e.message, { bad: true }));
+      case 'phone-copy': return navigator.clipboard.writeText(phoneUrl).then(() => toast('Link copied'));
       case 'discord-test': return S.discordId ? api('/discord', { id: S.discordId, activity: { details: 'All Tracker', state: 'Discord status works' } }).then(() => { toast('Check your Discord profile: status set for 15 s'); setTimeout(() => discordSync(true), 15e3); }).catch(e => toast('Discord: ' + e.message, { bad: true })) : toast('Enter the Application ID first', { bad: true });
       case 'lb-game': sessionStorage.setItem('atLb', b.dataset.g); return ($('#plb').innerHTML = leaderboard());
       case 'lb-sort': sessionStorage.setItem('atLbBy', b.dataset.k); return ($('#plb').innerHTML = leaderboard());

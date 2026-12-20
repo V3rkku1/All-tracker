@@ -84,7 +84,7 @@ pub fn install(port: u16) -> String {
             format!("{:016x}{:016x}", RandomState::new().hash_one(1), RandomState::new().hash_one(2))
         });
     let cfg = format!(
-        "\"All Tracker\"\n{{\n  \"uri\" \"http://127.0.0.1:{port}\"\n  \"timeout\" \"5.0\"\n  \"buffer\" \"0.1\"\n  \"throttle\" \"0.5\"\n  \"heartbeat\" \"10.0\"\n  \"auth\" {{ \"token\" \"{token}\" }}\n  \"data\"\n  {{\n    \"provider\" \"1\"\n    \"map\" \"1\"\n    \"round\" \"1\"\n    \"player_id\" \"1\"\n    \"player_state\" \"1\"\n    \"player_match_stats\" \"1\"\n  }}\n}}\n"
+        "\"All Tracker\"\n{{\n  \"uri\" \"http://127.0.0.1:{port}\"\n  \"timeout\" \"5.0\"\n  \"buffer\" \"0.1\"\n  \"throttle\" \"0.5\"\n  \"heartbeat\" \"10.0\"\n  \"auth\" {{ \"token\" \"{token}\" }}\n  \"data\"\n  {{\n    \"provider\" \"1\"\n    \"map\" \"1\"\n    \"round\" \"1\"\n    \"player_id\" \"1\"\n    \"player_state\" \"1\"\n    \"player_match_stats\" \"1\"\n    \"phase_countdowns\" \"1\"\n  }}\n}}\n"
     );
     for d in &dirs {
         let _ = fs::write(d.join(NAME), &cfg);

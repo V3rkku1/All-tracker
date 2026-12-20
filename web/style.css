@@ -631,3 +631,5 @@ dialog#skinDlg[open]{animation:pop .28s var(--ease)}dialog#skinDlg::backdrop{bac
 .ach-pop.out{animation:achOut .5s ease forwards}.ach-pop div{display:flex;flex-direction:column;min-width:0}.ach-pop small{font-size:11px;color:#8fb8d9;text-transform:uppercase;letter-spacing:.05em}.ach-pop span:not(.ach-ic){font-size:12px;color:#acb2b8}
 @keyframes achIn{from{transform:translateY(120%);opacity:0}}@keyframes achOut{to{transform:translateY(120%);opacity:0}}
 @media (prefers-reduced-motion:reduce){.ach-pop,.ach-pop.out{animation:none}}
+
+.callouts{grid-template-columns:repeat(2,1fr)}.callouts .big{min-height:0;padding-bottom:16px}.callouts .bomb{background:color-mix(in srgb,var(--loss) 35%,var(--card))}.callouts+.board .big{min-height:0;padding-bottom:16px}.callouts+.board .sb-t{margin:8px 0 6px}

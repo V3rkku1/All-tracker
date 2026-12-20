@@ -1929,13 +1929,34 @@ function liveIdle(g) {
 const launchGame = g => api('/launch', g).then(() => toast(`Starting ${GAMES[g].name}…`)).catch(e => toast(e.message, { bad: true }));
 // CS2 live: your numbers, health/armor/money and the round-by-round timeline from your side.
 const CS_END = { elimination: 'Elim', bomb: 'Bomb', defuse: 'Defuse', time: 'Time' };
-function csLive({ team, st, hp, wins, round, own }) {
+// Callouts: what the enemy can likely buy this round, from the round history and CS2's loss bonus
+// (each half starts at 1 step; a loss adds a step, a win removes one; $1400 + $500 a step, max $3400). A guess: no enemy money in GSI.
+function enemyBuy(rs, round, won) {
+  if (round === 1 || round === 13) return ['Pistols', 'pistol round'];
+  if (round > 24) return ['Full buy', 'overtime money'];
+  const half = rs.filter(x => x.r < round && (round > 12 ? x.r > 12 : true)).map(x => !won(x)); // true = enemy won
+  if (!half.length) return ['—', 'no rounds yet'];
+  let c = 1; for (const w of half) c = w ? Math.max(c - 1, 0) : Math.min(c + 1, 5);
+  const last = half.at(-1), streak = last ? 0 : half.length - half.findLastIndex(w => w) - 1, bonus = 1400 + 500 * Math.max(c - 1, 0);
+  if (half.length === 1) return last ? ['SMGs / armor', 'they won pistol'] : ['Eco', 'they lost pistol'];
+  if (last) return ['Full buy', 'they won last round'];
+  if (streak === 1) return ['Eco or force', `lost once · $${bonus} loss bonus`];
+  return c >= 4 ? ['Full buy', `${streak} losses · $${bonus} loss bonus`] : ['Force buy', `${streak} losses · $${bonus} loss bonus`];
+}
+const CS_PH = { freezetime: 'Buy time', live: 'Round', bomb: 'Bomb planted', defuse: 'Defusing', over: 'Round over', warmup: 'Warmup', paused: 'Paused', timeout_ct: 'CT timeout', timeout_t: 'T timeout' };
+// Countdowns render as <b data-end=ms>; one timer updates them (the phone page runs the same loop, with the PC's clock).
+const clockTxt = ms => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+setInterval(() => document.querySelectorAll('[data-end]').forEach(e => (e.textContent = clockTxt(e.dataset.end - Date.now()))), 250);
+function csLive({ team, st, hp, wins, round, own, clock }) {
   // Sides swap after round 12 (MR12), then every 3 rounds in overtime.
   const swaps = r => [12, 24, ...Array.from({ length: 10 }, (_, i) => 27 + 3 * i)].filter(p => r <= p && p < round).length, side = r => swaps(r) % 2 ? (team === 'CT' ? 'T' : 'CT') : team;
   const rs = Object.entries(wins).map(([r, v]) => ({ r: +r, ct: v.startsWith('ct'), why: CS_END[Object.keys(CS_END).find(k => v.includes(k))] || '' })).sort((a, b) => a.r - b.r);
   const bar = (v, max, c) => `<div class="sb-t"><i style="width:${Math.max(0, Math.min(v / max, 1)) * 100}%;background:${c}"></i></div>`;
-  const kdv = (st.kills ?? 0) / Math.max(st.deaths ?? 0, 1);
-  return `<div class="board" style="margin-top:22px">
+  const kdv = (st.kills ?? 0) / Math.max(st.deaths ?? 0, 1), eb = enemyBuy(rs, round, x => (x.ct ? 'CT' : 'T') === side(x.r)), bomb = clock?.ph === 'bomb' || clock?.ph === 'defuse';
+  return `<div class="board callouts" style="margin-top:22px">
+      <div class="big${bomb ? ' bomb' : ''}"><div class="k">${esc(CS_PH[clock?.ph] || 'Round timer')}</div><div class="v mono">${clock ? `<b data-end="${clock.end}">${clockTxt(clock.end - Date.now())}</b>` : '—'}</div><div class="dim" style="font-size:12px">${clock ? `round ${round}` : 'needs CS2 restarted once after this update'}</div></div>
+      <div class="big"><div class="k">Enemy buy · guess</div><div class="v" style="font-size:26px">${esc(eb[0])}</div><div class="dim" style="font-size:12px">${esc(eb[1])}</div></div></div>
+    <div class="board" style="margin-top:12px">
       <div class="big"><div class="k">K / D / A</div><div class="v">${st.kills ?? 0}<small>/${st.deaths ?? 0}/${st.assists ?? 0}</small></div><div class="row-flex"><span class="delta ${kdv >= 1 ? 'w' : 'l'}">${kdv.toFixed(2)} K/D</span><span class="dim">${st.mvps ?? 0} MVP · score ${st.score ?? 0}</span></div></div>
       <div class="big hp"><div class="k">Health</div><div class="v">${hp.health ?? '—'}<small>HP</small></div>${bar(hp.health ?? 0, 100, (hp.health ?? 0) > 40 ? 'var(--win)' : 'var(--loss)')}<div class="dim" style="font-size:12px">${hp.armor ?? 0} armor${hp.helmet ? ' + helmet' : ''}${hp.flashed ? ' · flashed' : ''}${own ? '' : ' · you are dead (spectating)'}</div></div>
       <div class="big"><div class="k">Money</div><div class="v">$${(hp.money ?? 0).toLocaleString()}</div><div class="dim" style="font-size:12px">${hp.money >= 4500 ? 'full buy ready' : hp.money >= 2000 ? 'half buy' : 'eco round'} · gear $${(hp.equip_value ?? 0).toLocaleString()}</div></div>
@@ -1985,10 +2006,11 @@ window.gsi = d => {
   // When you're dead GSI reports the player you spectate: keep your own last numbers.
   const own = d.player && (!d.provider?.steamid || d.player.steamid === d.provider.steamid);
   if (own) gsiMe = { team: d.player.team, st: d.player.match_stats || {}, hp: d.player.state || {} };
+  const pc = d.phase_countdowns, clock = pc && { ph: pc.phase, end: Date.now() + parseFloat(pc.phase_ends_in) * 1000 };
   music(own && m.phase === 'live' && d.round?.phase !== 'over' && d.player.state?.health > 0);
   const { team = 'CT', st = {}, hp = {} } = gsiMe, ct = m.team_ct?.score ?? 0, t = m.team_t?.score ?? 0, [us, them] = team === 'T' ? [t, ct] : [ct, t];
   setLive('cs2', { tag: `${m.mode} · round ${(m.round ?? 0) + 1}`, title: (m.name || '').replace(/^de_/, ''), big: `${us} : ${them}`,
-    sub: `you : enemy · ${team} side${own ? '' : ' · spectating'}`, cs: { team, st, hp, wins: m.round_wins || {}, round: (m.round ?? 0) + 1, own } }, 30000);
+    sub: `you : enemy · ${team} side${own ? '' : ' · spectating'}`, cs: { team, st, hp, wins: m.round_wins || {}, round: (m.round ?? 0) + 1, own, clock } }, 30000);
 };
 const VMAPS = { Ascent: 'Ascent', Bonsai: 'Split', Triad: 'Haven', Duality: 'Bind', Port: 'Icebox', Foxtrot: 'Breeze', Canyon: 'Fracture', Pitt: 'Pearl', Jam: 'Lotus', Juliett: 'Sunset', Infinity: 'Abyss', Rook: 'Corrode', Range: 'The Range' };
 const findKey = (o, k) => o && typeof o === 'object' ? (k in o ? o[k] : Object.values(o).reduce((r, v) => r ?? findKey(v, k), undefined)) : undefined;

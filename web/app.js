@@ -1289,13 +1289,14 @@ const TIER_VP = { Select: 875, Deluxe: 1275, Premium: 1775, Exclusive: 2175, Ult
 const skinVP = (v, prices) => prices[v.b] || (TIER_VP[v.t] || 0) * (v.w === 'Melee' ? 2 : 1);
 // Collection: owned skins per weapon plus buddies, cards, sprays and titles, valued at store prices.
 const collectionView = (acc, m) => { const own = ownedSkins(acc, m), prices = lsJ('atPrices', {}); if (!own.size) return needLive(acc);
-  const by = {}; let total = 0, est = 0;
+  const by = {}; let total = 0, est = 0, free = 0;
   const base = [...new Map(Object.values(m).filter(v => own.has(v.s)).map(v => [v.s, v])).values()];
-  base.forEach(v => { (by[v.w] ??= []).push(v); const p = skinVP(v, prices); total += p; if (!prices[v.b] && p) est++; });
-  const items = lsJ('atItems:' + acc.toLowerCase(), {}), accs = Object.entries(items).map(([k, ids]) => [k, ids.length, ids.reduce((a, id) => a + (prices[id] || 0), 0)]);
+  // Battle pass, agent and free skins (no price, no tier) are left out of counts and worth.
+  base.forEach(v => { const p = skinVP(v, prices); if (!p) return void free++; (by[v.w] ??= []).push(v); total += p; if (!prices[v.b]) est++; });
+  const items = lsJ('atItems:' + acc.toLowerCase(), {}), accs = Object.entries(items).map(([k, ids]) => { const paid = ids.filter(id => prices[id]); return [k, paid.length, paid.reduce((a, id) => a + prices[id], 0)]; });
   const accVP = accs.reduce((a, x) => a + x[2], 0), all = total + accVP, money = v => vpFmt && v ? '≈ ' + vpFmt(v) : '';
-  return readouts([['Total worth', all.toLocaleString(), ' VP', money(all)], ['Skins', own.size.toLocaleString(), '', `${total.toLocaleString()} VP ${money(total)}`], ['Accessories', accs.reduce((a, x) => a + x[1], 0).toLocaleString(), '', `${accVP.toLocaleString()} VP ${money(accVP)}`], ['Weapons with skins', Object.keys(by).length + '']]) +
-    `<div class="hint" style="margin:8px 0">${accs.length ? accs.map(([k, n, v]) => `${n} ${k}${n === 1 ? '' : 's'}${v ? ` (${v.toLocaleString()} VP)` : ''}`).join(' · ') + '. ' : 'Open the shop once while signed in to count buddies, cards, sprays and titles. '}${est ? `${est} skins not in the store now are valued at their tier price.` : ''} Battle pass and free items count as 0.</div>` +
+  return readouts([['Total worth', all.toLocaleString(), ' VP', money(all)], ['Skins', (base.length - free).toLocaleString(), '', `${total.toLocaleString()} VP ${money(total)}`], ['Accessories', accs.reduce((a, x) => a + x[1], 0).toLocaleString(), '', `${accVP.toLocaleString()} VP ${money(accVP)}`], ['Weapons with skins', Object.keys(by).length + '']]) +
+    `<div class="hint" style="margin:8px 0">${accs.length ? accs.map(([k, n, v]) => `${n} bought ${k}${n === 1 ? '' : 's'}${v ? ` (${v.toLocaleString()} VP)` : ''}`).join(' · ') + '. ' : 'Open the shop once while signed in to count buddies, cards, sprays and titles. '}${est ? `${est} skins not in the store now are valued at their tier price.` : ''} Battle pass and free items are not counted${free ? ` (${free} skins)` : ''}.</div>` +
     Object.keys(by).sort().map(w => `<div class="sec"><span class="label">${esc(w)}</span><span class="dim">${by[w].length} · ${by[w].reduce((a, v) => a + skinVP(v, prices), 0).toLocaleString()} VP</span></div><div class="shop">${by[w].sort((a, b) => skinVP(b, prices) - skinVP(a, prices)).map(v => skinCard(m, v.b, skinVP(v, prices) || null, prices[v.b] ? '' : skinVP(v, prices) ? ' · est.' : '')).join('')}</div>`).join(''); };
 // Price list: every skin the store sells, with filter by name and weapon.
 const priceView = (acc, m) => { const prices = lsJ('atPrices', {}), own = ownedSkins(acc, m), w = new Set(wish().map(x => x.id));

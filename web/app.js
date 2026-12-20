@@ -1239,10 +1239,13 @@ const VP = '85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741';
 let skins;
 // Skin level uuid -> { n: name, i: image, c: rarity colour }.
 // Level uuid -> { n name, i icon, c tier color, t tier, s skin uuid, b base level uuid, w weapon }.
-const skinMap = () => (skins ??= asset('valskins3', 'https://valorant-api.com/v1/weapons', 'https://valorant-api.com/v1/weapons', async a => {
+const skinMap = () => (skins ??= asset('valskins4', 'https://valorant-api.com/v1/weapons', 'https://valorant-api.com/v1/weapons', async a => {
   const tiers = Object.fromEntries((await get('https://valorant-api.com/v1/contenttiers')).data.map(t => [t.uuid, t]));
-  return Object.fromEntries(a.data.flatMap(w => w.skins.flatMap(s => { const t = tiers[s.contentTierUuid];
-    return s.levels.map(l => [l.uuid, { n: s.displayName, i: l.displayIcon || s.displayIcon, c: t && '#' + t.highlightColor.slice(0, 6), t: t?.devName, s: s.uuid, b: s.levels[0].uuid, w: w.displayName }]); })));
+  // Battle pass and agent contract skins (p: 1): they have tiers too, so only the contract reward lists tell them apart.
+  const pass = new Set((await get('https://valorant-api.com/v1/contracts').catch(() => ({ data: [] }))).data.flatMap(k => (k.content?.chapters || []).flatMap(ch => [...ch.levels.map(l => l.reward), ...(ch.freeRewards || [])]))
+    .filter(r => r?.type === 'EquippableSkinLevel').map(r => r.uuid));
+  return Object.fromEntries(a.data.flatMap(w => w.skins.flatMap(s => { const t = tiers[s.contentTierUuid], p = s.levels.some(l => pass.has(l.uuid)) ? 1 : 0;
+    return s.levels.map(l => [l.uuid, { n: s.displayName, i: l.displayIcon || s.displayIcon, c: t && '#' + t.highlightColor.slice(0, 6), t: t?.devName, s: s.uuid, b: s.levels[0].uuid, w: w.displayName, p }]); })));
 }, () => (skins = null)));
 // Real money: Riot's API has no cash prices, so VP is priced from a pack you set per account (presets below), and
 // non-euro currencies convert to EUR at the ECB daily rate (frankfurter.dev, cached 12h).
@@ -1284,9 +1287,9 @@ const nightHtml = (acc, m, need = () => '') => { const n = lsJ('atNight:' + acc.
 const ownedSkins = (acc, m) => new Set(lsJ('atOwned:' + acc.toLowerCase(), []).map(id => m[id]?.s).filter(Boolean));
 const needLive = acc => `<div class="panel empty">Nothing saved for ${esc(acc)} yet. Sign in to it in the Riot Client and open the shop once.</div>`;
 // Skins no longer sold (old bundles) have no store price: valued at their tier's usual price, melee about double.
-// Battle pass, agent and free skins have no tier and stay 0. shortcut: fixed tier prices, update if Riot changes them.
+// Battle pass and agent contract skins (p) and free skins (no tier) stay 0. shortcut: fixed tier prices, update if Riot changes them.
 const TIER_VP = { Select: 875, Deluxe: 1275, Premium: 1775, Exclusive: 2175, Ultra: 2475 };
-const skinVP = (v, prices) => prices[v.b] || (TIER_VP[v.t] || 0) * (v.w === 'Melee' ? 2 : 1);
+const skinVP = (v, prices) => prices[v.b] || (v.p ? 0 : (TIER_VP[v.t] || 0) * (v.w === 'Melee' ? 2 : 1));
 // Collection: owned skins per weapon plus buddies, cards, sprays and titles, valued at store prices.
 const collectionView = (acc, m) => { const own = ownedSkins(acc, m), prices = lsJ('atPrices', {}); if (!own.size) return needLive(acc);
   const by = {}; let total = 0, est = 0, free = 0;

@@ -595,7 +595,8 @@ function gamePage(ctx, g, rawId, me) {
       ['deep', 'Round stats', g === 'valorant' ? roundPanel(all.filter(m => m.deep?.n).map(m => m.deep)) : ''],
       ['perf', 'Performance & form', `<div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Performance</span>${all !== d.matches ? `<span class="dim mono" style="font-size:11px">${Math.min(all.length, 300)} saved matches</span>` : ''}</div>${chart(series)}</div>
         <div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Form · last ${Math.min(d.matches.length, 20)}</span><span class="mono mut" style="font-size:12px">${d.matches.slice(0, 20).filter(m => m.res === 'W').length}W ${d.matches.slice(0, 20).filter(m => m.res === 'L').length}L</span></div>${formStrip(d.matches)}${formStats(d.matches)}</div></div>`],
-      ['rrday', 'RR per day', g === 'valorant' && me ? rrNext(d) + rrDays(d.rr) : ''],
+      ['rankplan', 'Rank goal', g === 'valorant' && me ? rankPlan(d) : ''],
+      ['rrday', 'RR per day', g === 'valorant' && me ? rrDays(d.rr) : ''],
       ['premier', 'Premier rating', g === 'cs2' ? premierView(all) : ''],
       ['accounts', 'All accounts', g === 'valorant' && me && valAccs().length > 1 ? accountsView() : ''],
       ['patch', 'Patch notes', g === 'deadlock' && me && all.length ? '<div id="dlp"></div>' : ''],
@@ -609,8 +610,6 @@ function gamePage(ctx, g, rawId, me) {
       ['arsenal', 'Agents', g === 'valorant' ? arsenal(all) : ''],
       ['weapons', 'Weapons', g === 'valorant' ? weaponPanel(all) : ''],
       ['clutch', 'Clutches', g === 'valorant' ? clutchPanel(all) : ''],
-      ['duo', 'Duo partners', g === 'valorant' && me ? '<div id="vduo"></div>' : ''],
-      ['rankplan', 'Rank goal', g === 'valorant' && me ? rankPlan(d) : ''],
       ['pool', 'Agent pool', g === 'valorant' ? agentPool(all) : ''],
       ['acts', 'Acts', g === 'valorant' ? actsView(d.acts) : ''],
       ['tiers', 'Hero tiers', g === 'deadlock' ? heroTiers(all) : ''],
@@ -618,7 +617,8 @@ function gamePage(ctx, g, rawId, me) {
       ['lanes', 'Lane matchups', g === 'deadlock' && d.matches.length ? '<div id="dll"></div>' : ''],
       ['inv', 'Inventory', g === 'cs2' && isApp ? '<div id="csinv"><div class="panel pad"><div class="skel" style="width:30%"></div></div></div>' : ''],
       ['matches', 'Matches', `<div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard</span></div>${matchTable(g, d.matches, statLabel[g])}`],
-      ['mates', 'Played with recently', d.mates?.length ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']];
+      ['duo', 'Duo partners', g === 'valorant' && me ? '<div id="vduo"></div>' : ''],
+      ['mates', 'Played with recently', d.mates?.length && !(g === 'valorant' && me) ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']];
     // Tabs keep the page short: each tab shows its own sections (still reorderable/hideable inside the tab).
     const tabs = GTABS.filter(([, , ids]) => ids.some(x => list.find(b => b[0] === x)?.[2])), cur = tabs.find(t => t[0] === sessionStorage.getItem('atTab:' + g)) || tabs[0];
     const accs = me && g === 'valorant' ? `<div class="seg accs" aria-label="Valorant account">${valAccs().map(n => `<button class="${n === S.valName ? 'on' : ''}" data-act="valacc" data-n="${esc(n)}" title="${esc(n)}">${esc(n.split('#')[0])}</button>`).join('')}<button data-act="valacc-new" title="Add an alt account">+ Add alt</button></div>` : '';
@@ -865,14 +865,6 @@ async function fillAccRanks(root) {
     const b = el.querySelector('b'); if (b && el.isConnected) b.innerHTML = rankImg(r) + esc(r);
   }));
 }
-// RR left to the next rank and about how many wins that is at your average gain (Immortal+ has no 100 RR steps).
-function rrNext(d) {
-  const i = tierIdx(d.rank), wins = (d.rr || []).filter(x => x.d > 0);
-  if (i < 0 || i >= tierIdx('Immortal 1') || d.rrIn == null) return '';
-  const need = 100 - d.rrIn, avg = wins.length ? sum(wins, x => x.d) / wins.length : 0;
-  return `<div class="panel pad rrnext"><div>${rankImg(d.rank)}<b>${esc(d.rank)}</b> <span class="mono">${d.rrIn} RR</span></div><div class="bar grow"><i style="width:${d.rrIn}%"></i></div>
-    <div><b class="mono">${need} RR</b> to ${rankImg(TIERS[i + 1])}${esc(TIERS[i + 1])}${avg ? ` <span class="dim">· about ${Math.ceil(need / avg)} win${Math.ceil(need / avg) === 1 ? '' : 's'} at +${Math.round(avg)} per win</span>` : ''}</div></div>`;
-}
 // Rank goal: wins needed to reach a picked rank at your usual RR per win (and losses as they come, at your usual loss).
 function rankPlan(d) {
   const i = tierIdx(d.rank), wins = (d.rr || []).filter(x => x.d > 0), losses = (d.rr || []).filter(x => x.d < 0);
@@ -882,8 +874,9 @@ function rankPlan(d) {
   const g = Math.min(goal, tierIdx('Immortal 1')), need = (g - i) * 100 - d.rrIn, w = wins.length ? sum(wins, x => x.d) / wins.length : 20, l = losses.length ? -sum(losses, x => x.d) / losses.length : 15;
   const wr = wins.length + losses.length >= 5 ? wins.length / (wins.length + losses.length) : 0.5, perGame = wr * w - (1 - wr) * l;
   const games = perGame > 0 ? Math.ceil(need / perGame) : null;
-  return `<div class="sec"><span class="label">Rank goal</span><span class="dim" style="font-size:12px">from your recent RR changes</span></div>
+  return `<div class="sec"><span class="label">Rank goal</span><span class="dim" style="font-size:12px">pick a rank · from your recent RR changes</span></div>
     <div class="panel pad rrnext"><div>${rankImg(d.rank)}<b>${esc(d.rank)}</b> <span class="mono">${d.rrIn} RR</span></div>
+      <div class="bar grow" title="${Math.round(100 - need / (g - i))}% of the way"><i style="width:${(100 - need / (g - i)).toFixed(1)}%"></i></div>
       <select class="in" data-act="rank-goal" aria-label="Target rank">${opts.map(t => `<option ${TIERS.indexOf(t) === g ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <div><b class="mono">${need.toLocaleString()} RR</b> to go · <b>${Math.ceil(need / w)} wins</b> in a row at +${Math.round(w)}${games ? ` <span class="dim">· about ${games} games at your ${Math.round(wr * 100)}% win rate (−${Math.round(l)} per loss)</span>` : ' <span class="l">· at your current win rate you lose RR on average</span>'}</div></div>`;
 }
@@ -953,7 +946,7 @@ async function dlPatches(all) {
     <div class="panel pad">${hits.length ? hits.map(p => `<div class="patch"><div class="row-flex" style="justify-content:space-between"><a href="${esc(p.u)}" target="_blank" rel="noopener"><b>${esc(p.t)}</b></a><span class="dim mono" style="font-size:12px">${new Date(p.d).toLocaleDateString()}</span></div><ul>${p.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`).join('') : '<span class="dim">No changes to your heroes in the latest posts.</span>'}</div>`;
 }
 
-const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rrday', 'rankplan', 'premier', 'accounts', 'patch', 'goals']], ['matches', 'Matches', ['matches', 'mates', 'duo']], ['stats', 'Stats', ['mappool', 'deep', 'clutch', 'skills', 'arsenal', 'weapons', 'pool', 'tiers', 'rankcmp', 'lanes', 'builds', 'maps']], ['inv', 'Inventory', ['inv']], ['all', 'All-time', ['records', 'acts', 'activity']]];
+const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rankplan', 'rrday', 'premier', 'accounts', 'patch', 'goals']], ['matches', 'Matches', ['matches', 'mates', 'duo']], ['stats', 'Stats', ['mappool', 'deep', 'clutch', 'skills', 'arsenal', 'weapons', 'pool', 'tiers', 'rankcmp', 'lanes', 'builds', 'maps']], ['inv', 'Inventory', ['inv']], ['all', 'All-time', ['records', 'acts', 'activity']]];
 // CS2 Premier veto help: best maps to pick and worst to ban by win rate (Premier matches, else all), 3+ games each.
 function mapPool(ms) {
   const prem = ms.filter(m => m.rank > 0), use = prem.length >= 10 ? prem : ms, by = {};

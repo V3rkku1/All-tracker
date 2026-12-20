@@ -471,8 +471,8 @@ html[data-theme=light] .ro,html[data-theme=light] .panel,html[data-theme=light] 
 .rp-buy .sb+.sb{margin-top:14px}
 
 /* All-time panel */
-.rec{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.tot{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}
+.rec{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.tot{display:grid;grid-template-columns:repeat(2,1fr);gap:18px;align-content:start}
 .tot div{display:flex;flex-direction:column;gap:2px}
 .tot b{font:700 30px/1.1 var(--round);letter-spacing:-.03em}
 .tot span{font-size:12.5px}.tot small{font-size:11.5px}

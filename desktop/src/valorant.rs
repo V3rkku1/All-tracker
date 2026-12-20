@@ -192,6 +192,21 @@ pub fn shop(region: &str) -> Result<Value, &'static str> {
     Ok(json!({ "account": c.riot_id, "skins": s["SkinsPanelLayout"], "night": s["BonusStore"], "bundles": s["FeaturedBundle"]["Bundles"], "wallet": wallet, "prices": prices, "owned": ids(SKIN_T), "items": items }))
 }
 
+/// Your party in the menus, from the local chat presences (they carry party id, name and level): no Riot web calls.
+fn party(local: &ureq::Agent, c: &Client) -> Option<Value> {
+    let pres = c.get(local, "/chat/v4/presences")?;
+    let ps: Vec<(&Value, Value)> = pres["presences"].as_array()?.iter().filter(|p| p["product"] == "valorant")
+        .filter_map(|p| Some((p, serde_json::from_slice(&base64::engine::general_purpose::STANDARD.decode(p["private"].as_str()?).ok()?).ok()?))).collect();
+    let pid = |v: &Value| v["partyId"].as_str().or(v["partyPresenceData"]["partyId"].as_str()).filter(|s| !s.is_empty()).map(String::from);
+    let mine = ps.iter().find(|(p, _)| p["puuid"] == c.puuid.as_str()).and_then(|(_, v)| pid(v))?;
+    let members: Vec<Value> = ps.iter().filter(|(_, v)| pid(v).as_deref() == Some(mine.as_str())).map(|(p, v)| {
+        let name = format!("{}#{}", p["game_name"].as_str().unwrap_or(""), p["game_tag"].as_str().unwrap_or(""));
+        json!({ "puuid": p["puuid"], "me": p["puuid"] == c.puuid.as_str(), "party": mine, "ally": true, "name": if name.len() > 1 { Some(name) } else { None },
+            "level": v["accountLevel"].as_i64().or(v["playerPresenceData"]["accountLevel"].as_i64()) })
+    }).collect();
+    (members.len() > 1).then(|| json!({ "state": "MENUS", "region": c.region, "players": members }))
+}
+
 /// Polls every 5s while Valorant runs (15s otherwise) and calls `send` with `valLive(presence, lobby)` (null when not in Valorant) on change, and `valMe(riotId, region)`.
 pub fn watch(send: impl Fn(String) + Send + 'static) {
     thread::spawn(move || {
@@ -212,6 +227,8 @@ pub fn watch(send: impl Fn(String) + Send + 'static) {
             if let (Some(c), true) = (&client, fails < 3 && (state == "PREGAME" || (state == "INGAME" && lob.is_null()))) {
                 if let Some(l) = lobby(&local, &web, c, &state, &mut mid, &mut names) { lob = l; fails = 0; } else { mid.clear(); fails += 1; }
             }
+            // In the menus: your party (2+ players), refreshed every poll as people join and leave.
+            if let (Some(c), "MENUS") = (&client, state.as_str()) { lob = party(&local, c).unwrap_or(Value::Null); }
             // Signed-in account, every poll: the page acts once per account and may not be loaded on the first send.
             if let Some(c) = client.as_ref().filter(|c| !c.riot_id.is_empty()) { send(format!("window.valMe&&valMe({},{})", json!(c.riot_id), json!(c.region))); }
             let now = format!("{},{}", pres.map_or("null".into(), |v| v.to_string()), lob);

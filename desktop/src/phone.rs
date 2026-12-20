@@ -17,7 +17,7 @@ const PAGE: &str = r##"<!doctype html><html data-theme="dark"><head><meta charse
 <style>body{display:block;min-width:0;padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));overflow:auto}body::before{display:none}
 .board .big.hp{display:none}.board:not(.callouts){grid-template-columns:repeat(3,1fr)!important}.board{gap:8px}
 .oled{--card:#000;--card2:#0a0a0a}.oled .big,.oled .chip,.oled .panel,.oled .mp,.oled .ph-wake{box-shadow:none;outline:1px solid #222;outline-offset:-1px}.oled .mp-bg{opacity:.25}.ph-top{flex-wrap:wrap}.ph-top span{flex-wrap:wrap;justify-content:flex-end}.ph-wake{white-space:nowrap}
-@media (orientation:portrait){.big2 .board:not(.callouts){grid-template-columns:repeat(2,1fr)!important}.big2 .board:not(.callouts) .v{font-size:30px}}
+@media (orientation:portrait){.board:not(.callouts) .v{font-size:clamp(20px,7.4vw,30px)}.board:not(.callouts) .big{padding-left:12px;padding-right:12px}.big2 .board:not(.callouts){grid-template-columns:repeat(2,1fr)!important}.big2 .board:not(.callouts) .v{font-size:30px}}
 @media (orientation:landscape) and (max-height:600px){body{display:grid;grid-template-columns:1fr 250px;gap:0 14px;align-items:start}.ph-top{grid-column:1/-1;margin-bottom:8px}
 .ph-wait{min-height:60vh}.live-b .big{font-size:24px}.board .v{font-size:22px}.callouts .v{font-size:34px}}
 .ph-wake{margin-left:8px;padding:4px 10px;border:0;border-radius:99px;background:var(--card);color:var(--txt);font:600 12px var(--sans)}.ph-wake.on{background:var(--green);color:#000}
@@ -31,8 +31,10 @@ const PAGE: &str = r##"<!doctype html><html data-theme="dark"><head><meta charse
 .mp-bar{height:4px;margin-top:14px;border-radius:2px;background:#fff3}.mp-bar i{display:block;height:100%;border-radius:2px;background:var(--txt);width:0}.mp-tm{display:flex;justify-content:space-between;font-size:11px;color:var(--mut);margin-top:4px;font-variant-numeric:tabular-nums}
 .mp-b{display:flex;justify-content:center;align-items:center;gap:22px;margin-top:6px}.mp-b button{display:grid;place-items:center;width:48px;height:48px;border:0;border-radius:50%;background:none;color:var(--txt)}.mp-b button:active{opacity:.5;transform:scale(.92)}
 .mp-b #mpg{width:60px;height:60px;background:var(--txt);color:#000}.mp-b svg{width:24px;height:24px;fill:currentColor}.mp.none .mp-bar,.mp.none .mp-tm,.mp.none .mp-bg{visibility:hidden}.mp.none img{opacity:.3}
-@media (orientation:landscape) and (max-height:600px){.mp{margin-top:0;position:sticky;top:8px}.mp{padding:12px}.mp-h img{width:52px;height:52px}.mp-b{gap:6px}.mp-b #mpg{width:52px;height:52px}}</style></head>
-<body><div class="ph-top"><b>All Tracker</b><span><i></i><em id="st" style="font-style:normal">Connecting…</em><button class="ph-wake" id="oled" aria-label="Pure black">OLED</button><button class="ph-wake" id="size" aria-label="Text size">Aa</button><button class="ph-wake" id="wake">☀ Stay awake</button></span></div><div id="v"></div>
+@media (orientation:landscape) and (max-height:600px){.mp{margin-top:0;position:sticky;top:8px}.mp{padding:12px}.mp-h img{width:52px;height:52px}.mp-b{gap:6px}.mp-b #mpg{width:52px;height:52px}}.ph-tabs{display:flex;gap:4px;padding:3px;margin-bottom:14px;border-radius:12px;background:var(--card)}.ph-tabs button{flex:1;padding:8px;border:0;border-radius:9px;background:none;color:var(--mut);font:600 13px var(--sans)}.ph-tabs button.on{background:var(--card2);color:var(--txt)}
+.t-live .ph-last,.t-live .mp,.t-last .ph-live,.t-last .mp,.t-music #v{display:none}.t-music .mp{margin-top:0}
+@media (orientation:landscape) and (max-height:600px){.ph-tabs{grid-column:1/-1;margin-bottom:10px}.ph-tabs [data-t=music]{display:none}.t-live .mp,.t-last .mp{display:block}.t-music #v{display:block}.t-music .ph-last{display:none}.mp{margin-top:0}}</style></head>
+<body><div class="ph-top"><b>All Tracker</b><span><i></i><em id="st" style="font-style:normal">Connecting…</em><button class="ph-wake" id="oled" aria-label="Pure black">OLED</button><button class="ph-wake" id="size" aria-label="Text size">Aa</button><button class="ph-wake" id="wake">☀ Stay awake</button></span></div><div class="ph-tabs"><button data-t="live">Live</button><button data-t="music">Music</button><button data-t="last">Last match</button></div><div id="v"></div>
 <div class="mp none" id="mp"><div class="mp-bg"></div><div class="mp-h"><img id="mpa" alt=""><div><em id="mpx">Music</em><b id="mpt">Nothing playing</b><span id="mpr">Play something on the PC</span></div></div>
 <div class="mp-bar"><i id="mpb"></i></div><div class="mp-tm"><span id="mpp">0:00</span><span id="mpd">0:00</span></div>
 <div class="mp-b"><button data-a="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button><button data-a="toggle" id="mpg" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path id="mpi" d="M7 4v16l13-8z"/></svg></button><button data-a="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button></div></div><script>
@@ -53,11 +55,14 @@ document.getElementById('oled').onclick = () => { localStorage.oled = localStora
 document.getElementById('size').onclick = () => { localStorage.size = ((+localStorage.size || 0) + 1) % SIZES.length; look(); }; look();
 // Round/bomb countdowns carry the PC's end time; X-Now gives the PC clock so a phone clock that is off doesn't matter.
 let skew = 0; setInterval(() => document.querySelectorAll('[data-end]').forEach(e => { const t = Math.max(0, Math.ceil((e.dataset.end - Date.now() - skew) / 1000)); e.textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }), 250);
+// Tabs: Live / Music / Last match, remembered on this phone.
+const tabs = document.querySelector('.ph-tabs'), tab = t => { document.body.classList.remove('t-live', 't-music', 't-last'); document.body.classList.add('t-' + t); tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); localStorage.tab = t; };
+tabs.onclick = e => e.target.dataset.t && tab(e.target.dataset.t); tab(localStorage.tab || 'live');
 const k = new URLSearchParams(location.search).get('k'), v = document.getElementById('v'), st = document.getElementById('st');
 const wait = '<div class="ph-wait"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><b>Waiting for a match</b><div>Start CS2, Valorant or Deadlock. This page updates by itself.</div></div>';
 let last = null;
 const tick = () => fetch('/live?k=' + encodeURIComponent(k)).then(r => { if (!r.ok) throw 0; skew = +r.headers.get('X-Now') - Date.now() || 0; return r.text(); })
-  .then(h => { document.body.classList.remove('off'); st.textContent = 'Connected'; h = h || wait; if (h !== last) v.innerHTML = last = h; })
+  .then(h => { document.body.classList.remove('off'); st.textContent = 'Connected'; if (h !== last) { v.innerHTML = last = h; const lv = v.querySelector('.ph-live'); if (lv && !lv.innerHTML.trim()) lv.innerHTML = wait; else if (!lv && !h) v.innerHTML = wait; } })
   .catch(() => { document.body.classList.add('off'); st.textContent = 'PC not reachable'; });
 // Music player: polls the PC, runs the progress bar locally between polls.
 const $m = id => document.getElementById(id), mp = $m('mp'), fmt = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
@@ -69,12 +74,12 @@ const music = () => fetch('/media?k=' + encodeURIComponent(k)).then(r => r.json(
   m = d && d.title ? d : null; mAt = Date.now(); mp.classList.toggle('none', !m);
   $m('mpt').textContent = m ? m.title : 'Nothing playing'; $m('mpr').textContent = m ? [m.artist, m.album].filter(Boolean).join(' · ') : 'Play something on the PC'; $m('mpx').textContent = m?.app || 'Music';
   const a = m ? '/art?k=' + encodeURIComponent(k) + '&t=' + encodeURIComponent(m.title + m.artist) : '';
-  if (a !== art) { art = a; $m('mpa').src = a || 'data:,'; mp.firstChild.style.backgroundImage = a ? 'url("' + a + '")' : ''; }
+  if (a !== art) { art = a; $m('mpa').src = a || NOART; mp.firstChild.style.backgroundImage = a ? 'url("' + a + '")' : ''; }
   if (!m) $m('mpi').setAttribute('d', 'M7 4v16l13-8z'); draw(); }).catch(() => {});
 mp.onclick = e => { const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.a === 'toggle' && m) { m.pos += m.playing ? (Date.now() - mAt) / 1000 : 0; mAt = Date.now(); m.playing = !m.playing; draw(); }
   fetch('/act?a=' + b.dataset.a + '&k=' + encodeURIComponent(k), { method: 'POST' }).then(r => r.text()).then(t => { if (t !== 'ok') $m('mpr').textContent = t; setTimeout(music, 500); }); };
-$m('mpa').onerror = function () { this.removeAttribute('src'); };
+const NOART = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; $m('mpa').onerror = function () { this.src = NOART; }; // no cover: empty tile, not a broken image
 tick(); music(); setInterval(tick, 2000); setInterval(music, 2000); setInterval(draw, 500);
 </script></body></html>"##;
 

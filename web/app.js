@@ -1751,13 +1751,25 @@ const phoneBox = () => {
       <div class="row-flex"><span class="mono phone-url">${esc(phoneUrl || '…')}</span><button class="btn" data-act="phone-copy">${icon('share')} Copy link</button></div>
       <span class="hint">Only devices with this link see it, and only the live card is shared. The link changes when the app restarts.</span></div>`;
 };
+// Phone "Last match" tab: your newest saved match of any game, and today's games for that game.
+function phoneLastMatch() {
+  const [g, m] = Object.keys(GAMES).map(g => [g, hist(g)[0]]).filter(x => x[1]).sort((a, b) => b[1].t - a[1].t)[0] || [];
+  if (!m) return '<div class="ph-last"><div class="ph-wait"><b>No saved matches yet</b><div>Play a match and it shows up here.</div></div></div>';
+  const res = m.res === 'W' ? 'Win' : m.res === 'L' ? 'Loss' : 'Draw';
+  return `<div class="ph-last"><div class="live-card" data-g="${g}"><div class="live-h">Last match · ${esc(GAMES[g].name)} · ${ago(m.t)}</div><div class="live-b"><span class="big">${esc(m.title)}</span><span class="big ${m.res === 'W' ? 'w' : m.res === 'L' ? 'l' : ''}">${res} ${esc(m.score || '')}</span></div></div>
+    <div class="board" style="margin-top:12px"><div class="big"><div class="k">K / D / A</div><div class="v">${m.k ?? '—'}<small>/${m.d ?? '—'}/${m.a ?? '—'}</small></div><div class="dim" style="font-size:12px">${m.k != null ? kd(m.k, m.d) + ' K/D' : ''}</div></div>
+      <div class="big"><div class="k">${esc(statLabel[g])}</div><div class="v">${esc(m.stat ?? '—')}</div><div class="dim" style="font-size:12px">${esc(m.sub || '')}</div></div>
+      ${m.rank ? `<div class="big"><div class="k">Rating after</div><div class="v">${Number(m.rank).toLocaleString()}</div><div class="dim" style="font-size:12px">Premier</div></div>` : ''}</div>
+    <div class="charts bd" style="--g:1;margin-top:16px">${liveSession(g)}</div></div>`;
+}
 async function phoneSync() {
   if (!isApp || (!S.phone && phoneLast === 'off')) return;
   if (!S.phone) { phoneLast = 'off'; return api('/phone', { on: false }).catch(() => {}); }
   const g = liveGame(), d = g && live[g], el = document.createElement('div');
-  if (d) { el.innerHTML = `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}<div class="charts bd" style="--g:1;margin-top:16px">${liveSession(g)}</div>`; if (d.vplayers) {
+  el.innerHTML = '<div class="ph-live"></div>' + phoneLastMatch(); const lv = el.firstChild;
+  if (d) { lv.innerHTML = `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}<div class="charts bd" style="--g:1;margin-top:16px">${liveSession(g)}</div>`; if (d.vplayers) {
     // Ranks per lobby once: a new lobby (or new picks) re-asks, the score ticking doesn't.
-    const k = JSON.stringify(d.vplayers), lob = el.querySelector('.vlob');
+    const k = JSON.stringify(d.vplayers), lob = lv.querySelector('.vlob');
     if (phoneLob.k === k) lob?.replaceWith(...Object.assign(document.createElement('div'), { innerHTML: phoneLob.h }).children);
     else { await valRanks(d.vreg, el); phoneLob = { k, h: (el.querySelector('.smurf-sum')?.outerHTML || '') + (el.querySelector('.vlob')?.outerHTML || '') }; }
   } }
@@ -1836,7 +1848,7 @@ function discordSync(force) {
 }
 function setLive(g, data, ttl) {
   if (data && !live[g]) liveStart[g] = Date.now();
-  if (data && !live[g] && S.autoLive && location.hash !== '#/live') go('#/live'); // match just started: Live is ready when you alt-tab
+  if (data && !live[g] && !data.menu && S.autoLive && location.hash !== '#/live') go('#/live'); // match just started: Live is ready when you alt-tab
   data ? (live[g] = data, liveAt[g] = Date.now()) : delete live[g];
   clearTimeout(liveT[g]);
   if (data && ttl) liveT[g] = setTimeout(() => setLive(g), ttl);
@@ -1863,7 +1875,7 @@ function livePaint() {
   const el = view(), g = liveGame(), d = g && live[g];
   head(g ? 'Live · ' + GAMES[g].name : 'Live', [['All Tracker'], ['Live']], g ? GAMES[g].c : 'var(--green)');
   el.innerHTML = d ? `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}
-      <div class="charts bd" style="--g:2;margin-top:22px">${liveRecord(g, d.title)}${liveSession(g)}</div>${playPanel()}`
+      <div class="charts bd" style="--g:${d.menu ? 1 : 2};margin-top:22px">${d.menu ? '' : liveRecord(g, d.title)}${liveSession(g)}</div>${playPanel()}`
     : `<div class="sec" style="margin-top:0"><span class="label">Not in a match</span><span class="dim" style="font-size:12px">live data appears here by itself when a match starts</span></div>
       <div class="ov">${Object.keys(GAMES).map(x => liveIdle(x)).join('')}</div>${isApp ? `<div class="row-flex" style="margin-top:14px"><a class="btn" href="#/tools/phone">${icon('share')} ${S.phone ? 'Phone view is on' : 'Show live data on your phone'}</a><span class="hint">No second monitor? Scan a QR code and follow the match on your phone.</span></div>` : ''}${playPanel()}`;
   if (g === 'valorant') valRanks(live.valorant.vreg, el);
@@ -1941,7 +1953,7 @@ const CS_PH = { freezetime: 'Buy time', live: 'Round', bomb: 'Bomb planted', def
 // Countdowns render as <b data-end=ms>; one timer updates them (the phone page runs the same loop, with the PC's clock).
 const clockTxt = ms => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
 setInterval(() => document.querySelectorAll('[data-end]').forEach(e => (e.textContent = clockTxt(e.dataset.end - Date.now()))), 250);
-function csLive({ team, st, hp, wins, round, own, clock }) {
+function csLive({ team, st, hp, wins, round, own, clock, spec }) {
   // Sides swap after round 12 (MR12), then every 3 rounds in overtime.
   const swaps = r => [12, 24, ...Array.from({ length: 10 }, (_, i) => 27 + 3 * i)].filter(p => r <= p && p < round).length, side = r => swaps(r) % 2 ? (team === 'CT' ? 'T' : 'CT') : team;
   const rs = Object.entries(wins).map(([r, v]) => ({ r: +r, ct: v.startsWith('ct'), why: CS_END[Object.keys(CS_END).find(k => v.includes(k))] || '' })).sort((a, b) => a.r - b.r);
@@ -1950,6 +1962,7 @@ function csLive({ team, st, hp, wins, round, own, clock }) {
   return `<div class="board callouts" style="margin-top:22px">
       <div class="big${bomb ? ' bomb' : ''}"><div class="k">${esc(CS_PH[clock?.ph] || 'Round timer')}</div><div class="v mono">${clock ? `<b data-end="${clock.end}">${clockTxt(clock.end - Date.now())}</b>` : '—'}</div><div class="dim" style="font-size:12px">${clock ? `round ${round}` : 'needs CS2 restarted once after this update'}</div></div>
       <div class="big"><div class="k">Enemy buy · guess</div><div class="v" style="font-size:26px">${esc(eb[0])}</div><div class="dim" style="font-size:12px">${esc(eb[1])}</div></div></div>
+    ${spec ? `<div class="hint" style="margin-top:12px">Spectating <b>${esc(spec.name || 'teammate')}</b> · ${specRank[spec.sid] ? [specRank[spec.sid].pr && 'Premier ' + specRank[spec.sid].pr.toLocaleString(), specRank[spec.sid].fl && 'Faceit lvl ' + specRank[spec.sid].fl, specRank[spec.sid].fe && specRank[spec.sid].fe + ' elo'].filter(Boolean).join(' · ') || 'no Leetify rank' : 'loading rank…'}</div>` : ''}
     <div class="board" style="margin-top:12px">
       <div class="big"><div class="k">K / D / A</div><div class="v">${st.kills ?? 0}<small>/${st.deaths ?? 0}/${st.assists ?? 0}</small></div><div class="row-flex"><span class="delta ${kdv >= 1 ? 'w' : 'l'}">${kdv.toFixed(2)} K/D</span><span class="dim">${st.mvps ?? 0} MVP · score ${st.score ?? 0}</span></div></div>
       <div class="big hp"><div class="k">Health</div><div class="v">${hp.health ?? '—'}<small>HP</small></div>${bar(hp.health ?? 0, 100, (hp.health ?? 0) > 40 ? 'var(--win)' : 'var(--loss)')}<div class="dim" style="font-size:12px">${hp.armor ?? 0} armor${hp.helmet ? ' + helmet' : ''}${hp.flashed ? ' · flashed' : ''}${own ? '' : ' · you are dead (spectating)'}</div></div>
@@ -1976,12 +1989,12 @@ function valLobby(d) {
     return `<tr data-puuid="${esc(p.puuid)}" class="${p.me ? 'me' : ''}${p.name ? ' click' : ''}"${p.name ? ` data-href="#/p/valorant/${encodeURIComponent(p.name)}" title="Look up ${esc(p.name)}"` : ''}>
       <td class="main">${p.agent ? `<img class="pav${picking ? ' picking' : ''}" src="https://media.valorant-api.com/agents/${esc(p.agent)}/displayicon.png" alt="" loading="lazy">` : '<span class="pav"></span>'}${pn(p) ? `<span class="party p${pn(p) % 4}" title="Party ${pn(p)}: queued together">${pn(p)}</span>` : ''}${esc(p.name || ag || 'Hidden')}${p.me ? ' <span class="tag">you</span>' : metTag(met[p.puuid])}<span class="dim">${!p.name ? ' · streamer mode' : ag ? ' · ' + esc(ag) : ''}${picking ? ' · picking' : ''}</span></td>
       <td class="r mono" data-c="Level">${p.level ?? '—'}</td><td class="r mono" data-c="Rank">—</td><td class="r mono" data-c="Peak">—</td><td class="r mono" data-c="K/D">—</td></tr>`; };
-  const team = (n, ps) => ps.length ? `<div class="panel tbl-wrap" data-team="${n === 'Your team' ? 'ally' : 'enemy'}"><table class="tbl"><thead><tr><th>${n}</th><th class="r">Level</th><th class="r">Rank</th><th class="r">Peak</th><th class="r" title="last 10 competitive">K/D</th></tr></thead><tbody>${ps.map(row).join('')}</tbody></table></div>` : '';
+  const team = (n, ps) => ps.length ? `<div class="panel tbl-wrap" data-team="${n === 'Enemy team' ? 'enemy' : 'ally'}"><table class="tbl"><thead><tr><th>${n}</th><th class="r">Level</th><th class="r">Rank</th><th class="r">Peak</th><th class="r" title="last 10 competitive">K/D</th></tr></thead><tbody>${ps.map(row).join('')}</tbody></table></div>` : '';
   const a = d.vplayers.filter(p => p.ally), e = d.vplayers.filter(p => !p.ally);
-  return `<div class="charts bd vlob" style="--g:${e.length ? 2 : 1}">${team('Your team', a)}${team('Enemy team', e)}</div>`;
+  return `<div class="charts bd vlob" style="--g:${e.length ? 2 : 1}">${team(d.vstate === 'MENUS' ? 'Your party' : 'Your team', a)}${team('Enemy team', e)}</div>`;
 }
 let gameOver = false;
-let gsiMe = {}, quiet = false, gsiAt = 0, valOn = false;
+let specRank = {}, gsiMe = {}, quiet = false, gsiAt = 0, valOn = false;
 // Music pauses while you're alive in a live round, resumes on death, round end or leaving the match.
 const music = q => { q = !!(q && S.musicDead); if (isApp && q !== quiet) { quiet = q; api('/media', q ? 'pause' : 'play').catch(() => {}); } musicState(); };
 // Desktop app: tracker sites open in a native view below this bar (shortcut: no in-site back/forward, add if asked).
@@ -2000,11 +2013,14 @@ window.gsi = d => {
   // When you're dead GSI reports the player you spectate: keep your own last numbers.
   const own = d.player && (!d.provider?.steamid || d.player.steamid === d.provider.steamid);
   if (own) gsiMe = { team: d.player.team, st: d.player.match_stats || {}, hp: d.player.state || {} };
+  // GSI only shows other players while you spectate them (dead or watching): then their Premier / Faceit from Leetify.
+  const spec = !own && d.player?.steamid ? { sid: d.player.steamid, name: d.player.name } : null;
+  if (spec && !(spec.sid in specRank)) { specRank[spec.sid] = null; fetchC('lr:' + spec.sid, () => get(`${LEET}/v3/profile?steam64_id=${spec.sid}`, { Authorization: 'Bearer ' + key('cs2') }).then(p => ({ pr: p.ranks?.premier, fe: p.ranks?.faceit_elo, fl: p.ranks?.faceit })), 21600).catch(() => ({})).then(r => { specRank[spec.sid] = r; paintLive(); }); }
   const pc = d.phase_countdowns, clock = pc && { ph: pc.phase, end: Date.now() + parseFloat(pc.phase_ends_in) * 1000 };
   music(own && m.phase === 'live' && d.round?.phase !== 'over' && d.player.state?.health > 0);
   const { team = 'CT', st = {}, hp = {} } = gsiMe, ct = m.team_ct?.score ?? 0, t = m.team_t?.score ?? 0, [us, them] = team === 'T' ? [t, ct] : [ct, t];
   setLive('cs2', { tag: `${m.mode} · round ${(m.round ?? 0) + 1}`, title: (m.name || '').replace(/^de_/, ''), big: `${us} : ${them}`,
-    sub: `you : enemy · ${team} side${own ? '' : ' · spectating'}`, cs: { team, st, hp, wins: m.round_wins || {}, round: (m.round ?? 0) + 1, own, clock } }, 30000);
+    sub: `you : enemy · ${team} side${own ? '' : ' · spectating'}`, cs: { team, st, hp, wins: m.round_wins || {}, round: (m.round ?? 0) + 1, own, clock, spec } }, 30000);
 };
 const VMAPS = { Ascent: 'Ascent', Bonsai: 'Split', Triad: 'Haven', Duality: 'Bind', Port: 'Icebox', Foxtrot: 'Breeze', Canyon: 'Fracture', Pitt: 'Pearl', Jam: 'Lotus', Juliett: 'Sunset', Infinity: 'Abyss', Rook: 'Corrode', Range: 'The Range' };
 const findKey = (o, k) => o && typeof o === 'object' ? (k in o ? o[k] : Object.values(o).reduce((r, v) => r ?? findKey(v, k), undefined)) : undefined;
@@ -2030,13 +2046,22 @@ window.valLive = (d, lob) => {
   const state = findKey(d, 'sessionLoopState'), inGame = state === 'INGAME';
   if (valWasIn && !inGame) setTimeout(() => refreshAll(), 60000);
   valWasIn = inGame;
-  if (!d || !state || state === 'MENUS') return setLive('valorant');
+  if (!d || !state) return setLive('valorant');
+  // Menus: your party's ranks before you queue (2+ players), without jumping to the Live page.
+  if (state === 'MENUS') return lob?.players?.length > 1 ? setLive('valorant', { menu: true, tag: 'menus · party', title: 'Your party', big: `${lob.players.length}-stack`, sub: 'ranks and recent K/D before you queue', vplayers: lob.players, vstate: 'MENUS', vreg: lob.region }) : setLive('valorant');
   const mapId = String(findKey(d, 'matchMap') || '').split('/').pop(), map = VMAPS[mapId] || '';
   // Agent select: your best agents on this map from saved matches, and lineup videos for the agent you're on.
   const mine = lob?.players?.find(p => p.me), myAg = VAG?.[String(mine?.agent).toLowerCase()];
-  const extra = state === 'PREGAME' ? { note: agentTip(map), links: myAg && map ? [[`${myAg} lineups on ${map}`, `https://www.youtube.com/results?search_query=${encodeURIComponent(`${myAg} ${map} lineups valorant`)}`]] : [] } : {};
+  const rt = findKey(d, 'queueId') === 'competitive' ? rrTip() : '';
+  const extra = state === 'PREGAME' ? { note: [agentTip(map), rt].filter(Boolean).join(' · '), links: myAg && map ? [[`${myAg} lineups on ${map}`, `https://www.youtube.com/results?search_query=${encodeURIComponent(`${myAg} ${map} lineups valorant`)}`]] : [] } : {};
   setLive('valorant', { ...extra, tag: `${findKey(d, 'queueId') || 'custom'} · ${state === 'PREGAME' ? 'agent select' : 'in game'}`, title: VMAPS[mapId] || mapId || 'Loading',
-    big: inGame ? `${findKey(d, 'partyOwnerMatchScoreAllyTeam') ?? 0} : ${findKey(d, 'partyOwnerMatchScoreEnemyTeam') ?? 0}` : '—', sub: inGame ? 'round score · you : enemy' : 'enemy team shows when the match starts', vplayers: lob?.players, vstate: lob?.state, vreg: lob?.region });
+    big: inGame ? `${findKey(d, 'partyOwnerMatchScoreAllyTeam') ?? 0} : ${findKey(d, 'partyOwnerMatchScoreEnemyTeam') ?? 0}` : '—', sub: inGame ? 'round score · you : enemy' : 'enemy team shows when the match starts', vplayers: lob?.players, vstate: lob?.state, vreg: lob?.region, ...(inGame && rt ? { note: rt } : {}) });
+};
+// Likely RR for this match from your last 10 wins and losses (Riot shows it only after the game).
+const rrTip = () => {
+  const rr = cget(`prof:valorant:${myId('valorant')}`)?.data?.rr || [], avg = a => Math.round(sum(a, x => Math.abs(x.d)) / a.length);
+  const w = rr.filter(x => x.d > 0).slice(0, 10), l = rr.filter(x => x.d < 0).slice(0, 10);
+  return w.length && l.length ? `Win ≈ +${avg(w)} RR · loss ≈ −${avg(l)} RR` : '';
 };
 const agentTip = map => {
   const by = {}, ms = hist('valorant').filter(m => m.title?.startsWith(map + ' · '));

@@ -1270,6 +1270,7 @@ const lsJ = (k, d) => JSON.parse(localStorage.getItem(k) || 'null') ?? d;
 const keepExtra = d => { const a = d.account.toLowerCase(), n = d.night?.BonusStoreOffers;
   if (d.prices && Object.keys(d.prices).length) localStorage.setItem('atPrices', JSON.stringify(d.prices));
   if (d.owned?.length) localStorage.setItem('atOwned:' + a, JSON.stringify(d.owned));
+  if (d.items) localStorage.setItem('atItems:' + a, JSON.stringify(d.items));
   if (!n?.length) return;
   const old = lsJ('atNight:' + a), o = n.map(x => [x.Offer?.Rewards?.[0]?.ItemID, x.DiscountCosts?.[VP], x.Offer?.Cost?.[VP], x.DiscountPercent]);
   localStorage.setItem('atNight:' + a, JSON.stringify({ end: Date.now() + d.night.BonusStoreRemainingDurationInSeconds * 1000, o }));
@@ -1282,13 +1283,20 @@ const nightHtml = (acc, m, need = () => '') => { const n = lsJ('atNight:' + acc.
     <div class="shop">${n.o.map(([id, p, base, pct]) => skinCard(m, id, p, ` · <s>${(base ?? 0).toLocaleString()}</s> −${pct}%` + need(p))).join('')}</div>`; };
 const ownedSkins = (acc, m) => new Set(lsJ('atOwned:' + acc.toLowerCase(), []).map(id => m[id]?.s).filter(Boolean));
 const needLive = acc => `<div class="panel empty">Nothing saved for ${esc(acc)} yet. Sign in to it in the Riot Client and open the shop once.</div>`;
-// Collection: owned skins per weapon, valued at today's store prices.
+// Skins no longer sold (old bundles) have no store price: valued at their tier's usual price, melee about double.
+// Battle pass, agent and free skins have no tier and stay 0. shortcut: fixed tier prices, update if Riot changes them.
+const TIER_VP = { Select: 875, Deluxe: 1275, Premium: 1775, Exclusive: 2175, Ultra: 2475 };
+const skinVP = (v, prices) => prices[v.b] || (TIER_VP[v.t] || 0) * (v.w === 'Melee' ? 2 : 1);
+// Collection: owned skins per weapon plus buddies, cards, sprays and titles, valued at store prices.
 const collectionView = (acc, m) => { const own = ownedSkins(acc, m), prices = lsJ('atPrices', {}); if (!own.size) return needLive(acc);
-  const by = {}; let total = 0;
+  const by = {}; let total = 0, est = 0;
   const base = [...new Map(Object.values(m).filter(v => own.has(v.s)).map(v => [v.s, v])).values()];
-  base.forEach(v => { (by[v.w] ??= []).push(v); total += prices[v.b] || 0; });
-  return readouts([['Skins owned', own.size.toLocaleString()], ['Store value', total.toLocaleString(), ' VP', vpFmt ? '≈ ' + vpFmt(total) : ''], ['Weapons with skins', Object.keys(by).length + '']]) +
-    Object.keys(by).sort().map(w => `<div class="sec"><span class="label">${esc(w)}</span><span class="dim">${by[w].length}</span></div><div class="shop">${by[w].sort((a, b) => (prices[b.b] || 0) - (prices[a.b] || 0)).map(v => skinCard(m, v.b, prices[v.b])).join('')}</div>`).join(''); };
+  base.forEach(v => { (by[v.w] ??= []).push(v); const p = skinVP(v, prices); total += p; if (!prices[v.b] && p) est++; });
+  const items = lsJ('atItems:' + acc.toLowerCase(), {}), accs = Object.entries(items).map(([k, ids]) => [k, ids.length, ids.reduce((a, id) => a + (prices[id] || 0), 0)]);
+  const accVP = accs.reduce((a, x) => a + x[2], 0), all = total + accVP, money = v => vpFmt && v ? '≈ ' + vpFmt(v) : '';
+  return readouts([['Total worth', all.toLocaleString(), ' VP', money(all)], ['Skins', own.size.toLocaleString(), '', `${total.toLocaleString()} VP ${money(total)}`], ['Accessories', accs.reduce((a, x) => a + x[1], 0).toLocaleString(), '', `${accVP.toLocaleString()} VP ${money(accVP)}`], ['Weapons with skins', Object.keys(by).length + '']]) +
+    `<div class="hint" style="margin:8px 0">${accs.length ? accs.map(([k, n, v]) => `${n} ${k}${n === 1 ? '' : 's'}${v ? ` (${v.toLocaleString()} VP)` : ''}`).join(' · ') + '. ' : 'Open the shop once while signed in to count buddies, cards, sprays and titles. '}${est ? `${est} skins not in the store now are valued at their tier price.` : ''} Battle pass and free items count as 0.</div>` +
+    Object.keys(by).sort().map(w => `<div class="sec"><span class="label">${esc(w)}</span><span class="dim">${by[w].length} · ${by[w].reduce((a, v) => a + skinVP(v, prices), 0).toLocaleString()} VP</span></div><div class="shop">${by[w].sort((a, b) => skinVP(b, prices) - skinVP(a, prices)).map(v => skinCard(m, v.b, skinVP(v, prices) || null, prices[v.b] ? '' : skinVP(v, prices) ? ' · est.' : '')).join('')}</div>`).join(''); };
 // Price list: every skin the store sells, with filter by name and weapon.
 const priceView = (acc, m) => { const prices = lsJ('atPrices', {}), own = ownedSkins(acc, m), w = new Set(wish().map(x => x.id));
   const rows = Object.entries(prices).filter(([id, p]) => m[id] && p).map(([id, p]) => ({ p, ...m[id] })).sort((a, b) => b.p - a.p || a.n.localeCompare(b.n));
@@ -1349,12 +1357,13 @@ async function riotPaint() {
 }
 document.addEventListener('toggle', e => e.target.id === 'riotPop' && e.newState === 'open' && riotPaint(), true);
 document.addEventListener('change', e => { const n = e.target.dataset?.nick; if (n == null) return; S.riotNick = { ...S.riotNick, [n.toLowerCase()]: e.target.value.trim() }; saveS(); riotPaint(); });
-let shopLast; // last store answer for 60s: tab switches and wishlist stars don't re-ask Riot
+let shopLast; // last store answer for 10 min (Refresh clears it): tab switches and wishlist stars don't re-ask Riot
 async function shopPage(ctx, pick, sub = '') {
   head('Valorant shop', [['Library'], ['Valorant shop']], 'var(--valorant)');
   if (!isApp) return (view().innerHTML = '<div class="panel empty">The shop checker needs the All Tracker PC app (it uses your signed-in Riot Client).</div>');
-  view().innerHTML = '<div class="panel pad"><div class="skel" style="width:30%"></div></div>';
-  const [d, m] = await Promise.all([(shopLast && Date.now() - shopLast.t < 6e4 ? Promise.resolve(shopLast.d) : api('/valshop', S.valRegion).then(d => ((shopLast = { t: Date.now(), d }), d))).catch(e => ({ err: e.message })), skinMap(), riotLoad()]);
+  const fresh = shopLast && Date.now() - shopLast.t < 6e5;
+  if (!fresh) view().innerHTML = '<div class="panel pad"><div class="skel" style="width:30%"></div></div>';
+  const [d, m] = await Promise.all([(fresh ? Promise.resolve(shopLast.d) : api('/valshop', S.valRegion).then(d => ((shopLast = { t: Date.now(), d }), d))).catch(e => ({ err: e.message })), skinMap(), riotLoad()]);
   if (!ctx.alive()) return;
   if (!d.err) keepExtra(d);
   // Accounts: tracked ones plus any with a saved shop. Only the one signed in to the Riot Client has a live shop.
@@ -1784,6 +1793,7 @@ function checkNew(g, d) {
   seen[g] = m.id; localStorage.setItem('atSeen', JSON.stringify(seen));
 }
 async function refreshAll(quiet = true) {
+  if (!quiet) shopLast = null;
   const b = $('#refreshBtn'); b.classList.add('spin');
   const ks = Object.keys(GAMES).filter(ready).map(g => [g, `prof:${g}:${myId(g)}`]), snap = () => ks.map(([, k]) => JSON.stringify(cget(k)?.data)).join();
   const before = snap();

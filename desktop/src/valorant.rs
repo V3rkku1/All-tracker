@@ -140,6 +140,8 @@ fn local_agent() -> ureq::Agent {
 /// Today's daily shop and night market of the account signed in to the Riot Client. Valorant need not run:
 /// without it, region comes from the app's settings and the client version from valorant-api.com.
 const SKIN_T: &str = "e7c63390-eda7-46e0-bb7a-a6abdacd2433";
+// Accessory entitlement types (same ids as ACC_T in app.js).
+const ACC_T: [(&str, &str); 4] = [("dd3bf334-87f3-40bd-b043-682a57a8dc3a", "buddy"), ("3f296c07-64c3-494c-923b-fe692a4fa1bd", "card"), ("d5f120f8-ff8c-4aac-92ea-f2b5acbe9475", "spray"), ("de7caa6b-adf7-4588-bbd1-143831e786c6", "title")];
 const VP: &str = "85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741";
 pub fn shop(region: &str) -> Result<Value, &'static str> {
     let local = local_agent();
@@ -159,17 +161,19 @@ pub fn shop(region: &str) -> Result<Value, &'static str> {
     let r = Riot { web: &crate::http(), access: access.into(), ent: ent.into(), c: &c };
     let s = r.post(&format!("https://pd.{}.a.pvp.net/store/v3/storefront/{}", c.shard, c.puuid), &json!({})).ok_or("Riot store did not answer: check your region in Settings, or try again")?;
     let wallet = r.call(&format!("https://pd.{}.a.pvp.net/store/v1/wallet/{}", c.shard, c.puuid), None).map_or(Value::Null, |w| w["Balances"].clone());
-    // Every skin's VP price (base level id -> VP) and the skin levels this account owns.
+    // Every store item's VP price (skin base level, buddy, card, spray... id -> VP) and what this account owns per item type.
     let pd = format!("https://pd.{}.a.pvp.net/store/v1", c.shard);
     let offers = r.call(&format!("{pd}/offers/"), None).unwrap_or_default();
     let prices: serde_json::Map<String, Value> = offers["Offers"].as_array().into_iter().flatten()
-        .filter(|o| o["Rewards"][0]["ItemTypeID"] == SKIN_T)
         .filter_map(|o| Some((o["Rewards"][0]["ItemID"].as_str()?.to_lowercase(), o["Cost"][VP].clone())))
         .collect();
-    let owned: Vec<Value> = r.call(&format!("{pd}/entitlements/{}/{SKIN_T}", c.puuid), None)
-        .map(|e| e["Entitlements"].as_array().into_iter().flatten().map(|x| x["ItemID"].clone()).collect())
-        .unwrap_or_default();
-    Ok(json!({ "account": c.riot_id, "skins": s["SkinsPanelLayout"], "night": s["BonusStore"], "bundles": s["FeaturedBundle"]["Bundles"], "wallet": wallet, "prices": prices, "owned": owned }))
+    let ids = |t: &str| -> Vec<Value> {
+        r.call(&format!("{pd}/entitlements/{}/{t}", c.puuid), None)
+            .map(|e| e["Entitlements"].as_array().into_iter().flatten().filter_map(|x| Some(x["ItemID"].as_str()?.to_lowercase().into())).collect())
+            .unwrap_or_default()
+    };
+    let items: serde_json::Map<String, Value> = ACC_T.iter().map(|(t, n)| (n.to_string(), ids(t).into())).collect();
+    Ok(json!({ "account": c.riot_id, "skins": s["SkinsPanelLayout"], "night": s["BonusStore"], "bundles": s["FeaturedBundle"]["Bundles"], "wallet": wallet, "prices": prices, "owned": ids(SKIN_T), "items": items }))
 }
 
 /// Polls every 5s while Valorant runs (15s otherwise) and calls `send` with `valLive(presence, lobby)` (null when not in Valorant) on change, and `valMe(riotId, region)`.

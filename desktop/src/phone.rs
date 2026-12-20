@@ -18,8 +18,14 @@ const PAGE: &str = r##"<!doctype html><html data-theme="dark"><head><meta charse
 .ph-top{display:flex;align-items:center;gap:10px;margin-bottom:14px}.ph-top b{font-size:17px;letter-spacing:-.01em}.ph-top span{margin-left:auto;font-size:12px;color:var(--mut);display:flex;align-items:center;gap:6px}
 .ph-top i{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}.off .ph-top i{background:var(--loss,#ff453a);box-shadow:none}
 .ph-wait{display:grid;place-items:center;align-content:center;text-align:center;gap:8px;min-height:70vh;color:var(--mut)}.ph-wait b{color:var(--txt);font-size:18px}.ph-wait svg{opacity:.5;animation:ph 2s ease-in-out infinite}
-@keyframes ph{50%{opacity:.15}}.vlob{grid-template-columns:1fr!important}.vlob .tbl th:nth-child(4),.vlob .tbl td[data-c=Peak]{display:none}.vlob .tbl{font-size:13px}.vlob .tbl th,.vlob .tbl td{padding-left:8px;padding-right:8px}</style></head>
-<body><div class="ph-top"><b>All Tracker</b><span><i></i><em id="st" style="font-style:normal">Connecting…</em></span></div><div id="v"></div><script>
+@keyframes ph{50%{opacity:.15}}.vlob{grid-template-columns:1fr!important}.vlob .tbl th:nth-child(4),.vlob .tbl td[data-c=Peak]{display:none}.vlob .tbl{font-size:13px}.vlob .tbl th,.vlob .tbl td{padding-left:8px;padding-right:8px}
+.ph-ctl{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:16px}.ph-ctl button{padding:12px;border:0;border-radius:12px;background:var(--card);color:var(--txt);font:600 14px var(--sans)}.ph-ctl button:active{opacity:.6}
+.ph-ctl .l{grid-column:1/-1;font-size:12px;color:var(--mut);margin-top:6px}</style></head>
+<body><div class="ph-top"><b>All Tracker</b><span><i></i><em id="st" style="font-style:normal">Connecting…</em></span></div><div id="v"></div>
+<div class="ph-ctl"><span class="l">Music</span><button data-a="pause">⏸ Pause</button><button data-a="play">▶ Play</button>
+<span class="l">Start a game on the PC</span><button data-a="cs2">CS2</button><button data-a="valorant">Valorant</button><button data-a="deadlock" style="grid-column:1/-1">Deadlock</button></div><script>
+document.querySelector('.ph-ctl').onclick = e => { const a = e.target.dataset.a; if (!a) return; e.target.disabled = true;
+  fetch('/act?a=' + a + '&k=' + encodeURIComponent(k), { method: 'POST' }).then(r => r.text()).then(t => { const b = e.target, was = b.textContent; b.textContent = t === 'ok' ? '✓ Done' : t; setTimeout(() => { b.textContent = was; b.disabled = false; }, 1500); }); };
 const k = new URLSearchParams(location.search).get('k'), v = document.getElementById('v'), st = document.getElementById('st');
 const wait = '<div class="ph-wait"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><b>Waiting for a match</b><div>Start CS2, Valorant or Deadlock. This page updates by itself.</div></div>';
 let last = null;
@@ -82,6 +88,15 @@ fn serve(s: &Server, k: &str) {
         let (body, ty, code) = match (ok, path) {
             (true, "/") => (PAGE.replace("KEY", k), "text/html", 200),
             (true, "/live") => { *SEEN.lock().unwrap() = Some(std::time::Instant::now()); (HTML.lock().unwrap().clone(), "text/html", 200) }
+            // Phone remote: music and game launch only, the same actions the desktop page has. POST so a link preview can't fire it.
+            (true, "/act") if *req.method() == tiny_http::Method::Post => {
+                let r = match q.split('&').find_map(|p| p.strip_prefix("a=")) {
+                    Some(a @ ("pause" | "play")) => crate::media::set(a == "pause").map_err(|_| "music control failed"),
+                    Some(g @ ("cs2" | "valorant" | "deadlock")) => crate::system::launch(g),
+                    _ => Err("unknown action"),
+                };
+                (r.map_or_else(String::from, |_| "ok".into()), "text/plain", 200)
+            }
             (true, "/style.css") => (crate::file("/style.css").unwrap_or("").into(), "text/css", 200),
             _ => ("forbidden".into(), "text/plain", 403),
         };

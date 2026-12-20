@@ -152,12 +152,12 @@ const fmtLeet = (r, scaled) => { if (r == null) return '—'; const v = scaled ?
 // profile: { name, avatar, rank, rankSub, tiles:[[label,value,unit,sub]], trend:{label,values}, matches:[{id,t,res,title,sub,k,d,a,score,stat}], mates:[{id,name,n}] }
 // match:   { title, sub, teams:[{name,score,won,players:[{id,name,sub,cols:[]}]}], cols:[], link, replay }
 // Round-level Valorant stats for one player from a match's rounds + kills. Pure; no requests.
-const BUY = ['Pistol', 'Eco', 'Half buy', 'Full buy'];
+const BUY = ['Pistol', 'Eco', 'Force buy', 'Full buy'];
 function valDeep(g, puuid) {
   const me = g.players.all_players.find(p => p.puuid === puuid); if (!me || !g.rounds?.length) return null;
   const team = me.team, roster = t => g.players.all_players.filter(p => p.team === t).map(p => p.puuid);
   const kills = g.kills || g.rounds.flatMap((r, i) => r.player_stats.flatMap(ps => ps.kill_events.map(k => ({ ...k, round: i }))));
-  const o = { n: g.rounds.length, fb: 0, fd: 0, kast: 0, cl: 0, clw: 0, mk: [0, 0, 0], pl: 0, df: 0, buy: BUY.map(() => [0, 0]), rounds: [] };
+  const o = { n: g.rounds.length, fb: 0, fd: 0, kast: 0, cl: 0, clw: 0, clx: [0, 0, 0, 0, 0].map(() => [0, 0]), mk: [0, 0, 0], pl: 0, df: 0, buy: BUY.map(() => [0, 0]), rounds: [] };
   g.rounds.forEach((r, i) => {
     const ks = kills.filter(k => k.round === i).sort((a, b) => a.kill_time_in_round - b.kill_time_in_round), won = r.winning_team === team;
     const alive = { [team]: new Set(roster(team)), other: new Set(g.players.all_players.filter(p => p.team !== team).map(p => p.puuid)) };
@@ -172,7 +172,7 @@ function valDeep(g, puuid) {
     }
     if (ks[0]?.killer_puuid === puuid) o.fb++; else if (ks[0]?.victim_puuid === puuid) o.fd++;
     if (myK || assist || !died || traded) o.kast++;
-    if (clutch) { o.cl++; if (won) o.clw++; }
+    if (clutch) { o.cl++; if (won) o.clw++; o.clx[Math.min(clutch, 5) - 1][0] += won; o.clx[Math.min(clutch, 5) - 1][1]++; } // [won, tries] per 1v1..1v5
     if (myK >= 3) o.mk[Math.min(myK, 5) - 3]++;
     if (r.plant_events?.planted_by?.puuid === puuid) o.pl++;
     if (r.defuse_events?.defused_by?.puuid === puuid) o.df++;
@@ -606,7 +606,11 @@ function gamePage(ctx, g, rawId, me) {
       ['activity', 'Activity', me ? activity(all) : ''],
       ['mappool', 'Map picks & bans', g === 'cs2' ? mapPool(all) : ''],
       ['maps', g === 'deadlock' ? 'Heroes' : 'Maps', breakdown(g, all)],
-      ['arsenal', 'Agents & weapons', g === 'valorant' ? arsenal(all) : ''],
+      ['arsenal', 'Agents', g === 'valorant' ? arsenal(all) : ''],
+      ['weapons', 'Weapons', g === 'valorant' ? weaponPanel(all) : ''],
+      ['clutch', 'Clutches', g === 'valorant' ? clutchPanel(all) : ''],
+      ['duo', 'Duo partners', g === 'valorant' && me ? '<div id="vduo"></div>' : ''],
+      ['rankplan', 'Rank goal', g === 'valorant' && me ? rankPlan(d) : ''],
       ['pool', 'Agent pool', g === 'valorant' ? agentPool(all) : ''],
       ['acts', 'Acts', g === 'valorant' ? actsView(d.acts) : ''],
       ['tiers', 'Hero tiers', g === 'deadlock' ? heroTiers(all) : ''],
@@ -622,7 +626,7 @@ function gamePage(ctx, g, rawId, me) {
       + blocks('g:' + g, list.filter(b => cur[2].includes(b[0])));
     view().querySelector('.heat')?.scrollTo(1e5, 0); // narrow screens: start at the latest weeks
     lastProf = { g, d }; steamFill(g); wireChart(series); countUp(); if ($('#dlb')) dlBuilds(id3(id), d.matches);
-    if ($('#csinv')) csInv(id);
+    if ($('#csinv')) csInv(id); if ($('#vduo')) valDuo(all);
     if ($('#dlrc')) dlRankCmp(d); if ($('#dll')) dlLanes(id3(id), d.matches); if ($('#dlp')) dlPatches(all); if (g === 'valorant') fillAccRanks(view());
   });
 }
@@ -778,7 +782,11 @@ function activity(all) {
     cells += r ? `<i style="--c:${r.w * 2 >= r.n ? 'var(--win)' : 'var(--loss)'};--o:${Math.round(30 + 70 * r.n / max)}%" title="${t}: ${r.n} game${r.n > 1 ? 's' : ''}, ${r.w}W ${r.n - r.w}L"></i>` : `<i title="${t}"></i>`;
   }
   const wd = bucket(all, x => (x.getDay() + 6) % 7, ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']), tod = bucket(all, x => x.getHours() / 6 | 0, ['Night (0–6)', 'Morning (6–12)', 'Afternoon (12–18)', 'Evening (18–24)']);
-  const best = wd.top && tod.top ? `You win most on <b>${wd.top.l}s</b> and in the <b>${tod.top.l.split(' ')[0].toLowerCase()}</b>.` : 'Play a few more games to find your best time.';
+  // Best and worst 2-hour window (5+ games each) by win rate.
+  const hrs = [...Array(12)].map((_, i) => ({ h: i * 2, n: 0, w: 0 })); for (const m of all) { const x = hrs[new Date(m.t).getHours() >> 1]; x.n++; x.w += m.res === 'W'; }
+  const ok = hrs.filter(x => x.n >= 5).sort((a, b) => b.w / b.n - a.w / a.n), hh = x => `${String(x.h).padStart(2, '0')}–${String((x.h + 2) % 24).padStart(2, '0')}`;
+  const win2 = ok.length >= 2 ? ` Best window <b>${hh(ok[0])}</b> (${Math.round(ok[0].w / ok[0].n * 100)}% in ${ok[0].n}), worst <b>${hh(ok.at(-1))}</b> (${Math.round(ok.at(-1).w / ok.at(-1).n * 100)}% in ${ok.at(-1).n}).` : '';
+  const best = wd.top && tod.top ? `You win most on <b>${wd.top.l}s</b> and in the <b>${tod.top.l.split(' ')[0].toLowerCase()}</b>.${win2}` : 'Play a few more games to find your best time.';
   return `<div class="sec"><span class="label">Activity</span><span class="dim" style="font-size:12px">${played} days played in the last year</span></div>
     <div class="panel pad"><div class="heat">${cells}</div><div class="heat-k dim"><span><i style="--c:var(--win);--o:100%"></i> won most</span><span><i style="--c:var(--loss);--o:100%"></i> lost most</span><span>stronger = more games</span></div></div>
     <div class="sec"><span class="label">Best time to play</span><span class="mut" style="font-size:13px">${best}</span></div>
@@ -820,12 +828,20 @@ function arsenal(ms) {
   if (ms.length < 2) return '';
   const by = {};
   for (const m of ms) { const a = m.title.split(' · ')[1]; if (!a) continue; const r = (by[a] ??= { a, n: 0, w: 0, k: 0, d: 0, acs: 0, kast: 0, rn: 0, fb: 0, fd: 0 }); r.n++; r.w += m.res === 'W'; r.k += m.k; r.d += m.d; r.acs += m.acs; if (m.deep?.n) { r.kast += m.deep.kast; r.rn += m.deep.n; r.fb += m.deep.fb; r.fd += m.deep.fd || 0; } }
-  const wep = {}; ms.forEach(m => Object.entries(m.wep || {}).forEach(([k, v]) => (wep[k] = (wep[k] || 0) + v)));
-  const wl = Object.entries(wep).sort((a, b) => b[1] - a[1]).slice(0, 10), tk = Math.max(sum(Object.values(wep), x => x), 1);
-  return `<div class="sec"><span class="label">Agents & weapons</span><span class="dim" style="font-size:12px">${ms.length} matches</span></div><div class="charts bd" style="--g:1">
+  return `<div class="sec"><span class="label">Agents</span><span class="dim" style="font-size:12px">${ms.length} matches</span></div><div class="charts bd" style="--g:1">
     <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Agent</th><th class="r">G</th><th class="r">Win</th><th class="r">K/D</th><th class="r">ACS</th><th class="r">KAST</th><th class="r" title="first bloods per game">FB</th><th class="r" title="first deaths per game">FD</th><th class="r" title="first bloods / (first bloods + first deaths)">Opening</th></tr></thead><tbody>
       ${Object.values(by).sort((a, b) => b.n - a.n).slice(0, 10).map(r => `<tr><td class="main">${esc(r.a)}</td><td class="r">${r.n}</td><td class="r ${r.w / r.n >= 0.5 ? 'w' : 'l'}">${Math.round(r.w / r.n * 100)}%</td><td class="r">${kd(r.k, r.d)}</td><td class="r">${f(r.acs / r.n)}</td><td class="r">${r.rn ? f(r.kast / r.rn * 100) + '%' : '—'}</td><td class="r">${r.rn ? f(r.fb / r.n, 1) : '—'}</td><td class="r">${r.rn ? f(r.fd / r.n, 1) : '—'}</td><td class="r ${r.fb >= r.fd ? 'w' : 'l'}">${r.fb + r.fd ? Math.round(r.fb / (r.fb + r.fd) * 100) + '%' : '—'}</td></tr>`).join('')}</tbody></table></div>
-    ${wl.length ? `<div class="panel pad sbs">${wl.map(([w, n]) => `<div class="sb"><div class="row-flex" style="justify-content:space-between"><span>${esc(w)}</span><b class="mono">${n}<small> · ${Math.round(n / tk * 100)}%</small></b></div><div class="sb-t"><i style="width:${(n / wl[0][1] * 100).toFixed(1)}%;background:var(--accent)"></i></div></div>`).join('')}</div>` : ''}</div>`;
+</div>`;
+}
+// Kills per weapon: total, share, matches it got a kill in, kills per such match; plus the Vandal vs Phantom call.
+function weaponPanel(ms) {
+  const by = {}; let tk = 0;
+  for (const m of ms) for (const [w, n] of Object.entries(m.wep || {})) if (n > 0) { const x = (by[w] ??= { w, k: 0, g: 0, win: 0 }); x.k += n; x.g++; x.win += m.res === 'W'; tk += n; }
+  const rows = Object.values(by).sort((a, b) => b.k - a.k); if (!rows.length) return '';
+  const v = by.Vandal, p = by.Phantom, rifle = v?.g >= 3 && p?.g >= 3 ? (v.k / v.g > p.k / p.g ? v : p) : null;
+  return `<div class="sec"><span class="label">Weapons</span><span class="dim" style="font-size:12px">${tk} kills · ${ms.filter(m => m.wep).length} matches${rifle ? ` · best rifle: <b>${rifle.w}</b> (${f(rifle.k / rifle.g, 1)} kills a match)` : ''}</span></div>
+    <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Weapon</th><th class="r">Kills</th><th style="width:30%">Share</th><th class="r" title="matches with a kill using it">Matches</th><th class="r">Kills / match</th><th class="r" title="win rate in those matches">Win</th></tr></thead><tbody>
+      ${rows.slice(0, 12).map(x => `<tr><td class="main">${esc(x.w)}</td><td class="r mono">${x.k}</td><td><div class="bar"><i style="width:${(x.k / rows[0].k * 100).toFixed(1)}%"></i></div></td><td class="r">${x.g}</td><td class="r mono">${f(x.k / x.g, 1)}</td><td class="r ${x.win * 2 >= x.g ? 'w' : 'l'}">${Math.round(x.win / x.g * 100)}%</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 // ---------- Valorant: all accounts (#1/#2), RR per day, agent pool, acts
@@ -856,6 +872,20 @@ function rrNext(d) {
   const need = 100 - d.rrIn, avg = wins.length ? sum(wins, x => x.d) / wins.length : 0;
   return `<div class="panel pad rrnext"><div>${rankImg(d.rank)}<b>${esc(d.rank)}</b> <span class="mono">${d.rrIn} RR</span></div><div class="bar grow"><i style="width:${d.rrIn}%"></i></div>
     <div><b class="mono">${need} RR</b> to ${rankImg(TIERS[i + 1])}${esc(TIERS[i + 1])}${avg ? ` <span class="dim">· about ${Math.ceil(need / avg)} win${Math.ceil(need / avg) === 1 ? '' : 's'} at +${Math.round(avg)} per win</span>` : ''}</div></div>`;
+}
+// Rank goal: wins needed to reach a picked rank at your usual RR per win (and losses as they come, at your usual loss).
+function rankPlan(d) {
+  const i = tierIdx(d.rank), wins = (d.rr || []).filter(x => x.d > 0), losses = (d.rr || []).filter(x => x.d < 0);
+  if (i < 0 || d.rrIn == null) return '';
+  const goal = Math.max(tierIdx(S.rankGoal || ''), i + 1), opts = TIERS.slice(i + 1, tierIdx('Immortal 1') + 1);
+  if (!opts.length) return '';
+  const g = Math.min(goal, tierIdx('Immortal 1')), need = (g - i) * 100 - d.rrIn, w = wins.length ? sum(wins, x => x.d) / wins.length : 20, l = losses.length ? -sum(losses, x => x.d) / losses.length : 15;
+  const wr = wins.length + losses.length >= 5 ? wins.length / (wins.length + losses.length) : 0.5, perGame = wr * w - (1 - wr) * l;
+  const games = perGame > 0 ? Math.ceil(need / perGame) : null;
+  return `<div class="sec"><span class="label">Rank goal</span><span class="dim" style="font-size:12px">from your recent RR changes</span></div>
+    <div class="panel pad rrnext"><div>${rankImg(d.rank)}<b>${esc(d.rank)}</b> <span class="mono">${d.rrIn} RR</span></div>
+      <select class="in" data-act="rank-goal" aria-label="Target rank">${opts.map(t => `<option ${TIERS.indexOf(t) === g ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <div><b class="mono">${need.toLocaleString()} RR</b> to go · <b>${Math.ceil(need / w)} wins</b> in a row at +${Math.round(w)}${games ? ` <span class="dim">· about ${games} games at your ${Math.round(wr * 100)}% win rate (−${Math.round(l)} per loss)</span>` : ' <span class="l">· at your current win rate you lose RR on average</span>'}</div></div>`;
 }
 function rrDays(rr = []) {
   const days = [...Array(14)].map((_, i) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - 13 + i); return { d, v: 0, n: 0 }; });
@@ -923,7 +953,7 @@ async function dlPatches(all) {
     <div class="panel pad">${hits.length ? hits.map(p => `<div class="patch"><div class="row-flex" style="justify-content:space-between"><a href="${esc(p.u)}" target="_blank" rel="noopener"><b>${esc(p.t)}</b></a><span class="dim mono" style="font-size:12px">${new Date(p.d).toLocaleDateString()}</span></div><ul>${p.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`).join('') : '<span class="dim">No changes to your heroes in the latest posts.</span>'}</div>`;
 }
 
-const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rrday', 'premier', 'accounts', 'patch', 'goals']], ['matches', 'Matches', ['matches', 'mates']], ['stats', 'Stats', ['mappool', 'deep', 'skills', 'arsenal', 'pool', 'tiers', 'rankcmp', 'lanes', 'builds', 'maps']], ['inv', 'Inventory', ['inv']], ['all', 'All-time', ['records', 'acts', 'activity']]];
+const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rrday', 'rankplan', 'premier', 'accounts', 'patch', 'goals']], ['matches', 'Matches', ['matches', 'mates', 'duo']], ['stats', 'Stats', ['mappool', 'deep', 'clutch', 'skills', 'arsenal', 'weapons', 'pool', 'tiers', 'rankcmp', 'lanes', 'builds', 'maps']], ['inv', 'Inventory', ['inv']], ['all', 'All-time', ['records', 'acts', 'activity']]];
 // CS2 Premier veto help: best maps to pick and worst to ban by win rate (Premier matches, else all), 3+ games each.
 function mapPool(ms) {
   const prem = ms.filter(m => m.rank > 0), use = prem.length >= 10 ? prem : ms, by = {};
@@ -967,6 +997,32 @@ function statBoard(g, d) {
     ${chips.length ? `<div class="chips">${chips.map(([k, v, u, sub, img]) => `<div class="chip${off(k)}">${tog(k)}<span class="dim">${esc(k)}</span><b>${img || ''}${esc(v)}${u ? `<small>${esc(u)}</small>` : ''}</b>${sub ? `<small class="dim">${esc(sub)}</small>` : ''}</div>`).join('')}</div>` : ''}`;
 }
 // Valorant round stats as one panel: KAST ring, opening duels, clutches, multi-kills, win rate by buy.
+// Economy line: how often your team forces or ecos, and whether forcing pays off vs saving.
+function ecoTip(buy, n) {
+  const [, eco, force, full] = buy, pc = (a, b) => b ? Math.round(a / b * 100) : 0;
+  if (!force[2] && !eco[2]) return '';
+  const tip = force[2] >= 5 && eco[2] >= 5 ? (pc(force[1], force[2]) > pc(eco[1], eco[2]) + 10 ? 'Forcing works for you: keep doing it when the team agrees.' : 'Forcing rarely pays off: saving for a full buy wins more.') : '';
+  return `<div class="hint" style="margin:-4px 0 10px">Force buy in ${pc(force[2], n)}% of rounds (${pc(force[1], force[2])}% won), eco in ${pc(eco[2], n)}%, full buy in ${pc(full[2], n)}% (${pc(full[1], full[2])}% won). ${tip}</div>`;
+}
+// Duo partners: teammates from saved matches (3+ games together), best win rate first. Names from HenrikDev by puuid (cached a week).
+async function valDuo(ms) {
+  const by = {}; for (const m of ms) for (const [id, ally] of m.pl || []) if (ally) { const x = (by[id] ??= { id, n: 0, w: 0, k: 0, d: 0 }); x.n++; x.w += m.res === 'W'; x.k += m.k || 0; x.d += m.d || 0; }
+  const top = Object.values(by).filter(x => x.n >= 3).sort((a, b) => b.w / b.n - a.w / a.n || b.n - a.n).slice(0, 8), el = () => $('#vduo');
+  if (!el()) return; if (!top.length) return (el().innerHTML = '');
+  const names = await Promise.all(top.map(x => fetchC('vname:' + x.id, () => get(`${HEN}/v1/by-puuid/account/${x.id}`, { Authorization: key('valorant') }).then(r => `${r.data.name}#${r.data.tag}`), 7 * 86400).catch(() => null)));
+  const all = ms.filter(m => m.pl).length, wr = all ? ms.filter(m => m.pl && m.res === 'W').length / all * 100 : 0;
+  if (el()) el().innerHTML = `<div class="sec"><span class="label">Duo partners</span><span class="dim" style="font-size:12px">teammates with 3+ games · your overall win rate ${Math.round(wr)}%</span></div>
+    <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th class="r">Games</th><th class="r">Win rate</th><th class="r">Your K/D</th></tr></thead><tbody>${top.map((x, i) => `<tr${names[i] ? ` class="click" data-href="#/p/valorant/${encodeURIComponent(names[i])}"` : ''}><td class="main">${esc(names[i] || 'Unknown player')}${i === 0 && x.w / x.n * 100 > wr ? ' <span class="tag">best duo</span>' : ''}</td><td class="r">${x.n}</td><td class="r ${x.w / x.n * 100 >= wr ? 'w' : 'l'}">${Math.round(x.w / x.n * 100)}%</td><td class="r">${kd(x.k, x.d)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+// Clutches by size (1v1..1v5) and by map. Older saved matches have no sizes, only totals.
+function clutchPanel(ms) {
+  const ds = ms.filter(m => m.deep?.clx); if (!ds.length) return '';
+  const by = [0, 1, 2, 3, 4].map(i => [sum(ds, m => m.deep.clx[i][0]), sum(ds, m => m.deep.clx[i][1])]), maps = {};
+  for (const m of ds) { const k = m.title.split(' · ')[0], x = (maps[k] ??= [0, 0]); x[0] += m.deep.clw; x[1] += m.deep.cl; }
+  const best = Object.entries(maps).filter(([, x]) => x[1] >= 3).sort((a, b) => b[1][0] / b[1][1] - a[1][0] / a[1][1])[0];
+  return `<div class="sec"><span class="label">Clutches</span><span class="dim" style="font-size:12px">${ds.length} matches${best ? ` · best on ${esc(best[0])} (${best[1][0]}/${best[1][1]})` : ''}</span></div>
+    <div class="readouts" style="--n:5">${by.map(([w, n], i) => `<div class="ro"><div class="k">1v${i + 1}</div><div><div class="v">${w}<small>/${n}</small></div><div class="s">${n ? Math.round(w / n * 100) + '% won' : 'none yet'}</div></div></div>`).join('')}</div>`;
+}
 function roundPanel(ds) {
   if (!ds.length) return '';
   const t = k => sum(ds, d => d[k]), n = t('n'), kast = t('kast') / n * 100, fb = t('fb'), fd = t('fd'), cl = t('cl'), clw = t('clw'), mk = [0, 1, 2].map(i => sum(ds, d => d.mk[i]));
@@ -981,6 +1037,7 @@ function roundPanel(ds) {
       <div><div class="row-flex" style="justify-content:space-between"><span>Multi-kills</span><span class="dim">${t('pl')} plants · ${t('df')} defuses</span></div><div class="mks">${['3K', '4K', 'Ace'].map((l, i) => `<span class="${i === 2 && mk[2] ? 'ace' : ''}"><b>${mk[i]}</b>${l}</span>`).join('')}</div></div>
     </div></div>
   <div class="panel pad rp-buy"><div class="row-flex" style="justify-content:space-between;margin-bottom:12px"><b>Win rate by buy</b><span class="dim" style="font-size:12px">your team's loadout</span></div>
+    ${ecoTip(buy, n)}
     ${buy.map(([b, w, c]) => { const pc = c ? w / c * 100 : 0; return `<div class="sb"><div class="row-flex" style="justify-content:space-between"><span>${b}</span><b class="mono">${c ? Math.round(pc) + '<small>%</small>' : '—'} <small class="dim">${w}/${c}</small></b></div><div class="sb-t"><i style="width:${pc.toFixed(1)}%;background:${pc >= 55 ? 'var(--win)' : pc >= 45 ? 'var(--orange)' : 'var(--loss)'}"></i></div></div>`; }).join('')}
   </div></div>`;
 }
@@ -1109,7 +1166,7 @@ function overview(ctx) {
       ['friends', 'Friends', S.friends.length ? `<div class="sec"><span class="label">Friends</span><a class="dim" href="#/players" style="font-size:12px">Players</a></div>${friendsGrid()}` : ''], ['session', 'Session', none ? '' : `
       <div class="sec"><span class="label">Session · since ${new Date(since).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span><span class="mono" style="font-size:12px"><span class="w">${sW}W</span> <span class="l">${sL}L</span></span></div>
       ${mood}${sess ? `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Game</th><th class="r">Matches</th><th class="r">W – L</th><th class="r">K/D</th><th class="r">Rank change</th></tr></thead><tbody>${sess}</tbody></table></div>` : '<div class="panel empty">No matches this session yet. Go play.</div>'}
-`], ['week', 'This week', weekRecap()], ['recent', 'Recent activity', none ? '' : `
+`], ['week', 'This week', weekRecap()], ['badges', 'Achievements', badgesView()], ['recent', 'Recent activity', none ? '' : `
       <div class="sec"><span class="label">Recent activity</span></div>
       ${recent.length ? `<div class="panel tbl-wrap"><table class="tbl"><tbody>${recent.slice(0, 10).map(m => `<tr class="click" data-href="#/${m.g}/match/${encodeURIComponent(m.id)}"><td class="res"><i class="${m.res}"></i></td><td style="width:100px"><span class="tag gtag" style="--c:${GAMES[m.g].c}">${GAMES[m.g].name}</span></td><td class="main">${esc(m.title)}</td><td class="r mono">${esc(m.score)}</td><td class="r mono">${m.k ?? '—'}/${m.d ?? '—'}/${m.a ?? '—'}</td><td class="r dim">${ago(m.t)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="panel empty">Nothing yet</div>'}`]]);
   };
@@ -1120,6 +1177,31 @@ function overview(ctx) {
     paint(); markSync(Date.now());
     r.forEach((x, i) => x.status === 'rejected' && ctx.alive() && toast(`${GAMES[due[i]].name}: ${x.reason.message}`, { bad: true }));
   });
+}
+
+// ---------- achievements: from saved match history and play time; new unlocks toast once.
+const BADGES = [
+  ['first', 'First win', 'Win a match', ms => ms.some(m => m.res === 'W')],
+  ['m100', 'Regular', 'Play 100 matches', ms => ms.length >= 100],
+  ['m500', 'No-lifer', 'Play 500 matches', ms => ms.length >= 500],
+  ['s5', 'Hot streak', 'Win 5 in a row', ms => streak(ms) >= 5],
+  ['s10', 'Unstoppable', 'Win 10 in a row', ms => streak(ms) >= 10],
+  ['k30', 'Fragger', '30+ kills in one match', ms => ms.some(m => m.k >= 30)],
+  ['kd3', 'Clean game', 'K/D of 3+ with 15+ kills', ms => ms.some(m => m.k >= 15 && m.k / Math.max(m.d, 1) >= 3)],
+  ['ace', 'Ace', 'Kill the whole team in a round (Valorant)', ms => ms.some(m => m.deep?.mk?.[2])],
+  ['c13', 'Clutch king', 'Win a 1v3 or bigger (Valorant)', ms => ms.some(m => m.deep?.clx?.slice(2).some(x => x[0]))],
+  ['all3', 'All-rounder', 'Win in CS2, Valorant and Deadlock', (ms, by) => ['cs2', 'valorant', 'deadlock'].every(g => by[g].some(m => m.res === 'W'))],
+  ['h100', 'Dedicated', '100 hours played (counted by the app)', (ms, by, sec) => sec >= 360000],
+];
+// Longest win streak in time order.
+const streak = ms => { let best = 0, run = 0; for (const m of [...ms].sort((a, b) => a.t - b.t)) { run = m.res === 'W' ? run + 1 : 0; best = Math.max(best, run); } return best; };
+function badgesView() {
+  const by = Object.fromEntries(Object.keys(GAMES).map(g => [g, hist(g)])), all = Object.values(by).flat();
+  const sec = sum(Object.values(playGet()), d => sum(Object.values(d), x => x)), got = BADGES.filter(b => b[3](all, by, sec)).map(b => b[0]);
+  const seen = new Set(S.badges || []), fresh = got.filter(k => !seen.has(k));
+  if (fresh.length) { if (S.badges) fresh.forEach(k => toast('🏆 Achievement: ' + BADGES.find(b => b[0] === k)[1])); S.badges = got; saveS(); } // first run: no toast flood
+  return `<div class="sec"><span class="label">Achievements</span><span class="dim" style="font-size:12px">${got.length} / ${BADGES.length}</span></div>
+    <div class="badges">${BADGES.map(([k, t, how]) => `<div class="badge${got.includes(k) ? ' on' : ''}" title="${esc(how)}"><b>${got.includes(k) ? '🏆' : '🔒'}</b><span>${esc(t)}</span><small>${esc(how)}</small></div>`).join('')}</div>`;
 }
 
 // ---------- replays
@@ -1398,6 +1480,7 @@ async function riotPaint() {
     <div class="hint" style="margin-top:6px">Logins are saved on this PC only, no passwords. Re-save if Riot signs an account out.</div>`;
 }
 document.addEventListener('toggle', e => e.target.id === 'riotPop' && e.newState === 'open' && riotPaint(), true);
+document.addEventListener('change', e => { if (e.target.dataset?.act === 'rank-goal') { S.rankGoal = e.target.value; saveS(); route(true); } });
 document.addEventListener('change', e => { const n = e.target.dataset?.nick; if (n == null) return; S.riotNick = { ...S.riotNick, [n.toLowerCase()]: e.target.value.trim() }; saveS(); riotPaint(); });
 // Loadout and battle pass of the account signed in to the Riot Client. Names from valorant-api.com (cached a week).
 let accLast;

@@ -48,7 +48,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, res: { on: false, games: [{ name: 'CS2', exe: 'cs2.exe', w: 1280, h: 960, hz: 0, stretch: true, on: true }, { name: 'Valorant', exe: 'VALORANT-Win64-Shipping.exe', w: 1280, h: 960, hz: 0, stretch: true, on: false }] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, accentHex: '#0a84ff', zoom: 1, glow: true, motion: true, home: '#/', hideNav: [], layouts: {}, hideTiles: {}, friends: [], goals: [] };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, res: { on: false, games: [{ name: 'CS2', exe: 'cs2.exe', w: 1280, h: 960, hz: 0, stretch: true, on: true }, { name: 'Valorant', exe: 'VALORANT-Win64-Shipping.exe', w: 1280, h: 960, hz: 0, stretch: true, on: false }] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, luLive: true, accentHex: '#0a84ff', zoom: 1, glow: true, motion: true, home: '#/', hideNav: [], layouts: {}, hideTiles: {}, friends: [], goals: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite', custom: 'Custom…' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
@@ -1396,7 +1396,121 @@ function sensTool() {
     calc();
   } };
 }
-const TOOLS = { crosshair: ['Crosshair studio', () => crosshairTool()], sens: ['Sensitivity converter', () => sensTool()], music: ['Music auto-pause', () => musicTool()], res: ['Stretched res', () => resTool()], phone: ['Phone view', () => phoneTool()] };
+// ---------- Lineups: your own CS2 / Valorant lineups (where to stand, where to aim, how to throw), shown again on Live when that map comes up.
+// IndexedDB, not localStorage: screenshots are too big for it. skipped: cloud sync, shared lineup packs, map overlays.
+const LDB = new Promise((ok, no) => { const r = indexedDB.open('atLineups', 1); r.onupgradeneeded = () => r.result.createObjectStore('l', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const ltx = (mode, fn) => LDB.then(db => new Promise((ok, no) => { const t = db.transaction('l', mode), r = fn(t.objectStore('l')); t.oncomplete = () => ok(r.result); t.onerror = () => no(t.error); }));
+let LU = []; // every lineup, with object URLs (pu, au) for its two pictures
+const luLoad = () => ltx('readonly', s => s.getAll()).then(a => {
+  LU.forEach(l => [l.pu, l.au].forEach(u => u && URL.revokeObjectURL(u)));
+  LU = a.map(l => ({ ...l, pu: l.pos && URL.createObjectURL(l.pos), au: l.aim && URL.createObjectURL(l.aim) })).sort((x, y) => x.map.localeCompare(y.map) || x.title.localeCompare(y.title));
+}).catch(() => {});
+const luReady = luLoad();
+const mapKey = m => String(m || '').toLowerCase().replace(/^(de|cs)_/, '').replace(/[^a-z0-9]/g, '');
+const LU_MAPS = { cs2: ['Ancient', 'Anubis', 'Dust2', 'Inferno', 'Mirage', 'Nuke', 'Overpass', 'Train', 'Vertigo'], valorant: ['Abyss', 'Ascent', 'Bind', 'Breeze', 'Corrode', 'Fracture', 'Haven', 'Icebox', 'Lotus', 'Pearl', 'Split', 'Sunset'] };
+const LU_SIDE = { cs2: ['T', 'CT'], valorant: ['Attack', 'Defense'] };
+const LU_UTIL = { cs2: ['Smoke', 'Flash', 'Molotov', 'HE grenade', 'Decoy'], valorant: [] };
+// CS2 private server for practising (paste in the console): infinite nades, trajectory preview, no round end.
+const CS_PRAC = 'sv_cheats 1; mp_limitteams 0; mp_autoteambalance 0; bot_kick; mp_warmup_end; mp_freezetime 0; mp_roundtime_defuse 60; mp_buy_anywhere 1; mp_buytime 9999; mp_maxmoney 60000; mp_startmoney 60000; sv_infinite_ammo 1; ammo_grenade_limit_total 5; sv_grenade_trajectory_prac_pipreview 1; sv_showimpacts 1; mp_restartgame 1';
+const luFor = (g, map, agent) => LU.filter(l => l.g === g && mapKey(l.map) === mapKey(map) && (!agent || !l.agent || l.agent.toLowerCase() === agent.toLowerCase()));
+const luMeta = l => [l.map, l.side, l.agent, l.util].filter(Boolean).map(esc).join(' · ');
+const luCard = (l, extra = '') => `<div class="lu-c" data-act="lu-view" data-id="${l.id}" title="Open">${l.au || l.pu ? `<img src="${l.au || l.pu}" alt="" loading="lazy">` : `<div class="lu-noimg">${icon('target')}</div>`}<b>${esc(l.title)}</b><span>${luMeta(l)}</span>${extra}</div>`;
+// Live: lineups for the map (and Valorant agent) you are on now. Local only, no API calls.
+const luStrip = (g, map, agent) => {
+  const ls = S.luLive && map ? luFor(g, map, agent) : [];
+  return ls.length ? `<div class="sec"><span class="label">Your lineups · ${esc(ls[0].map)}${agent ? ' · ' + esc(agent) : ''}</span><a class="dim" href="#/tools/lineups" style="font-size:12px">${ls.length} saved · practise</a></div><div class="lu-grid">${ls.map(luCard).join('')}</div>` : '';
+};
+function luView(id) {
+  const l = LU.find(x => x.id === id), dl = $('#luDlg'); if (!l) return;
+  dl.innerHTML = `<form method="dialog"><div class="row-flex" style="justify-content:space-between"><div><b style="font-size:18px">${esc(l.title)}</b><div class="dim">${GAMES[l.g].name} · ${luMeta(l)}</div></div><button class="ib" aria-label="Close">✕</button></div>
+    <div class="lu-two">${l.pu ? `<figure><img src="${l.pu}" alt=""><figcaption>Stand here</figcaption></figure>` : ''}${l.au ? `<figure><img src="${l.au}" alt=""><figcaption>Aim here</figcaption></figure>` : ''}</div>
+    ${l.throw ? `<p><b>Throw:</b> ${esc(l.throw)}</p>` : ''}${l.notes ? `<p class="lu-notes">${esc(l.notes)}</p>` : ''}
+    <div class="row-flex">${l.setpos ? `<button type="button" class="btn" data-act="copy-val" data-v="${esc(l.setpos)}">Copy setpos</button>` : ''}${/^https:\/\//.test(l.video || '') ? `<a class="btn" href="${esc(l.video)}" target="_blank" rel="noopener">${icon('ext')} Video</a>` : ''}</div></form>`;
+  dl.showModal();
+}
+// Screenshot (file, drop or paste) -> JPEG at most 1280 px wide, so hundreds of lineups fit.
+const luShrink = async file => { const bm = await createImageBitmap(file), k = Math.min(1, 1280 / bm.width), c = Object.assign(document.createElement('canvas'), { width: Math.round(bm.width * k), height: Math.round(bm.height * k) });
+  c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); return new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85)); };
+function lineupTool() {
+  const st = JSON.parse(sessionStorage.getItem('atLu') || '{"g":"valorant","map":""}'), save = () => sessionStorage.setItem('atLu', JSON.stringify(st));
+  const html = `<div class="panel pad"><div class="row-flex">
+      <div class="seg" id="lug">${Object.keys(LU_MAPS).map(g => `<button data-g="${g}" class="${st.g === g ? 'on' : ''}">${GAMES[g].name}</button>`).join('')}</div>
+      <select class="in" id="lum"></select><input class="in grow" id="luq" placeholder="Search title, agent, utility…">
+      <button class="btn pri" id="luAdd">+ Add lineup</button><button class="btn" id="luPrac">Practise</button></div>
+      <div class="row-flex" style="margin-top:12px"><label class="row-flex hint"><input type="checkbox" class="switch" id="luLive" ${S.luLive ? 'checked' : ''}> Show on Live when the map comes up</label>
+      <span class="grow"></span><button class="btn" id="luCfg" hidden>Copy CS2 practice config</button></div></div>
+    <div id="luList" style="margin-top:16px"></div>`;
+  return { html, mount() {
+    const paint = () => {
+      $('#lug').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.g === st.g)); $('#luCfg').hidden = st.g !== 'cs2';
+      const all = LU.filter(l => l.g === st.g), maps = [...new Set([...LU_MAPS[st.g], ...all.map(l => l.map)])];
+      $('#lum').innerHTML = `<option value="">All maps (${all.length})</option>` + maps.map(m => `<option value="${esc(m)}" ${m === st.map ? 'selected' : ''}>${esc(m)} (${all.filter(l => mapKey(l.map) === mapKey(m)).length})</option>`).join('');
+      const q = $('#luq').value.trim().toLowerCase(), ls = all.filter(l => (!st.map || mapKey(l.map) === mapKey(st.map)) && (!q || [l.title, l.agent, l.util, l.side, l.notes].join(' ').toLowerCase().includes(q)));
+      $('#luList').innerHTML = ls.length ? `<div class="lu-grid">${ls.map(l => luCard(l, `<div class="row-flex lu-act"><span class="dim mono" title="Practised: got it / tries">${l.ok || 0}/${l.tries || 0}</span><span class="grow"></span><button class="ib" data-lu-ed="${l.id}" title="Edit" aria-label="Edit">${icon('sliders')}</button><button class="ib danger" data-lu-del="${l.id}" title="Delete" aria-label="Delete">${icon('trash')}</button></div>`)).join('')}</div>`
+        : `<div class="panel empty"><div class="empty-t">No lineups${st.map ? ' on ' + esc(st.map) : ''} yet</div><div class="hint">Press Add lineup. Take two screenshots in game (where you stand, where you aim) and paste them in with Ctrl+V.</div></div>`;
+    };
+    $('#lug').onclick = e => { const g = e.target.closest('[data-g]')?.dataset.g; if (g) { st.g = g; st.map = ''; save(); paint(); } };
+    $('#lum').onchange = e => { st.map = e.target.value; save(); paint(); };
+    $('#luq').oninput = paint;
+    $('#luLive').onchange = e => { S.luLive = e.target.checked; saveS(); };
+    $('#luCfg').onclick = () => copy(CS_PRAC, 'Practice config copied: paste it in the CS2 console on a local server');
+    $('#luAdd').onclick = () => luEdit({ g: st.g, map: st.map }, paint);
+    $('#luPrac').onclick = () => luPractise(LU.filter(l => l.g === st.g && (!st.map || mapKey(l.map) === mapKey(st.map))), paint);
+    $('#luList').onclick = e => {
+      const ed = e.target.closest('[data-lu-ed]'), del = e.target.closest('[data-lu-del]');
+      if (ed) { e.stopPropagation(); luEdit(LU.find(l => l.id === ed.dataset.luEd), paint); }
+      if (del && confirm('Delete this lineup?')) { e.stopPropagation(); ltx('readwrite', s => s.delete(del.dataset.luDel)).then(luLoad).then(paint); }
+    };
+    luReady.then(paint);
+  } };
+}
+function luEdit(l, done) {
+  const dl = $('#luDlg'), g = l.g, pics = { pos: l.pos || null, aim: l.aim || null };
+  const f = (k, label, ph = '', list) => `<label class="field"><span>${label}</span><input class="in" name="${k}" value="${esc(l[k] || '')}" placeholder="${esc(ph)}"${list ? ` list="lu-${k}"` : ''}></label>`;
+  const agents = g === 'valorant' ? Object.values(VAG || {}).sort() : [];
+  dl.innerHTML = `<form method="dialog" id="luF"><div class="row-flex" style="justify-content:space-between"><b style="font-size:18px">${l.id ? 'Edit' : 'New'} ${GAMES[g].name} lineup</b><button class="ib" type="button" onclick="this.closest('dialog').close()" aria-label="Close">✕</button></div>
+    <div class="fields" style="margin:14px 0">${f('title', 'Name', g === 'cs2' ? 'Xbox smoke from T spawn' : 'Sova recon A main')}${f('map', 'Map', '', 1)}
+      <label class="field"><span>Side</span><select class="in" name="side"><option value="">Any</option>${LU_SIDE[g].map(s => `<option ${l.side === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+      ${g === 'valorant' ? f('agent', 'Agent', 'Sova', 1) : ''}${f('util', g === 'cs2' ? 'Utility' : 'Ability', g === 'cs2' ? 'Smoke' : 'Recon Bolt', 1)}${f('throw', 'How to throw', g === 'cs2' ? 'Jump throw, left click' : '2 bounces, full charge')}
+      ${g === 'cs2' ? f('setpos', 'Position (getpos)', 'setpos x y z;setang p y 0') : ''}${f('video', 'Video link', 'https://…')}
+      <label class="field"><span>Notes</span><textarea class="in" name="notes" rows="2">${esc(l.notes || '')}</textarea></label></div>
+    <div class="lu-two">${['pos', 'aim'].map(k => `<label class="lu-drop" data-pic="${k}" tabindex="0"><input type="file" accept="image/*" hidden><span>${k === 'pos' ? 'Where you stand' : 'Where you aim'}<br><small>click, drop or paste (Ctrl+V)</small></span></label>`).join('')}</div>
+    <datalist id="lu-map">${LU_MAPS[g].map(m => `<option value="${m}">`).join('')}</datalist><datalist id="lu-util">${LU_UTIL[g].map(m => `<option value="${m}">`).join('')}</datalist><datalist id="lu-agent">${agents.map(m => `<option value="${esc(m)}">`).join('')}</datalist>
+    <div class="row-flex" style="margin-top:14px;justify-content:flex-end"><button class="btn" type="button" onclick="this.closest('dialog').close()">Cancel</button><button class="btn pri" value="save">Save</button></div></form>`;
+  let focus = 'pos';
+  const show = k => { const d = dl.querySelector(`[data-pic="${k}"]`); d.style.backgroundImage = pics[k] ? `url("${URL.createObjectURL(pics[k])}")` : ''; d.classList.toggle('has', !!pics[k]); };
+  const put = async (k, file) => { if (file?.type.startsWith('image/')) { pics[k] = await luShrink(file); show(k); } };
+  dl.querySelectorAll('[data-pic]').forEach(d => { const k = d.dataset.pic; show(k);
+    d.onfocus = d.onmouseenter = () => (focus = k);
+    d.querySelector('input').onchange = e => put(k, e.target.files[0]);
+    d.ondragover = e => e.preventDefault(); d.ondrop = e => { e.preventDefault(); put(k, e.dataTransfer.files[0]); }; });
+  dl.onpaste = e => { const it = [...e.clipboardData.items].find(i => i.type.startsWith('image/')); if (it) { e.preventDefault(); put(focus, it.getAsFile()); focus = 'aim'; } };
+  dl.onclose = () => { dl.onpaste = null; if (dl.returnValue !== 'save') return;
+    const v = Object.fromEntries(new FormData($('#luF'))), rec = { ...v, id: l.id || crypto.randomUUID(), g, title: v.title.trim() || 'Untitled', map: v.map.trim() || 'Any map', ok: l.ok || 0, tries: l.tries || 0, pos: pics.pos, aim: pics.aim, t: l.t || Date.now() };
+    ltx('readwrite', s => s.put(rec)).then(luLoad).then(() => { toast('Lineup saved'); done(); }).catch(e => toast('Could not save: ' + e.message, { bad: true }));
+  };
+  dl.returnValue = ''; dl.showModal();
+}
+// Practise: flash cards, least-known first. See where to stand, try to remember the aim, then reveal.
+function luPractise(ls, done) {
+  if (!ls.length) return toast('No lineups to practise here yet');
+  const q = [...ls].sort((a, b) => (a.ok || 0) / Math.max(a.tries || 0, 1) - (b.ok || 0) / Math.max(b.tries || 0, 1) || Math.random() - 0.5), dl = $('#luDlg');
+  let i = 0, good = 0;
+  const card = () => { const l = q[i];
+    if (!l) { dl.innerHTML = `<form method="dialog" style="text-align:center"><b style="font-size:20px">Done: ${good} of ${q.length} remembered</b><p class="dim">Lineups you missed come first next time.</p><button class="btn pri">Close</button></form>`; return; }
+    dl.innerHTML = `<form method="dialog"><div class="row-flex" style="justify-content:space-between"><span class="dim mono">${i + 1} / ${q.length}</span><button class="ib" aria-label="Close">✕</button></div>
+      <b style="font-size:18px">${esc(l.title)}</b><div class="dim">${luMeta(l)}</div>
+      <div class="lu-two">${l.pu ? `<figure><img src="${l.pu}" alt=""><figcaption>Stand here</figcaption></figure>` : ''}<figure class="lu-hide" id="luAim">${l.au ? `<img src="${l.au}" alt="">` : '<div class="lu-noimg"></div>'}<figcaption>Aim here${l.throw ? ' · ' + esc(l.throw) : ''}</figcaption></figure></div>
+      <div class="row-flex" style="justify-content:center;margin-top:12px" id="luBtns"><button type="button" class="btn pri" data-p="show">Show aim</button></div></form>`;
+  };
+  dl.onclick = e => { const p = e.target.closest('[data-p]')?.dataset.p; if (!p) return;
+    if (p === 'show') { $('#luAim').classList.remove('lu-hide'); $('#luBtns').innerHTML = '<button type="button" class="btn" data-p="again">Missed it</button><button type="button" class="btn pri" data-p="got">Got it</button>'; return; }
+    const l = q[i]; l.tries = (l.tries || 0) + 1; if (p === 'got') { l.ok = (l.ok || 0) + 1; good++; }
+    const { pu, au, ...rec } = l; ltx('readwrite', s => s.put(rec)).catch(() => {}); i++; card(); };
+  dl.onclose = () => { dl.onclick = null; done(); };
+  card(); dl.showModal();
+}
+const TOOLS = { lineups: ['Lineups', () => lineupTool()], crosshair: ['Crosshair studio', () => crosshairTool()], sens: ['Sensitivity converter', () => sensTool()], music: ['Music auto-pause', () => musicTool()], res: ['Stretched res', () => resTool()], phone: ['Phone view', () => phoneTool()] };
 // Stretched res: per game resolution, applied by display.rs while that game is the window in front.
 const RES_PRE = [[1280, 960, '4:3'], [1440, 1080, '4:3'], [1024, 768, '4:3'], [1280, 1024, '5:4'], [1680, 1050, '16:10'], [1600, 900, '16:9'], [1920, 1080, '16:9']];
 const RES_GAMES = { CS2: 'cs2.exe', Valorant: 'VALORANT-Win64-Shipping.exe', Deadlock: 'deadlock.exe' };
@@ -1962,7 +2076,7 @@ const liveHtml = d => `<div class="live-h">Live · ${esc(d.tag)}</div><div class
 function paintLive() {
   const g = (location.hash.match(/^#\/(cs2|valorant|deadlock)$/) || [])[1], d = g && live[g], el = $('#live');
   el.hidden = !d;
-  if (d) el.innerHTML = liveHtml(d);
+  if (d) el.innerHTML = liveHtml(d) + luStrip(g, d.lmap, d.lag);
   if (d?.vplayers) valRanks(d.vreg, el);
   if (location.hash === '#/live') livePaint();
 }
@@ -1977,7 +2091,7 @@ function livePage() { livePaint(); }
 function livePaint() {
   const el = view(), g = liveGame(), d = g && live[g];
   head(g ? 'Live · ' + GAMES[g].name : 'Live', [['All Tracker'], ['Live']], g ? GAMES[g].c : 'var(--green)');
-  el.innerHTML = d ? `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}
+  el.innerHTML = d ? `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}${luStrip(g, d.lmap, d.lag)}
       <div class="charts bd" style="--g:${d.menu ? 1 : 2};margin-top:22px">${d.menu ? '' : liveRecord(g, d.title)}${liveSession(g)}</div>${playPanel()}`
     : `<div class="sec" style="margin-top:0"><span class="label">Not in a match</span><span class="dim" style="font-size:12px">live data appears here by itself when a match starts</span></div>
       <div class="ov">${Object.keys(GAMES).map(x => liveIdle(x)).join('')}</div>${isApp ? `<div class="row-flex" style="margin-top:14px"><a class="btn" href="#/tools/phone">${icon('share')} ${S.phone ? 'Phone view is on' : 'Show live data on your phone'}</a><span class="hint">No second monitor? Scan a QR code and follow the match on your phone.</span></div>` : ''}${playPanel()}`;
@@ -2122,7 +2236,7 @@ window.gsi = d => {
   music(own && m.phase === 'live' && d.round?.phase !== 'over' && d.player.state?.health > 0);
   const { team = 'CT', st = {}, hp = {} } = gsiMe, ct = m.team_ct?.score ?? 0, t = m.team_t?.score ?? 0, [us, them] = team === 'T' ? [t, ct] : [ct, t];
   setLive('cs2', { tag: `${m.mode} · round ${(m.round ?? 0) + 1}`, title: (m.name || '').replace(/^de_/, ''), big: `${us} : ${them}`,
-    sub: `you : enemy · ${team} side${own ? '' : ' · spectating'}`, cs: { team, st, hp, wins: m.round_wins || {}, round: (m.round ?? 0) + 1, own, clock, spec } }, 30000);
+    sub: `you : enemy · ${team} side${own ? '' : ' · spectating'}`, cs: { team, st, hp, wins: m.round_wins || {}, round: (m.round ?? 0) + 1, own, clock, spec }, lmap: m.name }, 30000);
 };
 const VMAPS = { Ascent: 'Ascent', Bonsai: 'Split', Triad: 'Haven', Duality: 'Bind', Port: 'Icebox', Foxtrot: 'Breeze', Canyon: 'Fracture', Pitt: 'Pearl', Jam: 'Lotus', Juliett: 'Sunset', Infinity: 'Abyss', Rook: 'Corrode', Range: 'The Range' };
 const findKey = (o, k) => o && typeof o === 'object' ? (k in o ? o[k] : Object.values(o).reduce((r, v) => r ?? findKey(v, k), undefined)) : undefined;
@@ -2157,7 +2271,7 @@ window.valLive = (d, lob) => {
   const rt = findKey(d, 'queueId') === 'competitive' ? rrTip() : '';
   const extra = state === 'PREGAME' ? { note: [agentTip(map), rt].filter(Boolean).join(' · '), links: myAg && map ? [[`${myAg} lineups on ${map}`, `https://www.youtube.com/results?search_query=${encodeURIComponent(`${myAg} ${map} lineups valorant`)}`]] : [] } : {};
   setLive('valorant', { ...extra, tag: `${findKey(d, 'queueId') || 'custom'} · ${state === 'PREGAME' ? 'agent select' : 'in game'}`, title: VMAPS[mapId] || mapId || 'Loading',
-    big: inGame ? `${findKey(d, 'partyOwnerMatchScoreAllyTeam') ?? 0} : ${findKey(d, 'partyOwnerMatchScoreEnemyTeam') ?? 0}` : '—', sub: inGame ? 'round score · you : enemy' : 'enemy team shows when the match starts', vplayers: lob?.players, vstate: lob?.state, vreg: lob?.region, ...(inGame && rt ? { note: rt } : {}) });
+    big: inGame ? `${findKey(d, 'partyOwnerMatchScoreAllyTeam') ?? 0} : ${findKey(d, 'partyOwnerMatchScoreEnemyTeam') ?? 0}` : '—', sub: inGame ? 'round score · you : enemy' : 'enemy team shows when the match starts', vplayers: lob?.players, vstate: lob?.state, vreg: lob?.region, lmap: map, lag: myAg, ...(inGame && rt ? { note: rt } : {}) });
 };
 // Likely RR for this match from your last 10 wins and losses (Riot shows it only after the game).
 const rrTip = () => {
@@ -2238,7 +2352,7 @@ const ctxNow = () => { const t = tok; return { alive: () => t === tok }; };
 const ROUTES = [
   [/^\/$/, overview], [/^\/(cs2|valorant|deadlock)$/, (c, g) => gamePage(c, g, myId(g), true)], [/^\/(cs2|valorant|deadlock)\/match\/(.+)$/, matchPage],
   [/^\/players$/, playersPage], [/^\/p\/(cs2|valorant|deadlock)\/(.+)$/, (c, g, id) => gamePage(c, g, id, false)], [/^\/replays$/, replaysPage],
-  [/^\/tools(?:\/(crosshair|sens|music|res|phone))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(?!(?:collection|loadout|pass|prices|stats)$)([^/]+))?(?:\/(collection|loadout|pass|prices|stats))?$/, (c, a, v) => shopPage(c, a && decodeURIComponent(a), v)], [/^\/live$/, livePage], [/^\/achievements(?:\/(done|todo|cs2|valorant|deadlock))?$/, achPage], [/^\/compare\/(cs2|valorant|deadlock)\/([^/]+)\/([^/]+)$/, comparePage],
+  [/^\/tools(?:\/(lineups|crosshair|sens|music|res|phone))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(?!(?:collection|loadout|pass|prices|stats)$)([^/]+))?(?:\/(collection|loadout|pass|prices|stats))?$/, (c, a, v) => shopPage(c, a && decodeURIComponent(a), v)], [/^\/live$/, livePage], [/^\/achievements(?:\/(done|todo|cs2|valorant|deadlock))?$/, achPage], [/^\/compare\/(cs2|valorant|deadlock)\/([^/]+)\/([^/]+)$/, comparePage],
 ];
 function route(keepScroll, quiet) {
   tok++;
@@ -2259,7 +2373,7 @@ let palItems = [], palSel = 0;
 function palOpen() { $('#palIn').value = ''; palRender(); $('#pal').showModal(); $('#palIn').focus(); }
 function palRender() {
   const q = $('#palIn').value.trim(), ql = q.toLowerCase();
-  const items = [...flatNav.map(([t, h]) => ({ t: 'Go to ' + t, h, k: 'page' })), { t: 'Crosshair studio', h: '#/tools/crosshair', k: 'tool' }, { t: 'Sensitivity converter', h: '#/tools/sens', k: 'tool' }, { t: 'Music auto-pause', h: '#/tools/music', k: 'tool' }, { t: 'Stretched resolution switcher', h: '#/tools/res', k: 'tool' }, { t: 'Phone view: live data on your phone (QR)', h: '#/tools/phone', k: 'tool' },
+  const items = [...flatNav.map(([t, h]) => ({ t: 'Go to ' + t, h, k: 'page' })), { t: 'Lineups: save and practise CS2 / Valorant lineups', h: '#/tools/lineups', k: 'tool' }, { t: 'Crosshair studio', h: '#/tools/crosshair', k: 'tool' }, { t: 'Sensitivity converter', h: '#/tools/sens', k: 'tool' }, { t: 'Music auto-pause', h: '#/tools/music', k: 'tool' }, { t: 'Stretched resolution switcher', h: '#/tools/res', k: 'tool' }, { t: 'Phone view: live data on your phone (QR)', h: '#/tools/phone', k: 'tool' },
     { t: 'Refresh all data', fn: () => refreshAll(false), k: 'action' },
     ...riotSaved.filter(n => !same(n, riotOn())).map(n => ({ t: 'Riot Client: switch to ' + (S.riotNick?.[n.toLowerCase()] ? `${S.riotNick[n.toLowerCase()]} (${n})` : n), fn: () => riotSwitch(n), k: 'account' })),
     ...valAccs().filter(n => n !== S.valName).map(n => ({ t: 'Switch Valorant account: ' + n, fn: () => { S.valName = n; saveS(); toast('Valorant: ' + n); location.hash.startsWith('#/valorant') ? route(true) : go('#/valorant'); }, k: 'account' })), ...(isApp ? [{ t: 'Check for updates', fn: () => (go('#/settings'), setTimeout(() => updateCheck(false), 50)), k: 'action' }] : []),
@@ -2346,6 +2460,7 @@ document.addEventListener('click', async e => {
       case 'test': return testConn(b.dataset.g, $('#t-' + b.dataset.g));
       case 'update-check': return updateCheck(false);
       case 'update-install': return installUpdate();
+      case 'lu-view': return luView(b.dataset.id);
       case 'copy-val': return copy(b.dataset.v, 'Copied ' + b.dataset.v);
       case 'dl-url': return dlUrl();
       case 'rep-clean': return cleanReps(false);

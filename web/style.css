@@ -670,3 +670,11 @@ html[data-theme=light] .panel,html[data-theme=light] .gcard,html[data-theme=ligh
 .res-pre .chip.on{border-color:var(--tools);background:color-mix(in srgb,var(--tools) 18%,transparent)}.res-in{flex-wrap:wrap}.res-in label{display:flex;align-items:center;gap:8px;color:var(--mut);font-size:13px}.res-in .in{width:96px}.res-in select.in{width:auto}
 .noglow body::before{display:none}
 .still *,.still *::before,.still *::after{animation:none!important;transition:none!important}
+.lu-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.lu-c{display:flex;flex-direction:column;gap:3px;padding:8px;border-radius:var(--r);border:1px solid var(--edge);background:var(--glass),color-mix(in srgb,var(--card) 70%,transparent);cursor:pointer;min-width:0}
+.lu-c img,.lu-noimg{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:calc(var(--r) - 8px);background:var(--fill2);margin-bottom:5px}.lu-noimg{display:grid;place-items:center;color:var(--dim)}.lu-noimg svg{width:28px}
+.lu-c b,.lu-c>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lu-c>span{font-size:12px;color:var(--mut)}.lu-c:hover{border-color:var(--edge2)}.lu-act{margin-top:4px;gap:4px}
+dialog.lu-dlg{background:var(--card);color:var(--txt);border:.5px solid var(--sep);border-radius:22px;padding:22px;width:min(980px,94vw);box-shadow:0 30px 80px rgba(0,0,0,.5)}dialog.lu-dlg::backdrop{background:rgba(0,0,0,.55);backdrop-filter:blur(6px)}
+.lu-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:14px 0}.lu-two figure{margin:0}.lu-two img{width:100%;border-radius:14px;display:block}.lu-two figcaption{font-size:12px;color:var(--mut);margin-top:4px}
+.lu-hide img,.lu-hide .lu-noimg{filter:blur(28px) brightness(.5)}.lu-notes{white-space:pre-wrap;color:var(--mut)}
+.lu-drop{display:grid;place-items:center;text-align:center;aspect-ratio:16/9;border:1.5px dashed var(--sep);border-radius:14px;color:var(--mut);cursor:pointer;background:center/cover no-repeat var(--fill2)}.lu-drop:focus,.lu-drop:hover{border-color:var(--blue)}.lu-drop.has span{opacity:0}

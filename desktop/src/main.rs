@@ -11,6 +11,7 @@ use wry::WebViewBuilder;
 
 mod cs2;
 mod discord;
+mod display;
 mod media;
 mod phone;
 mod replays;
@@ -111,6 +112,11 @@ fn api(path: &str, body: &str) -> Resp {
         "/api/cs2inv" => steam::inventory(body).map_or_else(|e| text(e, 400), json),
         "/api/valshop" => valorant::shop(&serde_json::from_str::<String>(body).unwrap_or_default()).map_or_else(|e| text(e, 400), json),
         "/api/downloads" => json(replays::downloads()),
+        "/api/res" => json(display::modes()),
+        "/api/res/test" => done(display::test(body)),
+        "/api/res/reset" => { display::reset(); text("ok", 200) }
+        "/api/res/auto" => done(display::auto(body).map_err(String::from)),
+        "/api/res/valfix" => display::valorant_fix(body).map_or_else(|e| text(e, 400), json),
         "/api/steam" => json(steam::profiles(body)),
         "/api/update" => json(update::check()),
         "/api/update/install" => done(update::install()),

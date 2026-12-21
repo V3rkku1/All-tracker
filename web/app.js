@@ -48,7 +48,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, res: { on: false, games: [{ name: 'CS2', exe: 'cs2.exe', w: 1280, h: 960, hz: 0, stretch: true, on: true }, { name: 'Valorant', exe: 'VALORANT-Win64-Shipping.exe', w: 1280, h: 960, hz: 0, stretch: true, on: false }] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
@@ -1396,7 +1396,51 @@ function sensTool() {
     calc();
   } };
 }
-const TOOLS = { crosshair: ['Crosshair studio', () => crosshairTool()], sens: ['Sensitivity converter', () => sensTool()], music: ['Music auto-pause', () => musicTool()], phone: ['Phone view', () => phoneTool()] };
+const TOOLS = { crosshair: ['Crosshair studio', () => crosshairTool()], sens: ['Sensitivity converter', () => sensTool()], music: ['Music auto-pause', () => musicTool()], res: ['Stretched res', () => resTool()], phone: ['Phone view', () => phoneTool()] };
+// Stretched res: per game resolution, applied by display.rs while that game is the window in front.
+const RES_PRE = [[1280, 960, '4:3'], [1440, 1080, '4:3'], [1024, 768, '4:3'], [1280, 1024, '5:4'], [1680, 1050, '16:10'], [1600, 900, '16:9'], [1920, 1080, '16:9']];
+const RES_GAMES = { CS2: 'cs2.exe', Valorant: 'VALORANT-Win64-Shipping.exe', Deadlock: 'deadlock.exe' };
+const resSync = () => isApp && api('/res/auto', { on: S.res.on, games: S.res.games.filter(g => g.on) }).catch(() => {});
+if (isApp) resSync();
+let resModes = null;
+function resTool() {
+  const R = S.res, M = resModes, hzOf = (w, h) => [...new Set((M?.modes || []).filter(m => m[0] === w && m[1] === h).map(m => m[2]))];
+  const known = (w, h) => !M?.modes?.length || M.modes.some(m => m[0] === w && m[1] === h);
+  const row = (g, i) => `<div class="panel pad res-g" data-i="${i}"><div class="row-flex" style="justify-content:space-between"><div class="row-flex"><input type="checkbox" class="switch" data-r="on" ${g.on ? 'checked' : ''}><b style="font-size:16px">${esc(g.name)}</b><span class="dim mono" style="font-size:12px">${esc(g.exe)}</span></div>
+      <div class="row-flex"><button class="btn" data-ract="test">Test 10 s</button>${g.name === 'Valorant' ? '<button class="btn" data-ract="valfix" title="Valorant shows black bars on 4:3 until its config says otherwise">Fix Valorant black bars</button>' : ''}<button class="ib danger" data-ract="del" title="Remove" aria-label="Remove">${icon('trash')}</button></div></div>
+    <div class="res-pre">${RES_PRE.map(([w, h, a]) => `<button class="chip ${g.w === w && g.h === h ? 'on' : ''}" data-ract="pre" data-w="${w}" data-h="${h}"><b>${w}×${h}</b><span class="dim">${a}</span></button>`).join('')}</div>
+    <div class="row-flex res-in"><label>Width <input class="in mono" data-r="w" type="number" min="640" value="${g.w}"></label><label>Height <input class="in mono" data-r="h" type="number" min="480" value="${g.h}"></label>
+      <label>Refresh <select class="in" data-r="hz"><option value="0">Keep current</option>${hzOf(g.w, g.h).map(z => `<option value="${z}" ${g.hz === z ? 'selected' : ''}>${z} Hz</option>`).join('')}</select></label>
+      <label class="row-flex"><input type="checkbox" data-r="stretch" ${g.stretch ? 'checked' : ''}> Stretch to fill (no black bars)</label></div>
+    ${known(g.w, g.h) ? '' : `<div class="note l" style="margin:10px 0 0">Your graphics card doesn't list ${g.w}×${g.h}. Add it as a custom resolution in NVIDIA Control Panel or AMD Software first.</div>`}</div>`;
+  const html = `<div class="fields" style="max-width:none"><label class="field"><span>Switch resolution automatically</span><input type="checkbox" class="switch" id="resOn" ${R.on ? 'checked' : ''} ${isApp ? '' : 'disabled'}></label>
+      <div class="field"><span>Your monitor</span><span class="mono mut">${M?.native ? `${M.native[0]}×${M.native[1]} @ ${M.native[2]} Hz` : isApp ? '…' : 'Needs the All Tracker PC app.'}${M?.current && M.native && M.current.join() !== M.native.join() ? ` · now ${M.current[0]}×${M.current[1]}` : ''}</span><button class="btn" data-ract="reset">Back to normal now</button></div></div>
+    <div class="sec"><span class="label">Games</span><span class="dim">the resolution is on only while that game is the window in front</span></div>
+    <div class="res-list">${R.games.map(row).join('')}</div>
+    <div class="row-flex" style="margin-top:12px">${Object.keys(RES_GAMES).filter(n => !R.games.some(g => g.name === n)).map(n => `<button class="btn" data-ract="add" data-n="${n}">+ ${n}</button>`).join('')}<button class="btn" data-ract="custom">+ Other game…</button></div>
+    <div class="panel pad" style="margin-top:14px"><div class="label">How it works</div><ul class="hint" style="margin:8px 0 0;padding-left:18px;line-height:1.7">
+      <li>When the game's window is in front, Windows switches to its resolution. Alt-tab out (or close the game) and it goes back after 2 seconds. If the app closes, Windows puts your normal resolution back by itself.</li>
+      <li>Stretch: in NVIDIA Control Panel, Adjust desktop size and position, set Scaling to Full-screen and Perform scaling on GPU (AMD: GPU Scaling on, Scaling Mode Full panel). The app also asks Windows to stretch, but some drivers only follow their own setting.</li>
+      <li>CS2: set the same resolution in video settings, Display Mode Fullscreen, Aspect Ratio 4:3. Valorant: press Fix Valorant black bars with Valorant closed, then pick the resolution in game.</li></ul></div>`;
+  return { html, mount() {
+    const save = () => { saveS(); resSync(); }, re = () => route(true);
+    if (isApp && !M) api('/res').then(m => { resModes = m; if (location.hash === '#/tools/res') re(); }).catch(() => {});
+    $('#resOn').onchange = e => { R.on = e.target.checked; save(); if (!R.on) api('/res/reset'); };
+    view().onchange = e => { const el = e.target, k = el.dataset.r, g = R.games[el.closest('.res-g')?.dataset.i]; if (!k || !g) return;
+      g[k] = el.type === 'checkbox' ? el.checked : +el.value; if (k === 'w' || k === 'h') g.hz = 0; save(); if (k !== 'on' && k !== 'stretch') re(); };
+    view().onclick = e => { const b = e.target.closest('[data-ract]'); if (!b) return; const g = R.games[b.closest('.res-g')?.dataset.i], a = b.dataset.ract;
+      if (a === 'pre') { g.w = +b.dataset.w; g.h = +b.dataset.h; g.hz = 0; save(); re(); }
+      if (a === 'del') { R.games.splice(R.games.indexOf(g), 1); save(); re(); }
+      if (a === 'add') { R.games.push({ name: b.dataset.n, exe: RES_GAMES[b.dataset.n], w: 1280, h: 960, hz: 0, stretch: true, on: true }); save(); re(); }
+      if (a === 'custom') { const exe = prompt('Game exe name (Task Manager, Details tab), e.g. FortniteClient-Win64-Shipping.exe')?.trim(); if (!exe) return;
+        R.games.push({ name: exe.replace(/\.exe$/i, ''), exe: /\.exe$/i.test(exe) ? exe : exe + '.exe', w: 1280, h: 960, hz: 0, stretch: true, on: true }); save(); re(); }
+      if (a === 'reset') api('/res/reset').then(() => toast('Normal resolution back'));
+      if (a === 'test') api('/res/test', g).then(() => { toast(`${g.w}×${g.h} for 10 seconds…`); setTimeout(() => api('/res/reset').then(() => toast('Back to normal')), 1e4); }).catch(err => toast(err.message, { bad: true }));
+      if (a === 'valfix' && confirm(`Set Valorant to ${g.w}×${g.h} without black bars?\n\nClose Valorant first: it overwrites its config when it exits.`))
+        api('/res/valfix', { w: g.w, h: g.h }).then(n => toast(`Valorant config updated (${n} account${n === 1 ? '' : 's'}). Pick ${g.w}×${g.h} in Valorant's video settings.`)).catch(err => toast(err.message, { bad: true }));
+    };
+  } };
+}
 function toolsPage(ctx, tab = 'crosshair') {
   head(TOOLS[tab][0], [['Library'], ['Tools']], 'var(--tools)');
   const t = TOOLS[tab][1]();
@@ -2187,7 +2231,7 @@ const ctxNow = () => { const t = tok; return { alive: () => t === tok }; };
 const ROUTES = [
   [/^\/$/, overview], [/^\/(cs2|valorant|deadlock)$/, (c, g) => gamePage(c, g, myId(g), true)], [/^\/(cs2|valorant|deadlock)\/match\/(.+)$/, matchPage],
   [/^\/players$/, playersPage], [/^\/p\/(cs2|valorant|deadlock)\/(.+)$/, (c, g, id) => gamePage(c, g, id, false)], [/^\/replays$/, replaysPage],
-  [/^\/tools(?:\/(crosshair|sens|music|phone))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(?!(?:collection|loadout|pass|prices|stats)$)([^/]+))?(?:\/(collection|loadout|pass|prices|stats))?$/, (c, a, v) => shopPage(c, a && decodeURIComponent(a), v)], [/^\/live$/, livePage], [/^\/achievements(?:\/(done|todo|cs2|valorant|deadlock))?$/, achPage], [/^\/compare\/(cs2|valorant|deadlock)\/([^/]+)\/([^/]+)$/, comparePage],
+  [/^\/tools(?:\/(crosshair|sens|music|res|phone))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(?!(?:collection|loadout|pass|prices|stats)$)([^/]+))?(?:\/(collection|loadout|pass|prices|stats))?$/, (c, a, v) => shopPage(c, a && decodeURIComponent(a), v)], [/^\/live$/, livePage], [/^\/achievements(?:\/(done|todo|cs2|valorant|deadlock))?$/, achPage], [/^\/compare\/(cs2|valorant|deadlock)\/([^/]+)\/([^/]+)$/, comparePage],
 ];
 function route(keepScroll, quiet) {
   tok++;
@@ -2208,7 +2252,7 @@ let palItems = [], palSel = 0;
 function palOpen() { $('#palIn').value = ''; palRender(); $('#pal').showModal(); $('#palIn').focus(); }
 function palRender() {
   const q = $('#palIn').value.trim(), ql = q.toLowerCase();
-  const items = [...flatNav.map(([t, h]) => ({ t: 'Go to ' + t, h, k: 'page' })), { t: 'Crosshair studio', h: '#/tools/crosshair', k: 'tool' }, { t: 'Sensitivity converter', h: '#/tools/sens', k: 'tool' }, { t: 'Music auto-pause', h: '#/tools/music', k: 'tool' }, { t: 'Phone view: live data on your phone (QR)', h: '#/tools/phone', k: 'tool' },
+  const items = [...flatNav.map(([t, h]) => ({ t: 'Go to ' + t, h, k: 'page' })), { t: 'Crosshair studio', h: '#/tools/crosshair', k: 'tool' }, { t: 'Sensitivity converter', h: '#/tools/sens', k: 'tool' }, { t: 'Music auto-pause', h: '#/tools/music', k: 'tool' }, { t: 'Stretched resolution switcher', h: '#/tools/res', k: 'tool' }, { t: 'Phone view: live data on your phone (QR)', h: '#/tools/phone', k: 'tool' },
     { t: 'Refresh all data', fn: () => refreshAll(false), k: 'action' },
     ...riotSaved.filter(n => !same(n, riotOn())).map(n => ({ t: 'Riot Client: switch to ' + (S.riotNick?.[n.toLowerCase()] ? `${S.riotNick[n.toLowerCase()]} (${n})` : n), fn: () => riotSwitch(n), k: 'account' })),
     ...valAccs().filter(n => n !== S.valName).map(n => ({ t: 'Switch Valorant account: ' + n, fn: () => { S.valName = n; saveS(); toast('Valorant: ' + n); location.hash.startsWith('#/valorant') ? route(true) : go('#/valorant'); }, k: 'account' })), ...(isApp ? [{ t: 'Check for updates', fn: () => (go('#/settings'), setTimeout(() => updateCheck(false), 50)), k: 'action' }] : []),

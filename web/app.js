@@ -668,7 +668,8 @@ async function valRanks(reg = S.valRegion, root = view()) {
     const s = await fetchC('vkd:' + tr.dataset.puuid, () => get(`${HEN}/v1/by-puuid/stored-matches/${reg}/${tr.dataset.puuid}?size=10&mode=competitive`, { Authorization: key('valorant') }).then(r => (r.data || []).map(x => x.stats)).then(a => ({ k: sum(a, x => x.kills), d: sum(a, x => x.deaths), n: a.length, hs: sum(a, x => x.shots?.head || 0), shots: sum(a, x => (x.shots?.head || 0) + (x.shots?.body || 0) + (x.shots?.leg || 0)) })), 21600).catch(() => null);
     const kdv = s?.n ? s.k / Math.max(s.d, 1) : null; if (kdv != null) { kdTd.textContent = kdv.toFixed(2); kdTd.className = `r mono ${kdv >= 1 ? 'w' : 'l'}`; kdTd.title = `last ${s.n} competitive`; }
     // Smurf check: two or more signs, or a very low level with a high rank. Signs and why go in the tag's tooltip.
-    const lvl = +tr.querySelector('td[data-c="Level"]')?.textContent, tier = tierIdx(c.currenttierpatched), hs = s?.shots ? s.hs / s.shots * 100 : null;
+    const lvl = +tr.querySelector('td[data-c="Level"]')?.textContent, tier = tierIdx(c.currenttierpatched), hs = s?.shots ? s.hs / s.shots * 100 : null, hsTd = tr.querySelector('td[data-c="HS"]');
+    if (hsTd && hs != null) hsTd.textContent = Math.round(hs) + '%';
     const why = [lvl && lvl < 60 && `level ${lvl}`, tier >= 15 && lvl && lvl < 100 && `${c.currenttierpatched} at level ${lvl}`, kdv >= 1.5 && `${kdv.toFixed(2)} K/D in last ${s.n}`,
       hs >= 30 && `${Math.round(hs)}% headshots`, s && s.n < 5 && `only ${s.n} competitive matches stored`].filter(Boolean);
     if (why.length >= 2 || (lvl && lvl < 30 && tier >= 12)) { tr.dataset.smurf = 1; tr.querySelector('td.main')?.insertAdjacentHTML('beforeend', ` <span class="tag smurf" title="${esc(why.join(' · '))}">smurf?</span>`); }
@@ -1778,17 +1779,32 @@ function phoneLastMatch() {
       ${m.rank ? `<div class="big"><div class="k">Rating after</div><div class="v">${Number(m.rank).toLocaleString()}</div><div class="dim" style="font-size:12px">Premier</div></div>` : ''}</div>
     <div class="charts bd" style="--g:1;margin-top:16px">${liveSession(g)}</div></div>`;
 }
+// Phones can't hover: rank names under the icons and smurf reasons as text.
+const RK_SHORT = { Ascendant: 'Asc', Immortal: 'Imm', Diamond: 'Dia', Platinum: 'Plat', Radiant: 'Rad' };
+function phoneTouch(el) {
+  el.querySelectorAll('.vlob img.rk[title]').forEach(i => i.insertAdjacentHTML('afterend', `<small class="rkn">${esc((i.title.match(/^[A-Za-z]+(?: \d)?/)?.[0] || '').replace(/^\w+/, w => RK_SHORT[w] || w))}</small>`));
+  el.querySelector('.smurf-sum')?.replaceChildren(el.querySelector('.smurf-sum').textContent.replace(' Hover the tag to see why.', ''));
+  el.querySelectorAll('.vlob .tag.smurf[title]').forEach(t => t.closest('td').insertAdjacentHTML('beforeend', `<small class="rkn why">${esc(t.title)}</small>`));
+}
+// Your own profile tiles (rank, RR, peak, K/D, HS…) for the game being played, else the last one played.
+function phoneMe(g) {
+  g = g || Object.keys(GAMES).find(ready); const d = g && ready(g) && cget(`prof:${g}:${myId(g)}`)?.data;
+  if (!d?.tiles) return '';
+  return `<div class="ph-me"><div class="sec"><span class="label">You · ${GAMES[g].name}</span><span class="dim">${esc(d.name || '')}</span></div>
+    <div class="board">${d.tiles.map(t => `<div class="big"><div class="k">${esc(t[0])}</div><div class="v">${t[4] || ''}${esc(t[1])}<small>${esc(t[2])}</small></div><div class="dim" style="font-size:12px">${esc(t[3])}</div></div>`).join('')}</div></div>`;
+}
 async function phoneSync() {
   if (!isApp || (!S.phone && phoneLast === 'off')) return;
   if (!S.phone) { phoneLast = 'off'; return api('/phone', { on: false }).catch(() => {}); }
   const g = liveGame(), d = g && live[g], el = document.createElement('div');
   el.innerHTML = '<div class="ph-live"></div>' + phoneLastMatch(); const lv = el.firstChild;
-  if (d) { lv.innerHTML = `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}<div class="charts bd" style="--g:1;margin-top:16px">${liveSession(g)}</div>`; if (d.vplayers) {
+  if (d) { lv.innerHTML = `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}<div class="charts bd ph-today" style="--g:1;margin-top:16px">${liveSession(g)}</div>`; if (d.vplayers) {
     // Ranks per lobby once: a new lobby (or new picks) re-asks, the score ticking doesn't.
     const k = JSON.stringify(d.vplayers), lob = lv.querySelector('.vlob');
     if (phoneLob.k === k) lob?.replaceWith(...Object.assign(document.createElement('div'), { innerHTML: phoneLob.h }).children);
-    else { await valRanks(d.vreg, el); phoneLob = { k, h: (el.querySelector('.smurf-sum')?.outerHTML || '') + (el.querySelector('.vlob')?.outerHTML || '') }; }
+    else { await valRanks(d.vreg, el); phoneTouch(el); phoneLob = { k, h: (el.querySelector('.smurf-sum')?.outerHTML || '') + (el.querySelector('.vlob')?.outerHTML || '') }; }
   } }
+  lv.insertAdjacentHTML('beforeend', phoneMe(g || Object.keys(GAMES).filter(x => hist(x)[0]).sort((a, b) => hist(b)[0].t - hist(a)[0].t)[0]));
   // Posted every tick (localhost, cheap): the answer also says whether a phone is still polling.
   const r = await api('/phone', { on: true, html: el.innerHTML }).catch(e => (toast('Phone view: ' + e.message, { bad: true }), (S.phone = false), saveS(), null));
   phoneLast = r ? 'on' : 'off'; phoneUrl = r?.url || ''; phoneQr = r?.qr || ''; phoneSeen = r?.seen ?? null;
@@ -1946,9 +1962,8 @@ function liveIdle(g) {
   return `<div class="gcard" style="--c:${GAMES[g].c}"><div class="top"><span class="label" style="color:${GAMES[g].c}">${GAMES[g].name}</span><span class="tag">waiting</span></div>
     ${m ? `<div><span class="dim" style="font-size:12px">Last match · ${ago(m.t)}</span><div><b class="${m.res === 'W' ? 'w' : 'l'}">${m.res === 'W' ? 'Win' : m.res === 'L' ? 'Loss' : 'Draw'}</b> ${esc(m.title)} <span class="mono dim">${m.k ?? '-'}/${m.d ?? '-'}/${m.a ?? '-'}</span></div></div>
       <div class="mut" style="font-size:12.5px">Today: ${s.length ? `${s.filter(x => x.res === 'W').length}W ${s.filter(x => x.res === 'L').length}L` : 'no matches yet'}</div>` : ''}
-    <div class="dim" style="font-size:12px">${LIVE_HOW[g][1]}</div>${isApp ? `<button class="btn" data-act="launch" data-g="${g}" style="align-self:flex-start">${icon('play')} Launch ${GAMES[g].name}</button>` : ''}</div>`;
+    <div class="dim" style="font-size:12px">${LIVE_HOW[g][1]}</div></div>`;
 }
-const launchGame = g => api('/launch', g).then(() => toast(`Starting ${GAMES[g].name}…`)).catch(e => toast(e.message, { bad: true }));
 // CS2 live: your numbers, health/armor/money and the round-by-round timeline from your side.
 const CS_END = { elimination: 'Elim', bomb: 'Bomb', defuse: 'Defuse', time: 'Time' };
 // Callouts: what the enemy can likely buy this round, from the round history and CS2's loss bonus
@@ -2004,8 +2019,8 @@ function valLobby(d) {
   const pick = d.vstate === 'PREGAME', row = p => { const ag = VAG[String(p.agent).toLowerCase()], picking = pick && p.lock !== 'locked';
     return `<tr data-puuid="${esc(p.puuid)}" class="${p.me ? 'me' : ''}${p.name ? ' click' : ''}"${p.name ? ` data-href="#/p/valorant/${encodeURIComponent(p.name)}" title="Look up ${esc(p.name)}"` : ''}>
       <td class="main">${p.agent ? `<img class="pav${picking ? ' picking' : ''}" src="https://media.valorant-api.com/agents/${esc(p.agent)}/displayicon.png" alt="" loading="lazy">` : '<span class="pav"></span>'}${pn(p) ? `<span class="party p${pn(p) % 4}" title="Party ${pn(p)}: queued together">${pn(p)}</span>` : ''}${esc(p.name || ag || 'Hidden')}${p.me ? ' <span class="tag">you</span>' : metTag(met[p.puuid])}<span class="dim">${!p.name ? ' · streamer mode' : ag ? ' · ' + esc(ag) : ''}${picking ? ' · picking' : ''}</span></td>
-      <td class="r mono" data-c="Level">${p.level ?? '—'}</td><td class="r mono" data-c="Rank">—</td><td class="r mono" data-c="Peak">—</td><td class="r mono" data-c="K/D">—</td></tr>`; };
-  const team = (n, ps) => ps.length ? `<div class="panel tbl-wrap" data-team="${n === 'Enemy team' ? 'enemy' : 'ally'}"><table class="tbl"><thead><tr><th>${n}</th><th class="r">Level</th><th class="r">Rank</th><th class="r">Peak</th><th class="r" title="last 10 competitive">K/D</th></tr></thead><tbody>${ps.map(row).join('')}</tbody></table></div>` : '';
+      <td class="r mono" data-c="Level">${p.level ?? '—'}</td><td class="r mono" data-c="Rank">—</td><td class="r mono" data-c="Peak">—</td><td class="r mono" data-c="K/D">—</td><td class="r mono" data-c="HS">—</td></tr>`; };
+  const team = (n, ps) => ps.length ? `<div class="panel tbl-wrap" data-team="${n === 'Enemy team' ? 'enemy' : 'ally'}"><table class="tbl"><thead><tr><th>${n}</th><th class="r" data-c="Level">Level</th><th class="r" data-c="Rank">Rank</th><th class="r" data-c="Peak">Peak</th><th class="r" data-c="K/D" title="last 10 competitive">K/D</th><th class="r" data-c="HS" title="headshots, last 10 competitive">HS</th></tr></thead><tbody>${ps.map(row).join('')}</tbody></table></div>` : '';
   const a = d.vplayers.filter(p => p.ally), e = d.vplayers.filter(p => !p.ally);
   return `<div class="charts bd vlob" style="--g:${e.length ? 2 : 1}">${team(d.vstate === 'MENUS' ? 'Your party' : 'Your team', a)}${team('Enemy team', e)}</div>`;
 }
@@ -2176,7 +2191,6 @@ function palRender() {
   const items = [...flatNav.map(([t, h]) => ({ t: 'Go to ' + t, h, k: 'page' })), { t: 'Crosshair studio', h: '#/tools/crosshair', k: 'tool' }, { t: 'Sensitivity converter', h: '#/tools/sens', k: 'tool' }, { t: 'Music auto-pause', h: '#/tools/music', k: 'tool' }, { t: 'Phone view: live data on your phone (QR)', h: '#/tools/phone', k: 'tool' },
     { t: 'Refresh all data', fn: () => refreshAll(false), k: 'action' },
     ...riotSaved.filter(n => !same(n, riotOn())).map(n => ({ t: 'Riot Client: switch to ' + (S.riotNick?.[n.toLowerCase()] ? `${S.riotNick[n.toLowerCase()]} (${n})` : n), fn: () => riotSwitch(n), k: 'account' })),
-    ...(isApp ? Object.keys(GAMES).map(g => ({ t: 'Launch ' + GAMES[g].name, fn: () => launchGame(g), k: 'game' })) : []),
     ...valAccs().filter(n => n !== S.valName).map(n => ({ t: 'Switch Valorant account: ' + n, fn: () => { S.valName = n; saveS(); toast('Valorant: ' + n); location.hash.startsWith('#/valorant') ? route(true) : go('#/valorant'); }, k: 'account' })), ...(isApp ? [{ t: 'Check for updates', fn: () => (go('#/settings'), setTimeout(() => updateCheck(false), 50)), k: 'action' }] : []),
     ...(JSON.parse(localStorage.getItem('atXhLib') || '[]')).map(x => ({ t: 'Copy crosshair: ' + x.name, fn: () => copy(x.code, 'Crosshair code copied'), k: x.game }))].filter(i => i.t.toLowerCase().includes(ql));
   if (q.length > 2) {
@@ -2240,7 +2254,6 @@ document.addEventListener('click', async e => {
       case 'clear-recent': localStorage.removeItem(RECENT); return route();
       case 'compare': return compare(b.dataset.g, b.dataset.id, b);
       case 'skin': return skinView(b.dataset.id);
-      case 'launch': return launchGame(b.dataset.g);
       case 'riot-save': return api('/riot/save').then(id => { toast('Saved login of ' + id); riotLoad(); if (location.hash.startsWith('#/shop')) route(true); }).catch(e => toast(e.message, { bad: true }));
       case 'phone-copy': return navigator.clipboard.writeText(phoneUrl).then(() => toast('Link copied'));
       case 'discord-test': return S.discordId ? api('/discord', { id: S.discordId, activity: { details: 'All Tracker', state: 'Discord status works' } }).then(() => { toast('Check your Discord profile: status set for 15 s'); setTimeout(() => discordSync(true), 15e3); }).catch(e => toast('Discord: ' + e.message, { bad: true })) : toast('Enter the Application ID first', { bad: true });

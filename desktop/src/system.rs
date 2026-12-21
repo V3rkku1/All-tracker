@@ -1,21 +1,7 @@
-// Game launcher (Live page, Ctrl+K) and Riot Client login switcher.
-use crate::replays::{opener, spawn};
+// Riot Client login switcher.
+use crate::replays::spawn;
 use serde_json::Value;
 use std::{fs, path::{Path, PathBuf}, process::Command};
-
-/// Launches a game through Steam or the Riot Client.
-pub fn launch(game: &str) -> Result<(), &'static str> {
-    match game.trim_matches('"') {
-        "cs2" => spawn(opener("steam://rungameid/730")),
-        "deadlock" => spawn(opener("steam://rungameid/1422450")),
-        "valorant" => {
-            let mut c = Command::new(riot_exe()?);
-            c.args(["--launch-product=valorant", "--launch-patchline=live"]);
-            spawn(c)
-        }
-        _ => Err("unknown game"),
-    }
-}
 
 fn riot_exe() -> Result<String, &'static str> {
     // RiotClientInstalls.json: {"rc_default": "C:/Riot Games/Riot Client/RiotClientServices.exe", ...}

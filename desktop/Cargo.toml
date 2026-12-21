@@ -16,6 +16,7 @@ qrcodegen = "1.8"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = ["Media_Control", "Foundation_Collections", "Storage_Streams", "Win32_Foundation", "Win32_Security_Cryptography"] }
+tray-icon = { version = "0.21", default-features = false }
 
 [profile.release]
 strip = true

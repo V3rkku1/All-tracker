@@ -26,6 +26,8 @@ const OPEN: &str = "\0open:";
 const CLOSE: &str = "\0close";
 const LOGIN: &str = "\0riotlogin"; // open Riot's sign-in page (shop without the Riot Client)
 const LOGIN_DONE: &str = "\0riotdone";
+const SHOW: &str = "\0show"; // tray click, or the app started again while hidden in the tray
+const QUIT: &str = "\0quit";
 const SITE_BAR: f64 = 44.0;
 
 // Web UI baked into the exe: (path, content type, text).
@@ -97,7 +99,6 @@ fn api(path: &str, body: &str) -> Resp {
         "/api/replays/download" => done(replays::download(body).map_err(String::from)),
         "/api/media" => done(media::set(body == r#""pause""#)),
         "/api/deadlock/running" => json(serde_json::json!(deadlock_running())),
-        "/api/launch" => done(system::launch(body).map_err(String::from)),
         "/api/discord" => done(discord::set(body).map_err(String::from)),
         "/api/riot/accounts" => json(serde_json::json!(system::riot_accounts())),
         "/api/riot/save" => system::riot_save().map_or_else(|e| text(e, 400), |id| json(serde_json::json!(id))),
@@ -138,8 +139,11 @@ fn title_bar(hwnd: isize, light: bool) {
 fn main() {
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     let proxy = event_loop.create_proxy();
-    // Port taken = app already running; a second window would fight over it.
-    let Ok(server) = tiny_http::Server::http(ADDR) else { return };
+    // Port taken = app already running (maybe hidden in the tray): bring that window back instead.
+    let Ok(server) = tiny_http::Server::http(ADDR) else {
+        let _ = ureq::post(format!("http://{ADDR}/api/show")).header("X-AT", "1").send("");
+        return;
+    };
     let token = cs2::install(PORT);
     let vp = event_loop.create_proxy();
     valorant::watch(move |js| drop(vp.send_event(js)));
@@ -156,7 +160,9 @@ fn main() {
                 let resp = if path.starts_with("/api/") {
                     // Other sites can't send X-AT without a CORS preflight we never answer; Host check stops DNS rebinding.
                     let has = |k: &'static str, v: Option<&str>| req.headers().iter().any(|h| h.field.equiv(k) && v.is_none_or(|v| h.value.as_str() == v));
-                    if has("X-AT", None) && has("Host", Some(ADDR)) { api(&path, &body) } else { text("forbidden", 403) }
+                    if !(has("X-AT", None) && has("Host", Some(ADDR))) { text("forbidden", 403) }
+                    else if path == "/api/show" { let _ = proxy.send_event(SHOW.into()); text("ok", 200) }
+                    else { api(&path, &body) }
                 } else if *req.method() == Method::Post {
                     // CS2 GSI. Token check drops fake posts; re-serializing means only data, never script, reaches the webview.
                     if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&body) {
@@ -229,6 +235,20 @@ fn main() {
         wry::Rect { position: wry::dpi::PhysicalPosition::new(0, bar).into(), size: wry::dpi::PhysicalSize::new(size.width, size.height.saturating_sub(bar)).into() }
     };
 
+    // Tray: closing the window hides it here; tracking and the phone view keep running. Quit is in the tray menu.
+    #[cfg(windows)]
+    let _tray = {
+        use tray_icon::{menu::{Menu, MenuEvent, MenuItem}, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+        let (menu, open_i, quit_i) = (Menu::new(), MenuItem::new("Open All Tracker", true, None), MenuItem::new("Quit", true, None));
+        let _ = menu.append_items(&[&open_i, &quit_i]);
+        let (quit_id, p) = (quit_i.id().clone(), std::sync::Mutex::new(event_loop.create_proxy()));
+        MenuEvent::set_event_handler(Some(move |e: MenuEvent| drop(p.lock().unwrap().send_event(if e.id == quit_id { QUIT } else { SHOW }.into()))));
+        let p = std::sync::Mutex::new(event_loop.create_proxy());
+        TrayIconEvent::set_event_handler(Some(move |e| if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e { let _ = p.lock().unwrap().send_event(SHOW.into()); }));
+        TrayIconBuilder::new().with_tooltip("All Tracker").with_menu(Box::new(menu)).with_menu_on_left_click(false)
+            .with_icon(tray_icon::Icon::from_resource(1, None).expect("icon.ico resource")).build().ok()
+    };
+
     event_loop.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         match event {
@@ -262,6 +282,12 @@ fn main() {
                 }
                 let _ = webview.evaluate_script("window.siteBar&&siteBar(null)");
             }
+            Event::UserEvent(e) if e == SHOW => {
+                window.set_visible(true);
+                window.set_minimized(false);
+                window.set_focus();
+            }
+            Event::UserEvent(e) if e == QUIT => *flow = ControlFlow::Exit,
             Event::UserEvent(js) => {
                 let _ = webview.evaluate_script(&js);
             }
@@ -270,6 +296,7 @@ fn main() {
                     let _ = s.set_bounds(bounds(&window));
                 }
             }
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } if cfg!(windows) => window.set_visible(false),
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *flow = ControlFlow::Exit,
             _ => {}
         }

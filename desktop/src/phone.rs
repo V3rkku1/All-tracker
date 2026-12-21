@@ -24,7 +24,13 @@ const PAGE: &str = r##"<!doctype html><html data-theme="dark"><head><meta charse
 .ph-top{display:flex;align-items:center;gap:10px;margin-bottom:14px}.ph-top b{font-size:17px;letter-spacing:-.01em}.ph-top span{margin-left:auto;font-size:12px;color:var(--mut);display:flex;align-items:center;gap:6px}
 .ph-top i{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}.off .ph-top i{background:var(--loss,#ff453a);box-shadow:none}
 .ph-wait{display:grid;place-items:center;align-content:center;text-align:center;gap:8px;min-height:50vh;color:var(--mut)}.ph-wait b{color:var(--txt);font-size:18px}.ph-wait svg{opacity:.5;animation:ph 2s ease-in-out infinite}
-@keyframes ph{50%{opacity:.15}}.vlob{grid-template-columns:1fr!important}.vlob .tbl th:nth-child(4),.vlob .tbl td[data-c=Peak]{display:none}.vlob .tbl{font-size:13px}.vlob .tbl th,.vlob .tbl td{padding-left:8px;padding-right:8px}
+@keyframes ph{50%{opacity:.15}}.vlob{grid-template-columns:1fr!important}.vlob .tbl{font-size:12.5px}.vlob .tbl th,.vlob .tbl td{padding-left:4px;padding-right:4px}.vlob .tbl th{font-size:10px}.vlob td.main{max-width:24vw;white-space:normal}.vlob td[data-c]{white-space:nowrap}.vlob .rk{display:block;margin-left:auto}
+.rkn{display:block;font-size:10px;color:var(--mut);line-height:1.2}.rkn.why{color:var(--loss,#ff453a);white-space:normal}.ph-live .ph-wait{min-height:32vh}
+.vlob .tbl-wrap{overflow-x:auto}.vlob td.main{overflow:hidden;text-overflow:ellipsis}.ph-me{margin-top:18px}.ph-me .big{min-height:0!important}.ph-me .v{font-size:16px!important}.ph-me .board{grid-template-columns:repeat(3,1fr)!important}.ph-me .v{display:flex;align-items:center;gap:4px}.ph-me .v .rk{width:22px;height:22px}.ph-me .big{padding:10px!important}
+.h-score .ph-live .live-card,.h-timer .callouts,.h-cstats .ph-live>.board:not(.callouts),.h-players .vlob,.h-players .smurf-sum,.h-today .ph-today,.h-me .ph-me,.h-music .mp,.h-music [data-t=music],.h-rkn .rkn,
+.h-cLevel [data-c=Level],.h-cPeak [data-c=Peak],.h-cKD [data-c="K/D"],.h-cHS [data-c=HS]{display:none!important}
+dialog{width:min(92vw,420px);border:0;border-radius:18px;padding:18px;background:var(--card);color:var(--txt)}dialog::backdrop{background:#000a}dialog h3{margin:0 0 10px;font-size:17px}dialog h4{margin:14px 0 4px;font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
+dialog label{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid #ffffff12;font-size:15px}dialog input{width:20px;height:20px;accent-color:var(--green)}dialog .done{width:100%;margin-top:16px;padding:12px;border:0;border-radius:12px;background:var(--txt);color:#000;font:600 15px var(--sans)}
 .mp{position:relative;overflow:hidden;margin-top:16px;padding:14px;border-radius:18px;background:var(--card)}.mp-bg{position:absolute;inset:-30px;background:center/cover;filter:blur(30px) saturate(1.6);opacity:.45;transition:background-image .4s}
 .mp>*:not(.mp-bg){position:relative}.mp-h{display:flex;gap:12px;align-items:center}.mp-h img{width:64px;height:64px;border-radius:10px;object-fit:cover;background:#0006;flex:none}
 .mp-h div{min-width:0}.mp-h b,.mp-h span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mp-h b{font-size:16px}.mp-h span{font-size:13px;color:var(--mut)}.mp-h em{font-style:normal;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
@@ -34,7 +40,13 @@ const PAGE: &str = r##"<!doctype html><html data-theme="dark"><head><meta charse
 @media (orientation:landscape) and (max-height:600px){.mp{margin-top:0;position:sticky;top:8px}.mp{padding:12px}.mp-h img{width:52px;height:52px}.mp-b{gap:6px}.mp-b #mpg{width:52px;height:52px}}.ph-tabs{display:flex;gap:4px;padding:3px;margin-bottom:14px;border-radius:12px;background:var(--card)}.ph-tabs button{flex:1;padding:8px;border:0;border-radius:9px;background:none;color:var(--mut);font:600 13px var(--sans)}.ph-tabs button.on{background:var(--card2);color:var(--txt)}
 .t-live .ph-last,.t-live .mp,.t-last .ph-live,.t-last .mp,.t-music #v{display:none}.t-music .mp{margin-top:0}
 @media (orientation:landscape) and (max-height:600px){.ph-tabs{grid-column:1/-1;margin-bottom:10px}.ph-tabs [data-t=music]{display:none}.t-live .mp,.t-last .mp{display:block}.t-music #v{display:block}.t-music .ph-last{display:none}.mp{margin-top:0}}</style></head>
-<body><div class="ph-top"><b>All Tracker</b><span><i></i><em id="st" style="font-style:normal">Connecting…</em><button class="ph-wake" id="oled" aria-label="Pure black">OLED</button><button class="ph-wake" id="size" aria-label="Text size">Aa</button><button class="ph-wake" id="wake">☀ Stay awake</button></span></div><div class="ph-tabs"><button data-t="live">Live</button><button data-t="music">Music</button><button data-t="last">Last match</button></div><div id="v"></div>
+<body><div class="ph-top"><b>All Tracker</b><span><i></i><em id="st" style="font-style:normal">Connecting…</em><button class="ph-wake" id="cfg" aria-label="Customize">⚙</button><button class="ph-wake" id="wake">☀ Stay awake</button></span></div><div class="ph-tabs"><button data-t="live">Live</button><button data-t="music">Music</button><button data-t="last">Last match</button></div><div id="v"></div>
+<dialog id="cd"><form method="dialog"><h3>Customize</h3>
+<h4>Look</h4><label>Pure black (OLED)<input type="checkbox" data-o="oled"></label><label>Bigger text<input type="checkbox" data-o="big"></label><label>Biggest text<input type="checkbox" data-o="big2x"></label>
+<h4>Show</h4><label>Match score<input type="checkbox" data-h="score"></label><label>Round timer and enemy buy (CS2)<input type="checkbox" data-h="timer"></label><label>Your stats (CS2)<input type="checkbox" data-h="cstats"></label>
+<label>Players and ranks (Valorant)<input type="checkbox" data-h="players"></label><label>Today<input type="checkbox" data-h="today"></label><label>Your profile<input type="checkbox" data-h="me"></label><label>Music player<input type="checkbox" data-h="music"></label>
+<h4>Player table</h4><label>Level<input type="checkbox" data-h="cLevel"></label><label>Peak rank<input type="checkbox" data-h="cPeak"></label><label>K/D<input type="checkbox" data-h="cKD"></label><label>Headshot %<input type="checkbox" data-h="cHS"></label><label>Rank names and smurf reasons<input type="checkbox" data-h="rkn"></label>
+<button class="done">Done</button></form></dialog>
 <div class="mp none" id="mp"><div class="mp-bg"></div><div class="mp-h"><img id="mpa" alt=""><div><em id="mpx">Music</em><b id="mpt">Nothing playing</b><span id="mpr">Play something on the PC</span></div></div>
 <div class="mp-bar"><i id="mpb"></i></div><div class="mp-tm"><span id="mpp">0:00</span><span id="mpd">0:00</span></div>
 <div class="mp-b"><button data-a="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button><button data-a="toggle" id="mpg" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path id="mpi" d="M7 4v16l13-8z"/></svg></button><button data-a="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button></div></div><script>
@@ -49,20 +61,28 @@ wb.onclick = () => wb.classList.contains('on') ? wakeOff() : wakeOn();
 // Was on last time: turn back on with the first tap, and again when the page comes back to the front.
 if (localStorage.wake) document.addEventListener('click', () => wb.classList.contains('on') || wakeOn(), { once: true });
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && wb.classList.contains('on') && wakeOn());
-// Pure black (OLED) and text size, remembered on this phone.
-const html = document.documentElement, SIZES = [1, 1.15, 1.3], look = () => { html.classList.toggle('oled', !!localStorage.oled); document.body.style.zoom = SIZES[+localStorage.size || 0]; html.classList.toggle('big2', +localStorage.size > 0); };
-document.getElementById('oled').onclick = () => { localStorage.oled = localStorage.oled ? '' : 1; look(); };
-document.getElementById('size').onclick = () => { localStorage.size = ((+localStorage.size || 0) + 1) % SIZES.length; look(); }; look();
+// Customize (remembered on this phone): look, and which parts show. localStorage.hide = hidden part names.
+const html = document.documentElement, SIZES = [1, 1.15, 1.3], cd = document.getElementById('cd'), hidden = () => (localStorage.hide || '').split(' ').filter(Boolean);
+const look = () => { html.classList.toggle('oled', !!localStorage.oled); document.body.style.zoom = SIZES[+localStorage.size || 0]; html.classList.toggle('big2', +localStorage.size > 0);
+  document.body.className = document.body.className.replace(/\bh-\S+/g, '').trim(); hidden().forEach(h => document.body.classList.add('h-' + h));
+  cd.querySelectorAll('[data-h]').forEach(i => (i.checked = !hidden().includes(i.dataset.h)));
+  cd.querySelector('[data-o=oled]').checked = !!localStorage.oled; cd.querySelector('[data-o=big]').checked = +localStorage.size === 1; cd.querySelector('[data-o=big2x]').checked = +localStorage.size === 2; };
+cd.onchange = e => { const i = e.target;
+  if (i.dataset.h) localStorage.hide = (i.checked ? hidden().filter(h => h !== i.dataset.h) : [...hidden(), i.dataset.h]).join(' ');
+  else if (i.dataset.o === 'oled') localStorage.oled = i.checked ? 1 : '';
+  else localStorage.size = i.checked ? (i.dataset.o === 'big' ? 1 : 2) : 0;
+  look(); if (i.dataset.h === 'music' && i.checked === false && localStorage.tab === 'music') tab('live'); };
+document.getElementById('cfg').onclick = () => cd.showModal();
 // Round/bomb countdowns carry the PC's end time; X-Now gives the PC clock so a phone clock that is off doesn't matter.
 let skew = 0; setInterval(() => document.querySelectorAll('[data-end]').forEach(e => { const t = Math.max(0, Math.ceil((e.dataset.end - Date.now() - skew) / 1000)); e.textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }), 250);
 // Tabs: Live / Music / Last match, remembered on this phone.
 const tabs = document.querySelector('.ph-tabs'), tab = t => { document.body.classList.remove('t-live', 't-music', 't-last'); document.body.classList.add('t-' + t); tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); localStorage.tab = t; };
-tabs.onclick = e => e.target.dataset.t && tab(e.target.dataset.t); tab(localStorage.tab || 'live');
+tabs.onclick = e => e.target.dataset.t && tab(e.target.dataset.t); tab(localStorage.tab || 'live'); look();
 const k = new URLSearchParams(location.search).get('k'), v = document.getElementById('v'), st = document.getElementById('st');
 const wait = '<div class="ph-wait"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><b>Waiting for a match</b><div>Start CS2, Valorant or Deadlock. This page updates by itself.</div></div>';
 let last = null;
 const tick = () => fetch('/live?k=' + encodeURIComponent(k)).then(r => { if (!r.ok) throw 0; skew = +r.headers.get('X-Now') - Date.now() || 0; return r.text(); })
-  .then(h => { document.body.classList.remove('off'); st.textContent = 'Connected'; if (h !== last) { v.innerHTML = last = h; const lv = v.querySelector('.ph-live'); if (lv && !lv.innerHTML.trim()) lv.innerHTML = wait; else if (!lv && !h) v.innerHTML = wait; } })
+  .then(h => { document.body.classList.remove('off'); st.textContent = 'Connected'; if (h !== last) { v.innerHTML = last = h; const lv = v.querySelector('.ph-live'); if (lv && !lv.querySelector('.live-card')) lv.insertAdjacentHTML('afterbegin', wait); else if (!lv && !h) v.innerHTML = wait; } })
   .catch(() => { document.body.classList.add('off'); st.textContent = 'PC not reachable'; });
 // Music player: polls the PC, runs the progress bar locally between polls.
 const $m = id => document.getElementById(id), mp = $m('mp'), fmt = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
@@ -83,6 +103,9 @@ const NOART = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAA
 tick(); music(); setInterval(tick, 2000); setInterval(music, 2000); setInterval(draw, 500);
 </script></body></html>"##;
 
+// Wrong or missing key: say what to do instead of a bare "forbidden".
+const OLD: &str = r#"<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>All Tracker</title><body style="font:16px system-ui;background:#000;color:#fff;padding:40px 24px;text-align:center"><h2>Old link</h2><p style="color:#999">This link is from an older All Tracker version. On the PC open All Tracker, Tools, Phone view and scan the QR code again. If you added this page to your home screen, remove it and add the new one. The new link keeps working after restarts.</p>"#;
+
 /// The link as an SVG QR code (dark modules on white, with the quiet zone scanners need).
 fn qr_svg(text: &str) -> String {
     let Ok(q) = qrcodegen::QrCode::encode_text(text, qrcodegen::QrCodeEcc::Medium) else { return String::new() };
@@ -98,11 +121,17 @@ fn lan_ip() -> Option<String> {
     Some(s.local_addr().ok()?.ip().to_string())
 }
 
+/// Random once, then kept in %LOCALAPPDATA%\AllTracker\phone-key so a saved link or home-screen icon keeps working.
 fn key() -> String {
     let mut k = KEY.lock().unwrap();
     if k.is_empty() {
-        use std::hash::{BuildHasher, RandomState};
-        *k = format!("{:016x}", RandomState::new().hash_one(3));
+        let f = std::env::var_os("LOCALAPPDATA").map(|d| std::path::Path::new(&d).join(r"AllTracker\phone-key"));
+        *k = f.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).filter(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit())).unwrap_or_else(|| {
+            use std::hash::{BuildHasher, RandomState};
+            let n = format!("{:016x}", RandomState::new().hash_one(3));
+            if let Some(f) = &f { let _ = std::fs::create_dir_all(f.parent().unwrap()); let _ = std::fs::write(f, &n); }
+            n
+        });
     }
     k.clone()
 }
@@ -154,6 +183,7 @@ fn serve(s: &Server, k: &str) {
                 (r.map_or_else(String::from, |_| "ok".into()), "text/plain", 200)
             }
             (true, "/style.css") => (crate::file("/style.css").unwrap_or("").into(), "text/css", 200),
+            (false, "/") => (OLD.into(), "text/html", 403),
             _ => ("forbidden".into(), "text/plain", 403),
         };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());

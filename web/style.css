@@ -638,15 +638,10 @@ dialog#skinDlg[open]{animation:pop .28s var(--ease)}dialog#skinDlg::backdrop{bac
 .pl-prev iframe{width:390px;height:780px;border:8px solid #1c1c1e;border-radius:44px;background:#000;transform:scale(.75);transform-origin:top center;margin-bottom:-195px}
 @media (max-width:1000px){.pl-wrap{grid-template-columns:1fr}}
 
-/* 2026 refresh: floating sidebar, glass cards with hairline edges, softer ambient light, pill nav. Pure CSS on top of the above. */
+/* 2026 refresh: glass cards with hairline edges, softer ambient light. Sidebar stays the original. Pure CSS on top of the above. */
 :root{--r:22px;--glass:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.02));--edge:rgba(255,255,255,.075);--edge2:rgba(255,255,255,.14)}
 [data-theme=light]{--glass:linear-gradient(180deg,rgba(255,255,255,.92),rgba(255,255,255,.78));--edge:rgba(0,0,0,.06);--edge2:rgba(0,0,0,.12)}
-body::before{inset:0;height:auto;background:radial-gradient(50% 60% at 25% -5%,color-mix(in srgb,var(--accent) 24%,transparent),transparent 70%),radial-gradient(35% 45% at 100% 0,color-mix(in srgb,var(--purple) 12%,transparent),transparent 70%),radial-gradient(40% 40% at 70% 110%,color-mix(in srgb,var(--accent) 9%,transparent),transparent 70%)}
-#side{margin:10px 0 10px 10px;height:calc(100vh - 20px);top:10px;border-radius:24px;border:1px solid var(--edge);background:color-mix(in srgb,var(--card) 55%,transparent);backdrop-filter:blur(30px) saturate(160%);-webkit-backdrop-filter:blur(30px) saturate(160%)}
-.nav-i{border-radius:12px;padding:8px 11px}
-.nav-i.on{background:linear-gradient(90deg,color-mix(in srgb,var(--c) 26%,transparent),color-mix(in srgb,var(--c) 8%,transparent));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 30%,transparent),0 6px 20px -8px color-mix(in srgb,var(--c) 60%,transparent)}
-.nav-i.on::before{display:none}
-.palette-hint{border-radius:12px;border:1px solid var(--edge)}
+body::before{bottom:0;height:auto;background:radial-gradient(50% 60% at 25% -5%,color-mix(in srgb,var(--accent) 24%,transparent),transparent 70%),radial-gradient(35% 45% at 100% 0,color-mix(in srgb,var(--purple) 12%,transparent),transparent 70%),radial-gradient(40% 40% at 70% 110%,color-mix(in srgb,var(--accent) 9%,transparent),transparent 70%)}
 #top{border-bottom:0;background:linear-gradient(var(--bg),color-mix(in srgb,var(--bg) 0%,transparent));backdrop-filter:none;-webkit-backdrop-filter:none}
 h1{font-size:32px;font-weight:750;letter-spacing:-.035em}
 .sec .label,.sec>.label{font-size:19px;font-weight:700;letter-spacing:-.02em}
@@ -670,5 +665,4 @@ h1{font-size:32px;font-weight:750;letter-spacing:-.035em}
 .switch:checked{box-shadow:0 0 14px -2px color-mix(in srgb,var(--green) 70%,transparent)}
 .toast,dialog#pal{border:1px solid var(--edge2);border-radius:18px}
 html[data-theme=light] .panel,html[data-theme=light] .gcard,html[data-theme=light] .big,html[data-theme=light] .ro,html[data-theme=light] .chip,html[data-theme=light] .prof.hero{box-shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px -16px rgba(0,0,0,.25)}
-.mini body{grid-template-columns:82px 1fr}.mini #side{margin:10px 0 10px 10px}
 @media (prefers-reduced-motion:reduce){.big:hover,.ro:hover,.gcard:hover{transform:none}}

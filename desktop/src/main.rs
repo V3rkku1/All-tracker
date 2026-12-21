@@ -24,6 +24,8 @@ const ADDR: &str = "127.0.0.1:3417";
 // Event-loop messages besides page JS (which always starts with "window."). SITE_BAR = back bar height in CSS px.
 const OPEN: &str = "\0open:";
 const CLOSE: &str = "\0close";
+const LOGIN: &str = "\0riotlogin"; // open Riot's sign-in page (shop without the Riot Client)
+const LOGIN_DONE: &str = "\0riotdone";
 const SITE_BAR: f64 = 44.0;
 
 // Web UI baked into the exe: (path, content type, text).
@@ -100,6 +102,8 @@ fn api(path: &str, body: &str) -> Resp {
         "/api/riot/accounts" => json(serde_json::json!(system::riot_accounts())),
         "/api/riot/save" => system::riot_save().map_or_else(|e| text(e, 400), |id| json(serde_json::json!(id))),
         "/api/riot/switch" => done(system::riot_switch(body).map_err(String::from)),
+        "/api/riot/web" => json(serde_json::json!({ "signed": valorant::web_signed_in() })),
+        "/api/riot/weblogout" => done(valorant::web_logout().map_err(String::from)),
         "/api/riot/forget" => done(system::riot_forget(body).map_err(String::from)),
         "/api/phone" => phone::set(body).map_or_else(|e| text(e, 400), json),
         "/api/valaccount" => valorant::account(&serde_json::from_str::<String>(body).unwrap_or_default()).map_or_else(|e| text(e, 400), json),
@@ -202,6 +206,7 @@ fn main() {
         // The page posts its resolved theme so the title bar follows it, or "close" from the site view's back bar.
         builder.with_ipc_handler(move |req| match req.body().as_str() {
             "close" => drop(cp.send_event(CLOSE.into())),
+            "riotlogin" => drop(cp.send_event(LOGIN.into())),
             t => title_bar(hwnd, t == "light"),
         })
     };
@@ -216,6 +221,9 @@ fn main() {
 
     // Site view: a child webview below the page's back bar, reused between links.
     let mut site: Option<wry::WebView> = None;
+    // Riot sign-in view: incognito, so Riot's cookies live only in the app's encrypted copy, never in WebView2's profile.
+    let mut login: Option<wry::WebView> = None;
+    let lp = event_loop.create_proxy();
     let bounds = |w: &tao::window::Window| {
         let (size, bar) = (w.inner_size(), (SITE_BAR * w.scale_factor()) as u32);
         wry::Rect { position: wry::dpi::PhysicalPosition::new(0, bar).into(), size: wry::dpi::PhysicalSize::new(size.width, size.height.saturating_sub(bar)).into() }
@@ -232,7 +240,22 @@ fn main() {
                 }
                 let _ = webview.evaluate_script(&format!("window.siteBar&&siteBar({})", serde_json::json!(url)));
             }
+            Event::UserEvent(e) if e == LOGIN => {
+                let lp = lp.clone();
+                login = WebViewBuilder::new().with_incognito(true).with_url(valorant::LOGIN_URL).with_bounds(bounds(&window))
+                    .with_navigation_handler(move |u| { if u.starts_with(valorant::LOGIN_DONE) { let _ = lp.send_event(LOGIN_DONE.into()); false } else { true } })
+                    .build_as_child(&window).ok();
+                let _ = webview.evaluate_script(&format!("window.siteBar&&siteBar({})", serde_json::json!(valorant::LOGIN_URL)));
+            }
+            Event::UserEvent(e) if e == LOGIN_DONE => {
+                let jar = login.as_ref().and_then(|l| l.cookies_for_url("https://auth.riotgames.com/").ok()).unwrap_or_default()
+                    .iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; ");
+                login = None;
+                let r = valorant::web_save(&jar);
+                let _ = webview.evaluate_script(&format!("window.siteBar&&siteBar(null);window.riotWeb&&riotWeb({})", serde_json::json!(r.err())));
+            }
             Event::UserEvent(e) if e == CLOSE => {
+                login = None;
                 if let Some(s) = &site {
                     let _ = s.set_visible(false);
                     let _ = s.load_url("about:blank"); // stops video/audio on the hidden page
@@ -243,7 +266,7 @@ fn main() {
                 let _ = webview.evaluate_script(&js);
             }
             Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
-                if let Some(s) = &site {
+                for s in site.iter().chain(&login) {
                     let _ = s.set_bounds(bounds(&window));
                 }
             }

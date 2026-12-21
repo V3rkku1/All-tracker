@@ -57,7 +57,7 @@ const theme = () => {
   r.dataset.theme = S.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : S.theme;
   r.style.setProperty('--blue', ACCENT_HEX[S.accent] || ''); // empty = theme default blue
   window.ipc?.postMessage(r.dataset.theme); // desktop app: title bar follows theme
-  r.classList.toggle('compact', S.density === 'compact'); r.classList.toggle('mini', !!S.sideMini || innerWidth < 1000); // small window: icon sidebar r.classList.toggle('square', S.corners === 'square');
+  r.classList.toggle('compact', S.density === 'compact'); r.classList.toggle('mini', !!S.sideMini || innerWidth < 1000); r.classList.toggle('square', S.corners === 'square'); // small window: icon sidebar
 };
 export const saveS = () => { localStorage.setItem('at2', JSON.stringify(S)); theme(); };
 theme(); matchMedia('(prefers-color-scheme: light)').onchange = theme; addEventListener('resize', () => document.documentElement.classList.toggle('mini', !!S.sideMini || innerWidth < 1000));
@@ -1454,7 +1454,7 @@ const nightHtml = (acc, m, need = () => '') => { const n = lsJ('atNight:' + acc.
   return `<div class="sec"><span class="label">Night market</span><span class="dim">${off.toLocaleString()} VP off in total · ${shopLeft((n.end - Date.now()) / 1000)}</span></div>
     <div class="shop">${n.o.map(([id, p, base, pct]) => skinCard(m, id, p, ` · <s>${(base ?? 0).toLocaleString()}</s> −${pct}%` + need(p))).join('')}</div>`; };
 const ownedSkins = (acc, m) => new Set(lsJ('atOwned:' + acc.toLowerCase(), []).map(id => m[id]?.s).filter(Boolean));
-const needLive = acc => `<div class="panel empty">Nothing saved for ${esc(acc)} yet. Sign in to it in the Riot Client and open the shop once.</div>`;
+const needLive = acc => `<div class="panel empty">Nothing saved for ${esc(acc)} yet. Sign in to it in the Riot Client and open the shop once, or sign in with Riot in Settings to check it with the client closed.</div>`;
 // Skins no longer sold (old bundles) have no store price: valued at their tier's usual price, melee about double.
 // Battle pass and agent contract skins (p) and free skins (no tier) stay 0. shortcut: fixed tier prices, update if Riot changes them.
 const TIER_VP = { Select: 875, Deluxe: 1275, Premium: 1775, Exclusive: 2175, Ultra: 2475 };
@@ -1688,6 +1688,7 @@ function settingsPage(ctx) {
       <label class="field"><span>Riot ID</span>${inp('valName', isApp ? 'found when the Riot Client is open' : 'name#tag')}</label>
       <div class="field"><span>Accounts</span><div class="row-flex">${valAccs().map(n => `<button class="btn${n === S.valName ? ' pri' : ''}" data-act="valacc-del" data-n="${esc(n)}" title="Stop tracking ${esc(n)}">${esc(n)} ×</button>`).join('') || '<span class="hint">Accounts you sign in to in the Riot Client are added automatically.</span>'}</div></div>
       <div class="field"><span>Add alt</span><div class="row-flex"><input class="in grow" id="valAdd" placeholder="name#tag" autocomplete="off" spellcheck="false"><button class="btn" data-act="valacc-add">Add</button></div></div>
+      <div class="field"><span>Shop without Riot Client</span><div class="row-flex" id="rwState">${isApp ? '<span class="hint">…</span>' : '<span class="hint">PC app only.</span>'}</div></div>
       <label class="field"><span>Region</span>${sel('valRegion', { eu: 'Europe', na: 'North America', ap: 'Asia Pacific', kr: 'Korea', latam: 'LATAM', br: 'Brazil' })}</label>
       ${keyField('valorant', 'ownHen', 'henrikKey', 'HenrikDev API key', 'HDEV-…')}
       <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="test" data-g="valorant">Test connection</button><span id="t-valorant"></span></div></div></div></div>
@@ -1727,8 +1728,23 @@ function settingsPage(ctx) {
     if (k === 'valName' && e.type === 'change') { S.valAccs = valAccs(); saveS(); return route(true); } // finished typing: keep it in the account list
     saveS();
   };
-  if (isApp) { api('/app').then(a => ($('#ver').textContent = 'v' + a.version)).catch(() => {}); updPaint(); phoneSync(); }
+  if (isApp) { api('/app').then(a => ($('#ver').textContent = 'v' + a.version)).catch(() => {}); updPaint(); phoneSync(); riotWebPaint(); }
 }
+// Shop without the Riot Client: off until you sign in to Riot once (valorant.rs keeps the sign-in encrypted for your Windows account).
+const RW_WARN = 'Sign in to Riot so the shop works without the Riot Client?\n\n' +
+  '• You type your password on Riot\'s own page. All Tracker never sees it.\n' +
+  '• All Tracker saves Riot\'s sign-in cookie on this PC, encrypted for your Windows account. It cannot be read on another PC or by another Windows user.\n' +
+  '• Anyone or any program using your Windows account could still use that cookie to get into your Riot account. Only do this on your own PC.\n' +
+  '• Riot does not officially support this. It can stop working if Riot changes its sign-in.\n\n' +
+  'Sign out here, or change your Riot password, to cancel the saved sign-in at any time.';
+async function riotWebPaint() {
+  const el = $('#rwState'); if (!el) return;
+  const r = await api('/riot/web').catch(() => ({}));
+  if ($('#rwState')) $('#rwState').innerHTML = r.signed
+    ? `<span class="pill on"><i></i>Signed in · saved encrypted on this PC</span><button class="btn" data-act="riot-web-out">Sign out</button>`
+    : `<button class="btn" data-act="riot-web-in">Sign in with Riot…</button><span class="hint">Off. Shows the shop with the Riot Client closed.</span>`;
+}
+window.riotWeb = err => { toast(err || 'Signed in to Riot: the shop now works with the Riot Client closed', err ? { bad: true } : {}); riotWebPaint(); };
 // Phone live view: renders the Live card (ranks filled in) off-screen and hands it to the app's network page (phone.rs).
 let phoneLast = null, phoneUrl = '', phoneLob = {}, phoneQr = '', phoneSeen = null;
 // Switch + QR card, shared by Settings and Tools. The switch's data-k="phone" is handled where it's shown.
@@ -2205,6 +2221,8 @@ document.addEventListener('click', async e => {
       case 'valacc': S.valAccs = valAccs(); S.valName = b.dataset.n; saveS(); return route(true);
       case 'valacc-new': return addValAcc(prompt('Add a Valorant alt account (name#tag)'));
       case 'valacc-add': return addValAcc($('#valAdd').value);
+      case 'riot-web-in': if (confirm(RW_WARN)) window.ipc?.postMessage('riotlogin'); return;
+      case 'riot-web-out': return api('/riot/weblogout').then(() => toast('Signed out: the saved Riot sign-in is deleted'), e => toast(e.message, { bad: true })).then(riotWebPaint);
       case 'valacc-del': S.valAccs = valAccs().filter(n => n !== b.dataset.n); if (S.valName === b.dataset.n) S.valName = S.valAccs[0] || ''; saveS(); return route(true);
       case 'gtab': sessionStorage.setItem('atTab:' + b.dataset.g, b.dataset.t); return route(true);
       case 'goal-del': S.goals.splice(+b.dataset.i, 1); saveS(); return route(true);

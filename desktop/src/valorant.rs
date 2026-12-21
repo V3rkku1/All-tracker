@@ -146,7 +146,9 @@ const VP: &str = "85ad13f7-3d1b-5128-9eb2-7cd8ee0b5741";
 /// The signed-in Riot Client with the region filled in (from Valorant, else the app's setting) and its remote tokens.
 fn session(region: &str) -> Result<(Client, String, String), &'static str> {
     let local = local_agent();
-    let mut c = lockfile().and_then(|l| Client::new(&local, l)).ok_or("Open the Riot Client and sign in")?;
+    let Some(mut c) = lockfile().and_then(|l| Client::new(&local, l)) else {
+        return if web_signed_in() { web_session(region) } else { Err("Open the Riot Client and sign in, or sign in with Riot in Settings") };
+    };
     if c.region.is_empty() {
         // Region goes into a host name: only Riot's known regions.
         if !["eu", "na", "ap", "kr", "latam", "br"].contains(&region) { return Err("Pick your Valorant region in Settings"); }
@@ -190,6 +192,92 @@ pub fn shop(region: &str) -> Result<Value, &'static str> {
     };
     let items: serde_json::Map<String, Value> = ACC_T.iter().map(|(t, n)| (n.to_string(), ids(t).into())).collect();
     Ok(json!({ "account": c.riot_id, "skins": s["SkinsPanelLayout"], "night": s["BonusStore"], "bundles": s["FeaturedBundle"]["Bundles"], "wallet": wallet, "prices": prices, "owned": ids(SKIN_T), "items": items }))
+}
+
+// ---------- Shop without the Riot Client (opt-in, Settings). Riot's own sign-in page runs in an incognito view in the
+// app; the password never touches the app. Riot's sign-in cookies are kept, encrypted with Windows' per-user
+// encryption (DPAPI: unreadable on another PC or Windows account), and renew a 1-hour token when the shop is asked for.
+// skipped: PIN on top of DPAPI, "don't remember me" (user chose option 1 only).
+pub const LOGIN_URL: &str = "https://auth.riotgames.com/authorize?redirect_uri=https%3A%2F%2Fplayvalorant.com%2Fopt_in&client_id=play-valorant-web-prod&response_type=token%20id_token&nonce=1&scope=account%20openid";
+pub const LOGIN_DONE: &str = "https://playvalorant.com/opt_in";
+
+fn web_file() -> Option<std::path::PathBuf> { Some(std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"AllTracker\riot-signin.bin")) }
+pub fn web_signed_in() -> bool { web_file().is_some_and(|f| f.exists()) }
+pub fn web_logout() -> Result<(), &'static str> {
+    if let Some(f) = web_file().filter(|f| f.exists()) { std::fs::remove_file(f).map_err(|_| "Could not delete the saved sign-in")?; }
+    Ok(())
+}
+
+/// Saves Riot's sign-in cookies ("name=value; ..." for auth.riotgames.com) encrypted. Needs `ssid`, the cookie that renews tokens.
+pub fn web_save(jar: &str) -> Result<(), &'static str> {
+    if !jar.split("; ").any(|c| c.starts_with("ssid=")) { return Err("Riot sign-in did not finish"); }
+    let f = web_file().ok_or("no LOCALAPPDATA")?;
+    let _ = std::fs::create_dir_all(f.parent().ok_or("bad path")?);
+    std::fs::write(f, dpapi(jar.as_bytes(), true).ok_or("Windows could not encrypt the sign-in")?).map_err(|_| "Could not save the sign-in")
+}
+
+/// Cookie jar with cookies from `set-cookie` headers replacing ones of the same name (Riot rotates ssid).
+fn merge_cookies(jar: &str, set: &[&str]) -> String {
+    let mut all: Vec<(String, String)> = jar.split("; ").filter_map(|c| c.split_once('=')).map(|(k, v)| (k.into(), v.into())).collect();
+    for c in set {
+        if let Some((k, v)) = c.split(';').next().and_then(|kv| kv.trim().split_once('=')) {
+            match all.iter_mut().find(|x| x.0 == k) { Some(x) => x.1 = v.into(), None => all.push((k.into(), v.into())) }
+        }
+    }
+    all.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ")
+}
+
+fn web_session(region: &str) -> Result<(Client, String, String), &'static str> {
+    const EXPIRED: &str = "Riot sign-in expired: sign in again in Settings";
+    let jar = String::from_utf8(web_file().and_then(|f| std::fs::read(f).ok()).and_then(|b| dpapi(&b, false)).ok_or(EXPIRED)?).map_err(|_| EXPIRED)?;
+    // Riot answers the sign-in URL with a redirect carrying fresh tokens while the cookies are valid.
+    let noredir: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+        .max_redirects(0).http_status_as_error(false).timeout_global(Some(Duration::from_secs(15))).build().into();
+    let r = noredir.get(LOGIN_URL).header("Cookie", &jar).call().map_err(|_| "Riot sign-in did not answer: try again")?;
+    let set: Vec<&str> = r.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok()).collect();
+    if !set.is_empty() { let _ = web_save(&merge_cookies(&jar, &set)); }
+    let loc = r.headers().get("location").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let frag = loc.strip_prefix(LOGIN_DONE).and_then(|l| l.split_once('#')).ok_or(EXPIRED)?.1;
+    let q = |k: &str| frag.split('&').find_map(|p| p.strip_prefix(&format!("{k}="))).map(String::from);
+    let (access, id_token) = (q("access_token").ok_or(EXPIRED)?, q("id_token").unwrap_or_default());
+    let web = crate::http();
+    let bearer = format!("Bearer {access}");
+    let ent = web.post("https://entitlements.auth.riotgames.com/api/token/v1").header("Authorization", &bearer).send_json(json!({})).ok()
+        .and_then(|mut r| r.body_mut().read_json::<Value>().ok()).and_then(|v| v["entitlements_token"].as_str().map(String::from)).ok_or("Riot gave no entitlement token: try again")?;
+    let me: Value = web.get("https://auth.riotgames.com/userinfo").header("Authorization", &bearer).call().ok().and_then(|mut r| r.body_mut().read_json().ok()).ok_or("Riot gave no account info: try again")?;
+    let geo: Value = web.put("https://riot-geo.pas.si.riotgames.com/pas/v1/product/valorant").header("Authorization", &bearer).send_json(json!({ "id_token": id_token })).ok()
+        .and_then(|mut r| r.body_mut().read_json().ok()).unwrap_or_default();
+    // Region goes into a host name: only Riot's known regions.
+    let reg = geo["affinities"]["live"].as_str().unwrap_or(region).to_string();
+    if !["eu", "na", "ap", "kr", "latam", "br"].contains(&reg.as_str()) { return Err("Pick your Valorant region in Settings"); }
+    let v: Value = web.get("https://valorant-api.com/v1/version").call().ok().and_then(|mut r| r.body_mut().read_json().ok()).unwrap_or_default();
+    let riot_id = match (me["acct"]["game_name"].as_str(), me["acct"]["tag_line"].as_str()) { (Some(n), Some(t)) => format!("{n}#{t}"), _ => String::new() };
+    let c = Client { lock: Default::default(), auth: String::new(), puuid: me["sub"].as_str().ok_or("Riot gave no account info: try again")?.into(), riot_id,
+        shard: match reg.as_str() { "latam" | "br" => "na".into(), r => r.into() }, region: reg, version: v["data"]["riotClientVersion"].as_str().unwrap_or("").into() };
+    Ok((c, access, ent))
+}
+
+/// Windows per-user encryption (DPAPI). None off Windows: the saved sign-in is a Windows-only feature.
+#[cfg(windows)]
+fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
+    use windows::Win32::{Foundation::{LocalFree, HLOCAL}, Security::Cryptography::*};
+    let inp = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
+    let mut out = CRYPT_INTEGER_BLOB::default();
+    unsafe {
+        if protect { CryptProtectData(&inp, windows::core::w!("All Tracker Riot sign-in"), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).ok()? }
+        else { CryptUnprotectData(&inp, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).ok()? }
+        let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        LocalFree(Some(HLOCAL(out.pbData as _)));
+        Some(v)
+    }
+}
+#[cfg(not(windows))]
+fn dpapi(_: &[u8], _: bool) -> Option<Vec<u8>> { None }
+
+#[test]
+fn cookie_merge() {
+    assert_eq!(merge_cookies("ssid=a; clid=x", &["ssid=b; Path=/; HttpOnly", "tdid=t; Secure"]), "ssid=b; clid=x; tdid=t");
 }
 
 /// Your party in the menus, from the local chat presences (they carry party id, name and level): no Riot web calls.

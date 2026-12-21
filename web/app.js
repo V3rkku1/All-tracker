@@ -48,7 +48,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
@@ -1713,7 +1713,7 @@ function settingsPage(ctx) {
       <label class="field"><span>Check on start</span><input type="checkbox" class="switch" data-k="autoUpdate" ${S.autoUpdate ? 'checked' : ''}></label>
       <div id="upd" class="upd"></div></div></div>
     <div class="set"><div><h3>Phone live view</h3><p>Shows the Live card on your phone, for when you have no second monitor. The phone must be on the same Wi-Fi. Windows may ask to allow All Tracker on private networks: allow it.</p></div><div class="fields">
-      ${phoneFields()}</div></div>
+      ${phoneFields()}${S.phone && isApp ? `<div class="row-flex"><a class="btn" href="#/tools/phone">${icon('sliders')} Customize phone look</a></div>` : ''}</div></div>
     <div class="set"><div><h3>Discord status</h3><p>Shows the game, map, score and your rank on your Discord profile while you play.</p></div><div class="fields">
       <label class="field"><span>Show on Discord</span><input type="checkbox" class="switch" data-k="discord" ${S.discord ? 'checked' : ''}></label>
       <label class="field"><span>Application ID</span>${inp('discordId', '123456789012345678')}</label>
@@ -1752,12 +1752,32 @@ let phoneLast = null, phoneUrl = '', phoneLob = {}, phoneQr = '', phoneSeen = nu
 const phoneFields = () => `<label class="field"><span>Share live data on my network</span><input type="checkbox" class="switch" data-k="phone" ${S.phone ? 'checked' : ''} ${isApp ? '' : 'disabled'}></label>
   ${S.phone ? `<div class="phone-box" id="phoneBox">${phoneBox()}</div>` : ''}`;
 function phoneTool() {
-  const html = `<div class="fields" style="max-width:none">${phoneFields()}</div>
+  const html = `<div class="fields" style="max-width:none">${phoneFields()}</div>${S.phone ? phoneLookPanel() : ''}
     <div class="panel pad" style="margin-top:14px"><div class="label">How it works</div><ul class="hint" style="margin:8px 0 0;padding-left:18px;line-height:1.7">
       <li>No second monitor? Turn this on and scan the code: your phone shows the Live card (score, players, ranks, smurf tags) while you play.</li>
       <li>The phone must be on the same Wi-Fi. Windows may ask to allow All Tracker on private networks: allow it.</li>
-      <li>Only devices with the link see it, and only the live card is shared. Off by default; the link changes when the app restarts.</li></ul>${isApp ? '' : '<div class="hint" style="margin-top:8px">Needs the All Tracker PC app.</div>'}</div>`;
-  return { html, mount: () => { view().onchange = e => { if (e.target.dataset.k !== 'phone') return; S.phone = e.target.checked; saveS(); phoneLast = null; phoneSync().then(() => route(true)); }; phoneSync(); } };
+      <li>Only devices with the link see it, and only the live card is shared. Off by default; the link stays the same after restarts.</li></ul>${isApp ? '' : '<div class="hint" style="margin-top:8px">Needs the All Tracker PC app.</div>'}</div>`;
+  return { html, mount: () => { view().onchange = e => { if (e.target.dataset.pl) return phoneLookSet(e.target); if (e.target.dataset.k !== 'phone') return; S.phone = e.target.checked; saveS(); phoneLast = null; phoneSync().then(() => route(true)); }; phoneSync(); } };
+}
+// Phone look, set from the PC: sent with the live card, applied by the phone whenever it changes here (the phone's own ⚙ still works).
+const PL_PARTS = [['score', 'Match score'], ['timer', 'Round timer and enemy buy (CS2)'], ['cstats', 'Your stats (CS2)'], ['players', 'Players and ranks (Valorant)'], ['today', 'Today'], ['me', 'Your profile'], ['music', 'Music player'],
+  ['cLevel', 'Table: level'], ['cPeak', 'Table: peak rank'], ['cKD', 'Table: K/D'], ['cHS', 'Table: headshot %'], ['rkn', 'Rank names and smurf reasons']];
+function phoneLookPanel() {
+  const L = S.phoneLook, sel = (k, opts) => `<select class="input" data-pl="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(L[k]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const prev = phoneUrl && phoneUrl.replace(/\/\/[^:/]+:/, '//127.0.0.1:') + '&pv=1';
+  return `<div class="sec"><span class="label">Phone look</span><span class="dim">changes show on the phone within 2 s, no need to touch it</span></div>
+    <div class="pl-wrap"><div class="fields" style="max-width:none">
+      <label class="field"><span>Screen</span>${sel('tab', [['live', 'Live'], ['music', 'Music'], ['last', 'Last match']])}</label>
+      <label class="field"><span>Text size</span>${sel('size', [[0, 'Normal'], [1, 'Bigger'], [2, 'Biggest']])}</label>
+      <label class="field"><span>Pure black (OLED)</span><input type="checkbox" class="switch" data-pl="oled" ${L.oled ? 'checked' : ''}></label>
+      ${PL_PARTS.map(([k, t]) => `<label class="field"><span>${t}</span><input type="checkbox" class="switch" data-pl="hide" value="${k}" ${L.hide.includes(k) ? '' : 'checked'}></label>`).join('')}</div>
+    ${prev ? `<div class="pl-prev"><iframe src="${esc(prev)}" title="Phone preview"></iframe><span class="hint">Preview</span></div>` : ''}</div>`;
+}
+function phoneLookSet(i) {
+  const L = S.phoneLook, k = i.dataset.pl;
+  if (k === 'hide') L.hide = i.checked ? L.hide.filter(h => h !== i.value) : [...L.hide, i.value];
+  else L[k] = i.type === 'checkbox' ? i.checked : k === 'size' ? +i.value : i.value;
+  saveS(); phoneSync();
 }
 // Settings card: QR to scan, the link, and whether a phone is watching (it polls every 2s).
 const phoneBox = () => {
@@ -1766,7 +1786,7 @@ const phoneBox = () => {
     <div class="phone-i"><span class="pill ${on ? 'on' : ''}"><i></i>${on ? 'Phone connected' : 'Waiting for your phone'}</span>
       <ol><li>Connect your phone to the same Wi-Fi as this PC</li><li>Scan the code with the phone camera</li><li>Keep the page open while you play</li></ol>
       <div class="row-flex"><span class="mono phone-url">${esc(phoneUrl || '…')}</span><button class="btn" data-act="phone-copy">${icon('share')} Copy link</button></div>
-      <span class="hint">Only devices with this link see it, and only the live card is shared. The link changes when the app restarts.</span></div>`;
+      <span class="hint">Only devices with this link see it, and only the live card is shared. The link stays the same after restarts.</span></div>`;
 };
 // Phone "Last match" tab: your newest saved match of any game, and today's games for that game.
 function phoneLastMatch() {
@@ -1797,7 +1817,7 @@ async function phoneSync() {
   if (!isApp || (!S.phone && phoneLast === 'off')) return;
   if (!S.phone) { phoneLast = 'off'; return api('/phone', { on: false }).catch(() => {}); }
   const g = liveGame(), d = g && live[g], el = document.createElement('div');
-  el.innerHTML = '<div class="ph-live"></div>' + phoneLastMatch(); const lv = el.firstChild;
+  el.innerHTML = '<div class="ph-live"></div>' + phoneLastMatch() + `<i hidden id="pl" data-l="${esc(JSON.stringify(S.phoneLook))}"></i>`; const lv = el.firstChild;
   if (d) { lv.innerHTML = `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}<div class="charts bd ph-today" style="--g:1;margin-top:16px">${liveSession(g)}</div>`; if (d.vplayers) {
     // Ranks per lobby once: a new lobby (or new picks) re-asks, the score ticking doesn't.
     const k = JSON.stringify(d.vplayers), lob = lv.querySelector('.vlob');

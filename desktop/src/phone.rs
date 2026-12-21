@@ -73,6 +73,9 @@ cd.onchange = e => { const i = e.target;
   else localStorage.size = i.checked ? (i.dataset.o === 'big' ? 1 : 2) : 0;
   look(); if (i.dataset.h === 'music' && i.checked === false && localStorage.tab === 'music') tab('live'); };
 document.getElementById('cfg').onclick = () => cd.showModal();
+// Look set in the PC app: applied when it changes there, so the phone needs no taps.
+const pcLook = l => { if (!l || l === localStorage.pcLook) return; localStorage.pcLook = l; const L = JSON.parse(l);
+  localStorage.oled = L.oled ? 1 : ''; localStorage.size = L.size || 0; localStorage.hide = (L.hide || []).join(' '); look(); tab(L.tab || 'live'); };
 // Round/bomb countdowns carry the PC's end time; X-Now gives the PC clock so a phone clock that is off doesn't matter.
 let skew = 0; setInterval(() => document.querySelectorAll('[data-end]').forEach(e => { const t = Math.max(0, Math.ceil((e.dataset.end - Date.now() - skew) / 1000)); e.textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }), 250);
 // Tabs: Live / Music / Last match, remembered on this phone.
@@ -81,8 +84,8 @@ tabs.onclick = e => e.target.dataset.t && tab(e.target.dataset.t); tab(localStor
 const k = new URLSearchParams(location.search).get('k'), v = document.getElementById('v'), st = document.getElementById('st');
 const wait = '<div class="ph-wait"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><b>Waiting for a match</b><div>Start CS2, Valorant or Deadlock. This page updates by itself.</div></div>';
 let last = null;
-const tick = () => fetch('/live?k=' + encodeURIComponent(k)).then(r => { if (!r.ok) throw 0; skew = +r.headers.get('X-Now') - Date.now() || 0; return r.text(); })
-  .then(h => { document.body.classList.remove('off'); st.textContent = 'Connected'; if (h !== last) { v.innerHTML = last = h; const lv = v.querySelector('.ph-live'); if (lv && !lv.querySelector('.live-card')) lv.insertAdjacentHTML('afterbegin', wait); else if (!lv && !h) v.innerHTML = wait; } })
+const tick = () => fetch('/live?k=' + encodeURIComponent(k) + (location.search.includes('pv=1') ? '&pv=1' : '')).then(r => { if (!r.ok) throw 0; skew = +r.headers.get('X-Now') - Date.now() || 0; return r.text(); })
+  .then(h => { document.body.classList.remove('off'); st.textContent = 'Connected'; if (h !== last) { v.innerHTML = last = h; pcLook(v.querySelector('#pl')?.dataset.l); const lv = v.querySelector('.ph-live'); if (lv && !lv.querySelector('.live-card')) lv.insertAdjacentHTML('afterbegin', wait); else if (!lv && !h) v.innerHTML = wait; } })
   .catch(() => { document.body.classList.add('off'); st.textContent = 'PC not reachable'; });
 // Music player: polls the PC, runs the progress bar locally between polls.
 const $m = id => document.getElementById(id), mp = $m('mp'), fmt = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
@@ -164,7 +167,8 @@ fn serve(s: &Server, k: &str) {
         let ok = q.split('&').any(|p| p == format!("k={k}"));
         let (body, ty, code) = match (ok, path) {
             (true, "/") => (PAGE.replace("KEY", k), "text/html", 200),
-            (true, "/live") => { *SEEN.lock().unwrap() = Some(std::time::Instant::now()); (HTML.lock().unwrap().clone(), "text/html", 200) }
+            (true, "/live") => { if !q.contains("pv=1") { *SEEN.lock().unwrap() = Some(std::time::Instant::now()); } // pv=1: the PC app's preview, not a phone
+                (HTML.lock().unwrap().clone(), "text/html", 200) }
             (true, "/media") => (crate::media::now().to_string(), "application/json", 200),
             (true, "/art") => {
                 let r = match crate::media::art() {

@@ -48,16 +48,16 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, res: { on: false, games: [{ name: 'CS2', exe: 'cs2.exe', w: 1280, h: 960, hz: 0, stretch: true, on: true }, { name: 'Valorant', exe: 'VALORANT-Win64-Shipping.exe', w: 1280, h: 960, hz: 0, stretch: true, on: false }] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, layouts: {}, hideTiles: {}, friends: [], goals: [] };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, res: { on: false, games: [{ name: 'CS2', exe: 'cs2.exe', w: 1280, h: 960, hz: 0, stretch: true, on: true }, { name: 'Valorant', exe: 'VALORANT-Win64-Shipping.exe', w: 1280, h: 960, hz: 0, stretch: true, on: false }] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, accentHex: '#0a84ff', zoom: 1, glow: true, motion: true, home: '#/', hideNav: [], layouts: {}, hideTiles: {}, friends: [], goals: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
-const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite' };
+const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite', custom: 'Custom…' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
 const theme = () => {
   const r = document.documentElement;
   r.dataset.theme = S.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : S.theme;
-  r.style.setProperty('--blue', ACCENT_HEX[S.accent] || ''); // empty = theme default blue
+  r.style.setProperty('--blue', S.accent === 'custom' ? S.accentHex : ACCENT_HEX[S.accent] || ''); // empty = theme default blue
   window.ipc?.postMessage(r.dataset.theme); // desktop app: title bar follows theme
-  r.classList.toggle('compact', S.density === 'compact'); r.classList.toggle('mini', !!S.sideMini || innerWidth < 1000); r.classList.toggle('square', S.corners === 'square'); // small window: icon sidebar
+  r.classList.toggle('compact', S.density === 'compact'); r.classList.toggle('mini', !!S.sideMini || innerWidth < 1000); r.classList.toggle('square', S.corners === 'square'); r.classList.toggle('noglow', !S.glow); r.classList.toggle('still', !S.motion); r.style.zoom = S.zoom; // small window: icon sidebar
 };
 export const saveS = () => { localStorage.setItem('at2', JSON.stringify(S)); theme(); };
 theme(); matchMedia('(prefers-color-scheme: light)').onchange = theme; addEventListener('resize', () => document.documentElement.classList.toggle('mini', !!S.sideMini || innerWidth < 1000));
@@ -1407,7 +1407,7 @@ function resTool() {
   const R = S.res, M = resModes, hzOf = (w, h) => [...new Set((M?.modes || []).filter(m => m[0] === w && m[1] === h).map(m => m[2]))];
   const known = (w, h) => !M?.modes?.length || M.modes.some(m => m[0] === w && m[1] === h);
   const row = (g, i) => `<div class="panel pad res-g" data-i="${i}"><div class="row-flex" style="justify-content:space-between"><div class="row-flex"><input type="checkbox" class="switch" data-r="on" ${g.on ? 'checked' : ''}><b style="font-size:16px">${esc(g.name)}</b><span class="dim mono" style="font-size:12px">${esc(g.exe)}</span></div>
-      <div class="row-flex"><button class="btn" data-ract="test">Test 10 s</button>${g.name === 'Valorant' ? '<button class="btn" data-ract="valfix" title="Write the resolution to Valorant's GameUserSettings.ini now (also done by itself every few seconds while switching is on and Stretch is ticked)">Write to Valorant config</button>' : ''}<button class="ib danger" data-ract="del" title="Remove" aria-label="Remove">${icon('trash')}</button></div></div>
+      <div class="row-flex"><button class="btn" data-ract="test">Test 10 s</button>${g.name === 'Valorant' ? '<button class="btn" data-ract="valfix" title="Write the resolution to Valorant&#39;s GameUserSettings.ini now (also done by itself every few seconds while switching is on and Stretch is ticked)">Write to Valorant config</button>' : ''}<button class="ib danger" data-ract="del" title="Remove" aria-label="Remove">${icon('trash')}</button></div></div>
     <div class="res-pre">${RES_PRE.map(([w, h, a]) => `<button class="chip ${g.w === w && g.h === h ? 'on' : ''}" data-ract="pre" data-w="${w}" data-h="${h}"><b>${w}×${h}</b><span class="dim">${a}</span></button>`).join('')}</div>
     <div class="row-flex res-in"><label>Width <input class="in mono" data-r="w" type="number" min="640" value="${g.w}"></label><label>Height <input class="in mono" data-r="h" type="number" min="480" value="${g.h}"></label>
       <label>Refresh <select class="in" data-r="hz"><option value="0">Keep current</option>${hzOf(g.w, g.h).map(z => `<option value="${z}" ${g.hz === z ? 'selected' : ''}>${z} Hz</option>`).join('')}</select></label>
@@ -1744,7 +1744,12 @@ function settingsPage(ctx) {
       <label class="field"><span>CS2</span>${sel('trackCs2', tr('cs2'))}</label><label class="field"><span>Valorant</span>${sel('trackVal', tr('valorant'))}</label><label class="field"><span>Deadlock</span>${sel('trackDl', tr('deadlock'))}</label></div></div>
     <div class="set"><div><h3>General</h3><p>Look, refresh speed and when a session day starts.</p></div><div class="fields">
       <label class="field"><span>Appearance</span>${sel('theme', { dark: 'Dark', light: 'Light', system: 'Match system' })}</label>
-      <label class="field"><span>Accent colour</span>${sel('accent', ACCENTS)}</label>
+      <label class="field"><span>Accent colour</span><div class="row-flex">${sel('accent', ACCENTS)}${S.accent === 'custom' ? `<input type="color" data-k="accentHex" value="${esc(S.accentHex)}" aria-label="Custom accent colour">` : ''}</div></label>
+      <label class="field"><span>Text size</span>${sel('zoom', { 0.9: 'Small', 1: 'Normal', 1.1: 'Large', 1.2: 'Larger' })}</label>
+      <label class="field"><span>Background glow</span><input type="checkbox" class="switch" data-k="glow" ${S.glow ? 'checked' : ''}></label>
+      <label class="field"><span>Animations</span><input type="checkbox" class="switch" data-k="motion" ${S.motion ? 'checked' : ''}></label>
+      <label class="field"><span>Start page</span>${sel('home', Object.fromEntries([['#/', 'Overview'], ['#/live', 'Live'], ...flatNav.filter(n => n[1] !== '#/').map(n => [n[1], n[0]])]))}</label>
+      <div class="field"><span>Sidebar</span><div class="row-flex">${flatNav.filter(n => !['#/', '#/settings'].includes(n[1])).map(([t, h]) => `<label class="tag"><input type="checkbox" data-nav="${h}" ${S.hideNav.includes(h) ? '' : 'checked'}> ${esc(t)}</label>`).join('')}</div></div>
       <label class="field"><span>Density</span>${sel('density', { comfortable: 'Comfortable', compact: 'Compact' })}</label>
       <label class="field"><span>Corners</span>${sel('corners', { round: 'Rounded', square: 'Square' })}</label>
       <label class="field"><span>Icon-only sidebar</span><input type="checkbox" class="switch" data-k="sideMini" ${S.sideMini ? 'checked' : ''}></label>
@@ -1765,8 +1770,10 @@ function settingsPage(ctx) {
     <div class="set"><div><h3>Data</h3><p>Back up or move your settings and crosshair library.</p></div><div class="fields"><div class="row-flex">
       <button class="btn" data-act="export">${icon('download')} Export</button><button class="btn" data-act="import">${icon('upload')} Import</button><button class="btn" data-act="clear-cache">Clear cache</button></div></div></div>`;
   view().oninput = view().onchange = e => {
+    const nv = e.target.dataset.nav; if (nv) { S.hideNav = e.target.checked ? S.hideNav.filter(h => h !== nv) : [...S.hideNav, nv]; return saveS(), nav(); }
     const k = e.target.dataset.k; if (!k) return;
-    S[k] = e.target.type === 'checkbox' ? e.target.checked : ['refresh', 'resetHour'].includes(k) ? +e.target.value : e.target.value.trim();
+    S[k] = e.target.type === 'checkbox' ? e.target.checked : ['refresh', 'resetHour', 'zoom'].includes(k) ? +e.target.value : e.target.value.trim();
+    if (k === 'accent') { saveS(); return route(true); } // show or hide the colour picker
     if (k === 'ownLeet' || k === 'ownHen') { saveS(); return route(true); }
     if (k === 'discord' || k === 'discordId') { saveS(); return discordSync(); }
     if (k === 'phone') { saveS(); phoneLast = null; return phoneSync().then(() => route(true)); }
@@ -2218,7 +2225,7 @@ function nav() {
   const h = location.hash || '#/';
   let n = 0;
   $('#nav').innerHTML = NAV.map(([sec, items]) => (sec ? `<div class="nav-sec">${sec}</div>` : '<div style="height:8px"></div>') + items.map(([t, href, g, ic, col]) => {
-    n++;
+    n++; if (S.hideNav.includes(href)) return ''; // number keys keep their slot
     const on = href === '#/' ? h === '#/' || h === '' : h === href || h.startsWith(href + '/') || (href === '#/players' && h.startsWith('#/p/'));
     return `<a class="nav-i${on ? ' on' : ''}" href="${href}" title="${t}" aria-label="${t}" style="--c:${g ? GAMES[g].c : col}"><span class="tile">${icon(ic)}</span><span class="grow">${t}</span>${live[g] ? '<span class="dot" title="Live"></span>' : ''}<kbd>${n}</kbd></a>`;
   }).join('')).join('');
@@ -2407,7 +2414,7 @@ $('#refreshBtn').innerHTML = icon('refresh');
 $('#editBtn').innerHTML = icon('sliders');
 $('#sideFoot').textContent = isApp ? '' : 'web version';
 if (isApp) api('/app').then(a => { if (!$('#sideFoot').innerHTML.includes('update')) $('#sideFoot').textContent = 'v' + a.version; }).catch(() => {});
-route();
+if (!location.hash && S.home !== '#/') go(S.home); else route();
 startLoop();
 // Startup splash: leave once the first page is up, at least long enough to finish its intro.
 setTimeout(() => { const b = $('#boot'); b?.classList.add('out'); setTimeout(() => b?.remove(), 600); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 1300);

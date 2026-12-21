@@ -668,3 +668,5 @@ html[data-theme=light] .panel,html[data-theme=light] .gcard,html[data-theme=ligh
 @media (prefers-reduced-motion:reduce){.big:hover,.ro:hover,.gcard:hover{transform:none}}
 .res-list{display:grid;gap:12px}.res-g .row-flex{gap:10px}.res-pre{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.res-pre .chip{cursor:pointer;border:1px solid var(--edge);color:inherit;font:inherit}
 .res-pre .chip.on{border-color:var(--tools);background:color-mix(in srgb,var(--tools) 18%,transparent)}.res-in{flex-wrap:wrap}.res-in label{display:flex;align-items:center;gap:8px;color:var(--mut);font-size:13px}.res-in .in{width:96px}.res-in select.in{width:auto}
+.noglow body::before{display:none}
+.still *,.still *::before,.still *::after{animation:none!important;transition:none!important}

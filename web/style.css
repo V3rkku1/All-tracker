@@ -678,3 +678,5 @@ dialog.lu-dlg{background:var(--card);color:var(--txt);border:.5px solid var(--se
 .lu-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:14px 0}.lu-two figure{margin:0}.lu-two img{width:100%;border-radius:14px;display:block}.lu-two figcaption{font-size:12px;color:var(--mut);margin-top:4px}
 .lu-hide img,.lu-hide .lu-noimg{filter:blur(28px) brightness(.5)}.lu-notes{white-space:pre-wrap;color:var(--mut)}
 .lu-drop{display:grid;place-items:center;text-align:center;aspect-ratio:16/9;border:1.5px dashed var(--sep);border-radius:14px;color:var(--mut);cursor:pointer;background:center/cover no-repeat var(--fill2)}.lu-drop:focus,.lu-drop:hover{border-color:var(--blue)}.lu-drop.has span{opacity:0}
+.vx{display:grid;gap:4px;margin:6px 0}.vx-str{display:grid;grid-template-columns:1fr 1fr;gap:8px}.vx-str>div{display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:12px;background:var(--fill2);font-size:13px}.vx-str .rk{width:20px;height:20px}
+.vx b.l,.vx-party.l,.tag.vx-ag.l{color:var(--loss,#ff453a)}.vx-party.w{color:var(--win,#30d158)}.vx-comp{margin:6px 0}

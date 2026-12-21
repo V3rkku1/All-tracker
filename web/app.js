@@ -48,7 +48,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, res: { on: false, games: [{ name: 'CS2', exe: 'cs2.exe', w: 1280, h: 960, hz: 0, stretch: true, on: true }, { name: 'Valorant', exe: 'VALORANT-Win64-Shipping.exe', w: 1280, h: 960, hz: 0, stretch: true, on: false }] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, luLive: true, accentHex: '#0a84ff', zoom: 1, glow: true, motion: true, home: '#/', hideNav: [], layouts: {}, hideTiles: {}, friends: [], goals: [] };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, res: { on: false, games: [{ name: 'CS2', exe: 'cs2.exe', w: 1280, h: 960, hz: 0, stretch: true, on: true }, { name: 'Valorant', exe: 'VALORANT-Win64-Shipping.exe', w: 1280, h: 960, hz: 0, stretch: true, on: false }] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, luLive: true, vComp: false, vStrength: false, vDuo: false, vInstalock: false, vParty: false, accentHex: '#0a84ff', zoom: 1, glow: true, motion: true, home: '#/', hideNav: [], layouts: {}, hideTiles: {}, friends: [], goals: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite', custom: 'Custom…' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
@@ -664,9 +664,12 @@ async function valRanks(reg = S.valRegion, root = view()) {
     if (c.currenttierpatched) set('Rank', c.currenttierpatched, `${c.currenttierpatched} now${c.ranking_in_tier != null ? ', ' + c.ranking_in_tier + ' RR' : ''}${then && then !== '—' ? ` · ${then} at this match` : ''}`);
     set('Peak', m?.highest_rank?.patched_tier, `${m?.highest_rank?.patched_tier} peak${m?.highest_rank?.season ? ', season ' + m.highest_rank.season : ''}`);
     // Live lobby only: recent K/D, then a smurf hint (low level with a high rank or K/D).
+    tr.dataset.tier = tierIdx(c.currenttierpatched);
     const kdTd = tr.querySelector('td[data-c="K/D"]'); if (!kdTd) return;
-    const s = await fetchC('vkd:' + tr.dataset.puuid, () => get(`${HEN}/v1/by-puuid/stored-matches/${reg}/${tr.dataset.puuid}?size=10&mode=competitive`, { Authorization: key('valorant') }).then(r => (r.data || []).map(x => x.stats)).then(a => ({ k: sum(a, x => x.kills), d: sum(a, x => x.deaths), n: a.length, hs: sum(a, x => x.shots?.head || 0), shots: sum(a, x => (x.shots?.head || 0) + (x.shots?.body || 0) + (x.shots?.leg || 0)) })), 21600).catch(() => null);
-    const kdv = s?.n ? s.k / Math.max(s.d, 1) : null; if (kdv != null) { kdTd.textContent = kdv.toFixed(2); kdTd.className = `r mono ${kdv >= 1 ? 'w' : 'l'}`; kdTd.title = `last ${s.n} competitive`; }
+    const s = await fetchC('vkd2:' + tr.dataset.puuid, () => get(`${HEN}/v1/by-puuid/stored-matches/${reg}/${tr.dataset.puuid}?size=10&mode=competitive`, { Authorization: key('valorant') }).then(r => (r.data || []).map(x => ({ ...x.stats, won: x.teams && x.stats?.team ? x.teams[x.stats.team.toLowerCase()] > x.teams[x.stats.team.toLowerCase() === 'red' ? 'blue' : 'red'] : null }))).then(a => ({ ag: agentForm(a), k: sum(a, x => x.kills), d: sum(a, x => x.deaths), n: a.length, hs: sum(a, x => x.shots?.head || 0), shots: sum(a, x => (x.shots?.head || 0) + (x.shots?.body || 0) + (x.shots?.leg || 0)) })), 21600).catch(() => null);
+    const kdv = s?.n ? s.k / Math.max(s.d, 1) : null; tr.dataset.kd = kdv ?? ''; tr.dataset.tier = tierIdx(c.currenttierpatched);
+    if (S.vInstalock && tr.dataset.lock === 'locked' && tr.dataset.ag && !tr.dataset.me) instalockTag(tr, s?.ag?.[tr.dataset.ag]);
+    if (kdv != null) { kdTd.textContent = kdv.toFixed(2); kdTd.className = `r mono ${kdv >= 1 ? 'w' : 'l'}`; kdTd.title = `last ${s.n} competitive`; }
     // Smurf check: two or more signs, or a very low level with a high rank. Signs and why go in the tag's tooltip.
     const lvl = +tr.querySelector('td[data-c="Level"]')?.textContent, tier = tierIdx(c.currenttierpatched), hs = s?.shots ? s.hs / s.shots * 100 : null, hsTd = tr.querySelector('td[data-c="HS"]');
     if (hsTd && hs != null) hsTd.textContent = Math.round(hs) + '%';
@@ -677,7 +680,7 @@ async function valRanks(reg = S.valRegion, root = view()) {
 }
 // Lobby summary above the table: how many possible smurfs per side.
 async function smurfSum(root, done) {
-  await done;
+  await done; lobbyExtras(root);
   const rows = [...root.querySelectorAll('tr[data-smurf]')]; root.querySelector('.smurf-sum')?.remove(); if (!rows.length) return;
   const ally = rows.filter(t => t.closest('[data-team="ally"]')).length, enemy = rows.length - ally;
   root.querySelector('.vlob')?.insertAdjacentHTML('beforebegin', `<div class="hint smurf-sum" style="margin:6px 0">Possible smurfs: ${[enemy && `${enemy} on the enemy team`, ally && `${ally} on your team`].filter(Boolean).join(', ')}. Hover the tag to see why.</div>`);
@@ -1871,6 +1874,9 @@ function settingsPage(ctx) {
       <label class="field"><span>Open Live when a match starts</span><input type="checkbox" class="switch" data-k="autoLive" ${S.autoLive ? 'checked' : ''}></label>
       <label class="field"><span>Auto refresh</span>${sel('refresh', { 30: 'Every 30 seconds', 60: 'Every minute', 120: 'Every 2 minutes', 300: 'Every 5 minutes' })}</label>
       <label class="field"><span>Session resets at</span>${sel('resetHour', Object.fromEntries([0, 3, 4, 5, 6, 8].map(h => [h, String(h).padStart(2, '0') + ':00'])))}</label></div></div>
+    <div class="set"><div><h3>Valorant live extras</h3><p>Shown in agent select and in game. Off by default. Ones marked API reuse the rank and K/D lookups the live lobby already makes (HenrikDev, which has a rate limit).</p></div><div class="fields">
+      ${[['vComp', 'Team comp check', 'missing roles in agent select, and your best agent for one on this map'], ['vStrength', 'Team strength', 'average rank, K/D and smurfs per team · API'], ['vDuo', 'Duo detector', 'who queued together, rank gaps that look boosted · API'], ['vInstalock', 'Instalock check', 'how a teammate does on the agent they locked · API'], ['vParty', 'Party rank check', 'in the menus: can your party queue competitive · API']]
+        .map(([k, t, h]) => `<label class="field"><span>${t}<br><small class="dim">${h}</small></span><input type="checkbox" class="switch" data-k="${k}" ${S[k] ? 'checked' : ''}></label>`).join('')}</div></div>
     ${isApp ? `<div class="set"><div><h3>App</h3><p>Updates come from GitHub releases.</p></div><div class="fields">
       <div class="field"><span>Version</span><span class="mono" id="ver">…</span></div>
       <label class="field"><span>Check on start</span><input type="checkbox" class="switch" data-k="autoUpdate" ${S.autoUpdate ? 'checked' : ''}></label>
@@ -1987,7 +1993,7 @@ async function phoneSync() {
     // Ranks per lobby once: a new lobby (or new picks) re-asks, the score ticking doesn't.
     const k = JSON.stringify(d.vplayers), lob = lv.querySelector('.vlob');
     if (phoneLob.k === k) lob?.replaceWith(...Object.assign(document.createElement('div'), { innerHTML: phoneLob.h }).children);
-    else { await valRanks(d.vreg, el); phoneTouch(el); phoneLob = { k, h: (el.querySelector('.smurf-sum')?.outerHTML || '') + (el.querySelector('.vlob')?.outerHTML || '') }; }
+    else { await valRanks(d.vreg, el); phoneTouch(el); phoneLob = { k, h: (el.querySelector('.vx')?.outerHTML || '') + (el.querySelector('.smurf-sum')?.outerHTML || '') + (el.querySelector('.vlob')?.outerHTML || '') }; }
   } }
   lv.insertAdjacentHTML('beforeend', phoneMe(g || Object.keys(GAMES).filter(x => hist(x)[0]).sort((a, b) => hist(b)[0].t - hist(a)[0].t)[0]));
   // Posted every tick (localhost, cheap): the answer also says whether a phone is still polling.
@@ -2188,7 +2194,53 @@ function csLive({ team, st, hp, wins, round, own, clock, spec }) {
       <div class="panel pad"><div class="rtl">${rs.map(x => { const won = (x.ct ? 'CT' : 'T') === side(x.r); return `${x.r === 13 || (x.r > 24 && (x.r - 25) % 3 === 0) ? '<span class="rtl-gap"></span>' : ''}<div class="rd ${won ? 'W' : 'L'}" title="Round ${x.r}: ${won ? 'won' : 'lost'} (${x.why || 'ended'}) as ${side(x.r)}"><b>${side(x.r)}</b><small>${x.why}</small><i>${x.r}</i></div>`; }).join('')}</div></div>` : ''}`;
 }
 // Live Valorant lobby: your team in agent select, both teams in game. Ranks fill in from HenrikDev (cached 6h per player).
-let VAG = null; // agent uuid -> name, loaded on first live lobby
+let VAG = null, VROLE = {}; // agent uuid -> name, agent name -> role; loaded on first live lobby
+// ---------- Valorant live extras (each one a switch in Settings, off by default)
+const ROLES = ['Duelist', 'Initiator', 'Controller', 'Sentinel'];
+// 1. Team comp: roles nobody on your team has picked yet, and your best agent for one on this map (your saved matches, no API).
+function compTip(allies, map) {
+  const have = new Set(allies.map(p => VROLE[VAG?.[String(p.agent).toLowerCase()]]).filter(Boolean)), miss = ROLES.filter(r => !have.has(r));
+  if (!Object.keys(VROLE).length || !miss.length) return '';
+  const by = {}; for (const m of hist('valorant').filter(m => !map || m.title?.startsWith(map + ' · '))) { const ag = m.title.split(' · ')[1], x = (by[ag] ??= { ag, n: 0, w: 0 }); x.n++; x.w += m.res === 'W'; }
+  const best = Object.values(by).filter(x => miss.includes(VROLE[x.ag]) && x.n >= 2).sort((x, y) => y.w / y.n - x.w / x.n || y.n - x.n)[0];
+  return `<div class="hint vx-comp">Team has no ${miss.map(r => `<b>${r}</b>`).join(' · no ')}${best ? ` · your best ${VROLE[best.ag]} on ${esc(map || 'any map')}: ${esc(best.ag)} ${Math.round(best.w / best.n * 100)}% (${best.n} games)` : ''}</div>`;
+}
+// Per agent from a player's last 10 competitive: [games, wins, kills, deaths].
+const agentForm = a => { const o = {}; for (const x of a) { const n = x.character?.name || x.character; if (typeof n !== 'string') continue; const v = (o[n] ??= [0, 0, 0, 0]); v[0]++; v[1] += x.won ? 1 : 0; v[2] += x.kills || 0; v[3] += x.deaths || 0; } return o; };
+// 16. Instalock check: how a teammate does on the agent they just locked.
+const instalockTag = (tr, v) => { const td = tr.querySelector('td.main'); if (!td || td.querySelector('.vx-ag')) return;
+  td.insertAdjacentHTML('beforeend', v ? ` <span class="tag vx-ag${v[0] < 2 || v[2] / Math.max(v[3], 1) < 0.8 ? ' l' : ''}" title="On ${esc(tr.dataset.ag)} in their last 10 competitive">${v[0]}× ${esc(tr.dataset.ag)} · ${Math.round(v[1] / v[0] * 100)}% · ${(v[2] / Math.max(v[3], 1)).toFixed(2)} K/D</span>` : ` <span class="tag vx-ag l" title="Not in their last 10 competitive">first time on ${esc(tr.dataset.ag)}?</span>`); };
+// 2. Team strength, 8. duo detector, 18. party rank check: from ranks and K/D already on the rows (no extra API calls).
+function lobbyExtras(root) {
+  root.querySelectorAll('.vx').forEach(x => x.remove());
+  const teams = [...root.querySelectorAll('[data-team]')].map(t => ({ ally: t.dataset.team === 'ally', rows: [...t.querySelectorAll('tr[data-puuid]')] })), out = [];
+  const avgTier = rows => { const t = rows.map(r => +r.dataset.tier).filter(t => t >= 0); return t.length ? TIERS[Math.round(t.reduce((a, b) => a + b) / t.length)] : null; };
+  const avgKd = rows => { const k = rows.map(r => parseFloat(r.dataset.kd)).filter(Number.isFinite); return k.length ? (k.reduce((a, b) => a + b) / k.length).toFixed(2) : '—'; };
+  const party = root.querySelector('.vlob')?.dataset.state === 'MENUS' && teams[0]?.rows.length > 1;
+  if (S.vStrength && teams.length === 2) out.push(`<div class="vx-str">${teams.map(t => `<div class="${t.ally ? 'w' : 'l'}"><span class="dim">${t.ally ? 'Your team' : 'Enemy'}</span> ${rankCell(avgTier(t.rows))} <b>${esc(avgTier(t.rows) || '?')}</b> · ${avgKd(t.rows)} K/D · ${t.rows.filter(r => r.dataset.smurf).length} smurf?</div>`).join('')}</div>`);
+  if (S.vDuo) for (const t of teams.filter(t => !t.ally || teams.length === 2)) {
+    const groups = {}; t.rows.forEach(r => r.dataset.party && (groups[r.dataset.party] ??= []).push(r));
+    for (const g of Object.values(groups).filter(g => g.length > 1)) {
+      const ti = g.map(r => +r.dataset.tier).filter(x => x >= 0), gap = ti.length > 1 ? Math.max(...ti) - Math.min(...ti) : 0, names = g.map(r => r.dataset.nm).join(' + ');
+      out.push(`<div class="hint">${t.ally ? 'Party' : 'Enemy'} ${g.length === 2 ? 'duo' : g.length + '-stack'}: ${esc(names)}${gap >= 6 ? ` · <b class="l">${gap / 3 | 0} ranks apart: boosted account?</b>` : ''}${g.some(r => r.dataset.smurf) ? ' · <b class="l">includes a smurf?</b>' : ''}</div>`);
+    }
+  }
+  if (S.vParty && party) out.push(partyCheck(teams[0].rows.map(r => +r.dataset.tier)));
+  if (out.length) root.querySelector('.vlob')?.insertAdjacentHTML('beforebegin', `<div class="vx">${out.join('')}</div>`);
+}
+// Riot's competitive party rules: Iron/Bronze with up to Silver, then one rank group either way up to Platinum-Diamond;
+// Immortal and up: solo, duo or 5-stack only; 5-stacks always allowed. shortcut: Riot publishes no exact table above Platinum, so Diamond+ only warns.
+function partyCheck(tiers) {
+  const n = tiers.length, known = tiers.filter(t => t >= 0), grp = t => Math.max(1, Math.floor(t / 3)); // Iron and Bronze count as one group
+  if (n === 5) return '<div class="hint vx-party w">Party check: 5-stack can queue competitive at any ranks.</div>';
+  if (n === 4) return '<div class="hint vx-party l">Party check: 4-player parties can\'t queue competitive. Add a fifth or drop one.</div>';
+  if (known.length < n) return '<div class="hint vx-party">Party check: some ranks unknown.</div>';
+  const hi = Math.max(...known), lo = Math.min(...known);
+  if (hi >= 21 && n === 3) return '<div class="hint vx-party l">Party check: Immortal and up can only play solo, duo or 5-stack.</div>';
+  if (grp(hi) - grp(lo) > 1) return `<div class="hint vx-party l">Party check: ${TIERS[lo]} and ${TIERS[hi]} are too far apart for competitive.</div>`;
+  if (hi >= 15) return `<div class="hint vx-party">Party check: ${TIERS[lo]} to ${TIERS[hi]}. Diamond and up have stricter rank-gap rules: the Play button tells you for sure.</div>`;
+  return `<div class="hint vx-party w">Party check: ${TIERS[lo]} to ${TIERS[hi]} can queue competitive together.</div>`;
+}
 // Players you met before, from saved matches of all your accounts: puuid -> { w/a: games with/against, ww/aw: your wins, last }.
 let metMemo = { t: 0 };
 const metMap = () => { if (Date.now() - metMemo.t < 6e4) return metMemo.m;
@@ -2198,16 +2250,16 @@ const metMap = () => { if (Date.now() - metMemo.t < 6e4) return metMemo.m;
 const metTag = r => r ? ` <span class="tag met${r.a > r.w ? ' foe' : ''}" title="${[r.w && `With you ${r.w}× (${r.ww}W ${r.w - r.ww}L)`, r.a && `Against you ${r.a}× (you won ${r.aw})`, `last: ${r.last.title.split(' · ')[0]}, ${new Date(r.last.t).toLocaleDateString()}`].filter(Boolean).join(' · ')}">met ${r.w + r.a}×</span>` : '';
 function valLobby(d) {
   const met = metMap();
-  if (!VAG) { VAG = {}; fetchC('vagents', () => get('https://valorant-api.com/v1/agents?isPlayableCharacter=true').then(r => Object.fromEntries(r.data.map(a => [a.uuid.toLowerCase(), a.displayName]))), 604800).then(m => { VAG = m; paintLive(); }, () => {}); }
+  if (!VAG) { VAG = {}; fetchC('vagents2', () => get('https://valorant-api.com/v1/agents?isPlayableCharacter=true').then(r => ({ n: Object.fromEntries(r.data.map(a => [a.uuid.toLowerCase(), a.displayName])), r: Object.fromEntries(r.data.map(a => [a.displayName, a.role?.displayName])) })), 604800).then(m => { VAG = m.n; VROLE = m.r; paintLive(); }, () => {}); }
   const pc = {}; d.vplayers.forEach(p => p.party && (pc[p.party] = (pc[p.party] || 0) + 1));
   const parties = Object.keys(pc).filter(k => pc[k] > 1), pn = p => parties.indexOf(p.party) + 1;
   const pick = d.vstate === 'PREGAME', row = p => { const ag = VAG[String(p.agent).toLowerCase()], picking = pick && p.lock !== 'locked';
-    return `<tr data-puuid="${esc(p.puuid)}" class="${p.me ? 'me' : ''}${p.name ? ' click' : ''}"${p.name ? ` data-href="#/p/valorant/${encodeURIComponent(p.name)}" title="Look up ${esc(p.name)}"` : ''}>
+    return `<tr data-puuid="${esc(p.puuid)}" data-ag="${esc(ag || '')}" data-lock="${esc(p.lock || '')}" data-nm="${esc(p.name || ag || 'Hidden')}"${p.me ? ' data-me="1"' : ''}${p.party ? ` data-party="${esc(p.party)}"` : ''} class="${p.me ? 'me' : ''}${p.name ? ' click' : ''}"${p.name ? ` data-href="#/p/valorant/${encodeURIComponent(p.name)}" title="Look up ${esc(p.name)}"` : ''}>
       <td class="main">${p.agent ? `<img class="pav${picking ? ' picking' : ''}" src="https://media.valorant-api.com/agents/${esc(p.agent)}/displayicon.png" alt="" loading="lazy">` : '<span class="pav"></span>'}${pn(p) ? `<span class="party p${pn(p) % 4}" title="Party ${pn(p)}: queued together">${pn(p)}</span>` : ''}${esc(p.name || ag || 'Hidden')}${p.me ? ' <span class="tag">you</span>' : metTag(met[p.puuid])}<span class="dim">${!p.name ? ' · streamer mode' : ag ? ' · ' + esc(ag) : ''}${picking ? ' · picking' : ''}</span></td>
       <td class="r mono" data-c="Level">${p.level ?? '—'}</td><td class="r mono" data-c="Rank">—</td><td class="r mono" data-c="Peak">—</td><td class="r mono" data-c="K/D">—</td><td class="r mono" data-c="HS">—</td></tr>`; };
   const team = (n, ps) => ps.length ? `<div class="panel tbl-wrap" data-team="${n === 'Enemy team' ? 'enemy' : 'ally'}"><table class="tbl"><thead><tr><th>${n}</th><th class="r" data-c="Level">Level</th><th class="r" data-c="Rank">Rank</th><th class="r" data-c="Peak">Peak</th><th class="r" data-c="K/D" title="last 10 competitive">K/D</th><th class="r" data-c="HS" title="headshots, last 10 competitive">HS</th></tr></thead><tbody>${ps.map(row).join('')}</tbody></table></div>` : '';
   const a = d.vplayers.filter(p => p.ally), e = d.vplayers.filter(p => !p.ally);
-  return `<div class="charts bd vlob" style="--g:${e.length ? 2 : 1}">${team(d.vstate === 'MENUS' ? 'Your party' : 'Your team', a)}${team('Enemy team', e)}</div>`;
+  return `${S.vComp && d.vstate === 'PREGAME' ? compTip(a, d.lmap) : ''}<div class="charts bd vlob" data-state="${esc(d.vstate || '')}" style="--g:${e.length ? 2 : 1}">${team(d.vstate === 'MENUS' ? 'Your party' : 'Your team', a)}${team('Enemy team', e)}</div>`;
 }
 let gameOver = false;
 let specRank = {}, gsiMe = {}, quiet = false, gsiAt = 0, valOn = false;

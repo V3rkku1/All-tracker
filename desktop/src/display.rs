@@ -22,9 +22,15 @@ pub fn auto(body: &str) -> Result<(), &'static str> {
     if !*w {
         *w = true;
         std::thread::spawn(|| {
-            let (mut applied, mut away) = (None::<String>, 0);
+            let (mut applied, mut away, mut tick) = (None::<String>, 0, 0u32);
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));
+                tick += 1;
+                // Valorant rewrites its config when it exits: put the stretched keys back every 5s (writes only on change).
+                if tick % 5 == 0 {
+                    let val = PROFILES.lock().unwrap().iter().find(|p| p.0 == VAL_EXE && p.4).map(|p| (p.1, p.2));
+                    if let Some((w, h)) = val { let _ = valorant_write(w as u64, h as u64); }
+                }
                 let fg = imp::foreground_exe();
                 let hit = PROFILES.lock().unwrap().iter().find(|p| Some(&p.0) == fg.as_ref()).cloned();
                 match hit {
@@ -52,7 +58,12 @@ pub fn reset() { imp::reset() }
 /// Valorant draws black bars on 4:3 unless its config says otherwise. Body: {"w","h"}. Valorant must be closed.
 pub fn valorant_fix(body: &str) -> Result<Value, String> {
     let v: Value = serde_json::from_str(body).map_err(|_| "bad request")?;
-    let (w, h) = (v["w"].as_u64().ok_or("bad request")?, v["h"].as_u64().ok_or("bad request")?);
+    valorant_write(v["w"].as_u64().ok_or("bad request")?, v["h"].as_u64().ok_or("bad request")?).map(|n| json!(n))
+}
+const VAL_EXE: &str = "valorant-win64-shipping.exe";
+
+/// Sets the no-black-bars keys in every Valorant account's GameUserSettings.ini; returns how many configs were found.
+fn valorant_write(w: u64, h: u64) -> Result<usize, String> {
     let root = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("no LOCALAPPDATA")?).join(r"VALORANT\Saved\Config");
     let mut n = 0;
     for d in std::fs::read_dir(&root).map_err(|_| "Valorant config not found: start Valorant once first")?.flatten() {
@@ -60,11 +71,12 @@ pub fn valorant_fix(body: &str) -> Result<Value, String> {
         let Ok(t) = std::fs::read_to_string(&f) else { continue };
         let kv = [("bShouldLetterbox", "False".into()), ("bLastConfirmedShouldLetterbox", "False".into()), ("ResolutionSizeX", w.to_string()), ("ResolutionSizeY", h.to_string()),
             ("LastUserConfirmedResolutionSizeX", w.to_string()), ("LastUserConfirmedResolutionSizeY", h.to_string())];
-        std::fs::write(&f, ini_set(&t, &kv)).map_err(|_| "Could not write the Valorant config (is it read-only?)")?;
+        let new = ini_set(&t, &kv);
+        if new.replace("\r\n", "\n").trim_end() != t.replace("\r\n", "\n").trim_end() { std::fs::write(&f, new).map_err(|_| "Could not write the Valorant config (is it read-only?)")?; }
         n += 1;
     }
     if n == 0 { return Err("Valorant config not found: start Valorant once first".into()) }
-    Ok(json!(n))
+    Ok(n)
 }
 
 /// Sets keys in Valorant's settings section, adding the ones that are missing.

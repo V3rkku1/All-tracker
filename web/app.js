@@ -344,11 +344,12 @@ const P = {
     },
     async match(id) {
       const [md, hm, im] = await Promise.all([get(`${DLA}/matches/${id}/metadata`), heroMap(), itemMap()]);
-      const mi = md.match_info || md;
-      const names = Object.fromEntries((await get(`${DLA}/players/steam?account_ids=${mi.players.map(p => p.account_id).join(',')}`).catch(() => [])).map(p => [p.account_id, p.personaname]));
+      const mi = md.match_info || md, ids = mi.players.map(p => p.account_id);
+      const [steam, party] = await Promise.all([get(`${DLA}/players/steam?account_ids=${ids.join(',')}`).catch(() => []), dlParties(ids, `min_match_id=${id}&max_match_id=${id}`)]);
+      const names = Object.fromEntries(steam.map(p => [p.account_id, p.personaname]));
       const min = mi.duration_s / 60;
       const teams = [0, 1].map(t => ({ name: `Team ${t + 1}`, won: mi.winning_team === t, score: (sum(mi.players.filter(p => p.team === t), p => p.net_worth) / 1000).toFixed(0) + 'k',
-        players: mi.players.filter(p => p.team === t).sort((a, b) => b.net_worth - a.net_worth).map(p => ({ id: String(p.account_id), name: names[p.account_id] || 'Player ' + p.account_id, sub: hm[p.hero_id] || 'Hero ' + p.hero_id,
+        players: mi.players.filter(p => p.team === t).sort((a, b) => b.net_worth - a.net_worth).map(p => ({ id: String(p.account_id), name: names[p.account_id] || 'Player ' + p.account_id, sub: hm[p.hero_id] || 'Hero ' + p.hero_id, party: party[p.account_id],
           cols: [p.kills, p.deaths, p.assists, (p.net_worth / 1000).toFixed(1) + 'k', f(p.net_worth / min), p.last_hits, p.level, kfmt(p.stats?.at(-1)?.player_damage), kfmt(p.stats?.at(-1)?.player_healing)] })) }));
       const nm = p => names[p.account_id] || hm[p.hero_id] || 'Player ' + p.account_id, mine = myId('deadlock') && id3(myId('deadlock'));
       const who = mi.players.find(p => String(p.account_id) === mine) || [...mi.players].sort((a, b) => b.net_worth - a.net_worth)[0];
@@ -2409,12 +2410,25 @@ async function dlLive() {
   if (!m) return setLive('deadlock', { tag: 'In game', title: 'Deadlock', big: mins(dlStart / 1e3), sub: 'playing · your match shows in stats when it ends', note: 'Heroes, players and counter-item alerts work only for the top 200 matches in the in-game watch tab: deadlock-api has no live data for other matches.' });
   const me = m.players.find(p => p.account_id === id), hm = await heroMap();
   const names = Object.fromEntries((await fetchC(`dlnames:${m.match_id}`, () => get(`${DLA}/players/steam?account_ids=${m.players.map(p => p.account_id).join(',')}`), 3600, false).catch(() => [])).map(p => [p.account_id, p.personaname]));
+  // Live: the match isn't ingested yet, so mark players who partied together 2+ times in the last 30 days.
+  const party = await fetchC(`dlpty:${m.match_id}`, () => dlParties(m.players.map(p => p.account_id), `min_unix_timestamp=${Math.floor(Date.now() / 1e3) - 30 * 86400}&min_matches_played=2`), 3600, false).catch(() => ({}));
+  const pdesc = t => Object.values(Object.groupBy(m.players.filter(p => party[p.account_id] && (p.team === me.team) === t), p => party[p.account_id])).map(g => `${g.length === 2 ? 'duo' : g.length + '-stack'} ${g.map(p => hm[p.hero_id] || '?').join(' + ')}`);
   // shortcut: deadlock-api's team net worth is the same for both teams (broken upstream), so show match time, not souls.
   dlWatch(m, me);
-  setLive('deadlock', { tag: `${m.match_mode_parsed} · ${m.region_mode_parsed || ''}`, title: hm[me.hero_id] || 'Hero ' + me.hero_id, big: mins(m.start_time), sub: `match time · ${m.spectators ?? 0} watching`, note: dlAlerts.length ? 'Counter items: ' + dlAlerts.slice(-4).join(' · ') : '',
-    players: m.players.filter(p => p.account_id !== id).map(p => ({ id: p.account_id, name: (names[p.account_id] || p.account_id) + ' · ' + (hm[p.hero_id] || '') + (p.team === me.team ? ' · ally' : '') })) });
+  setLive('deadlock', { tag: `${m.match_mode_parsed} · ${m.region_mode_parsed || ''}`, title: hm[me.hero_id] || 'Hero ' + me.hero_id, big: mins(m.start_time), sub: `match time · ${m.spectators ?? 0} watching`, note: [pdesc(true).length && 'Your team: ' + pdesc(true).join(', '), pdesc(false).length && 'Enemy: ' + pdesc(false).join(', '), dlAlerts.length && 'Counter items: ' + dlAlerts.slice(-4).join(' · ')].filter(Boolean).join(' · '),
+    players: m.players.filter(p => p.account_id !== id).map(p => ({ id: p.account_id, name: (names[p.account_id] || p.account_id) + ' · ' + (hm[p.hero_id] || '') + (p.team === me.team ? ' · ally' : '') + (party[p.account_id] ? ` · party ${party[p.account_id]}` : '') })) });
 }
 
+// Who queued together: account_id -> party number (groups of 2+), from each player's same-party mates on deadlock-api.
+// q narrows the mates: one match id (exact, lags until the match is ingested) or a time window (recent premades, for live).
+async function dlParties(ids, q) {
+  const pairs = await Promise.all(ids.map(a => get(`${DLA}/players/${a}/mate-stats?same_party=true&${q}`).then(ms => ms.filter(m => ids.includes(m.mate_id)).map(m => [a, m.mate_id])).catch(() => [])));
+  const up = {}, root = x => (up[x] ?? x) === x ? x : (up[x] = root(up[x])), groups = {}, out = {};
+  pairs.flat().forEach(([a, b]) => (up[root(a)] = root(b))); // links count one way too: the other player's stats may lag
+  ids.forEach(a => (groups[root(a)] ??= []).push(a));
+  Object.values(groups).filter(g => g.length > 1).forEach((g, i) => g.forEach(a => (out[a] = i + 1)));
+  return out;
+}
 // Counter items: what enemies' buyers win more with against your hero than in general (deadlock-api, last 30 days, cached a day).
 const dlCounters = h => fetchC(`dlctr:${h}`, async () => {
   const since = Math.floor(Date.now() / 1e3) - 30 * 86400, [all, vs] = await Promise.all([get(`${DLA}/analytics/item-stats?min_unix_timestamp=${since}`), get(`${DLA}/analytics/item-stats?enemy_hero_ids=${h}&min_unix_timestamp=${since}`)]);
@@ -2445,7 +2459,7 @@ async function dlWatch(m, me) {
       seenBuy.add(r.userid + ':' + r.ability_id);
       const msg = `${hm[p.hero] || 'Enemy'} bought ${im[r.ability_id].n}`;
       dlAlerts.push(msg); beep(); toast(`Counter item: ${msg} (+${(bad.get(r.ability_id) * 100).toFixed(1)}% win rate vs your hero)`, { ms: 8000, bad: true });
-      if (live.deadlock) { live.deadlock.note = 'Counter items: ' + dlAlerts.slice(-4).join(' · '); paintLive(); }
+      if (live.deadlock) { live.deadlock.note = [live.deadlock.note?.split(' · Counter items: ')[0].replace(/^Counter items: .*/, ''), 'Counter items: ' + dlAlerts.slice(-4).join(' · ')].filter(Boolean).join(' · '); paintLive(); }
     };
   });
 }

@@ -354,7 +354,7 @@ const P = {
       const who = mi.players.find(p => String(p.account_id) === mine) || [...mi.players].sort((a, b) => b.net_worth - a.net_worth)[0];
       return { title: `Match ${id}`, sub: `${date(mi.start_time * 1000)} · ${Math.round(min)} min`, teams, cols: ['K', 'D', 'A', 'Souls', 'SPM', 'LH', 'Lvl', 'Dmg', 'Heal'],
         souls: { dur: mi.duration_s, lines: mi.players.map(p => ({ n: [nm(p), hm[p.hero_id]].filter(Boolean).join(' · '), t: p.team, me: p === who, pts: [[0, 0], ...(p.stats || []).map(s => [s.time_stamp_s, s.net_worth])] })) },
-        build: { who: [nm(who), hm[who.hero_id]].filter(Boolean).join(' · '), known: Object.keys(im).length > 0, items: (who.items || []).filter(i => im[i.item_id]).map(i => [i.game_time_s, im[i.item_id].n, i.sold_time_s, im[i.item_id].s]) },
+        build: { who: [nm(who), hm[who.hero_id]].filter(Boolean).join(' · '), hero: who.hero_id, known: Object.keys(im).length > 0, items: (who.items || []).filter(i => im[i.item_id]).map(i => [i.game_time_s, im[i.item_id].n, i.sold_time_s, im[i.item_id].s, i.item_id]) },
         link: { name: 'Statlocker', url: `https://statlocker.gg/match/${id}` }, replay: { game: 'deadlock', id } };
     },
   },
@@ -619,6 +619,8 @@ function gamePage(ctx, g, rawId, me) {
       ['tiers', 'Hero tiers', g === 'deadlock' ? heroTiers(all) : ''],
       ['rankcmp', 'Vs your rank', g === 'deadlock' && d.badge && d.matches.length ? '<div id="dlrc"></div>' : ''],
       ['lanes', 'Lane matchups', g === 'deadlock' && d.matches.length ? '<div id="dll"></div>' : ''],
+      ['mastery', 'Hero mastery', g === 'deadlock' ? '<div id="dlm"></div>' : ''],
+      ['dlparty', 'Party mates', g === 'deadlock' && me ? '<div id="dlpm"></div>' : ''],
       ['learn', 'Heroes at your rank', g === 'deadlock' && d.badge && d.matches.length ? '<div id="dlh"></div>' : ''],
       ['inv', 'Inventory', g === 'cs2' && isApp ? '<div id="csinv"><div class="panel pad"><div class="skel" style="width:30%"></div></div></div>' : ''],
       ['matches', 'Matches', `<div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard</span></div>${matchTable(g, d.matches, statLabel[g])}`],
@@ -632,7 +634,7 @@ function gamePage(ctx, g, rawId, me) {
     view().querySelector('.heat')?.scrollTo(1e5, 0); // narrow screens: start at the latest weeks
     lastProf = { g, d }; steamFill(g); wireChart(series); countUp(); if ($('#dlb')) dlBuilds(id3(id), d.matches);
     if ($('#csinv')) csInv(id); if ($('#vduo')) valDuo(all);
-    if ($('#dlrc')) dlRankCmp(d); if ($('#dlh')) dlLearn(d, all); if ($('#dll')) dlLanes(id3(id), d.matches); if ($('#dlp')) dlPatches(all); if (g === 'valorant') fillAccRanks(view());
+    if ($('#dlrc')) dlRankCmp(d); if ($('#dlh')) dlLearn(d, all); if ($('#dlm')) dlMastery(id3(id)); if ($('#dlpm')) dlParty(id3(id)); if ($('#dll')) dlLanes(id3(id), d.matches); if ($('#dlp')) dlPatches(all); if (g === 'valorant') fillAccRanks(view());
   });
 }
 
@@ -654,7 +656,7 @@ function matchPage(ctx, g, rawId) {
         ${t.players.map(p => { const isMe = p.id.toLowerCase() === mine || p.id === mine3; return `<tr class="click${isMe ? ' me' : ''}" data-href="#/p/${g}/${encodeURIComponent(p.id)}" title="Look up ${esc(p.name)}"${p.puuid ? ` data-puuid="${esc(p.puuid)}"` : ''}${p.sid64 ? ` data-sid64="${esc(p.sid64)}"` : ''}>
           <td class="main">${p.icon ? `<img class="pav" src="${esc(p.icon)}" alt="">` : g === 'valorant' ? '' : `<span class="pav" data-sid="${esc(p.id)}" data-k="av"></span>`}${p.party ? `<span class="party p${p.party % 4}" title="Party ${p.party}">${p.party}</span>` : ''}${esc(p.name)}<span data-sid="${esc(p.id)}" data-k="vac"></span>${p.sub ? ` <span class="dim">· ${esc(p.sub)}</span>` : ''}${isMe ? ' <span class="tag">you</span>' : ''}</td>${p.cols.map((c, i) => `<td class="r mono" data-c="${esc(d.cols[i])}">${c?.h ?? esc(c)}</td>`).join('')}<td class="r dim">${icon('search').replace('<svg', '<svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:1.6"')}</td></tr>`; }).join('')}
         </tbody></table></div>`).join('')}${roundsView(d.rounds)}${soulsView(d.souls)}${buildView(d.build)}`;
-    steamFill(g); if (g === 'valorant') valRanks(d.region); if (g === 'cs2') leetRanks();
+    steamFill(g); if (g === 'valorant') valRanks(d.region); if (g === 'cs2') leetRanks(); if (d.build?.known) dlTiming(d.build.hero);
     lastMatch = { g, d: matchCard(d, mine, mine3) };
   });
 }
@@ -723,7 +725,7 @@ function soulsView(s) {
 function buildView(b) {
   if (!b) return '';
   return `<div class="sec"><span class="label">Item build</span><span class="dim" style="font-size:12px">${esc(b.who)} · in buy order</span></div>
-    <div class="panel pad">${b.known ? `<div class="build">${b.items.map(([t, n, sold, slot]) => `<span class="it ${slot || ''}${sold ? ' sold' : ''}" title="${sold ? 'sold at ' + mmss(sold) : 'kept'}"><i class="mono">${mmss(t)}</i>${esc(n)}</span>`).join('') || '<span class="dim">No items</span>'}</div>` : '<span class="dim">Item names unavailable (assets.deadlock-api.com not reachable)</span>'}</div>`;
+    <div class="panel pad">${b.known ? `<div class="build">${b.items.map(([t, n, sold, slot, id]) => `<span class="it ${slot || ''}${sold ? ' sold' : ''}" data-id="${id}" data-t="${t}" title="${sold ? 'sold at ' + mmss(sold) : 'kept'}"><i class="mono">${mmss(t)}</i>${esc(n)}</span>`).join('') || '<span class="dim">No items</span>'}</div><div id="dlt" class="dim" style="font-size:12px;margin-top:10px"></div>` : '<span class="dim">Item names unavailable (assets.deadlock-api.com not reachable)</span>'}</div>`;
 }
 
 // Items bought in at least 30% of your games on each of your top heroes, in average buy order (deadlock-api analytics; lags a few hours).
@@ -952,6 +954,36 @@ async function dlLearn(d, all) {
     ${vs.length >= 6 ? `<div class="dim" style="font-size:12px;margin:14px 0 6px">${nm(main)} struggles against</div><div class="row-flex">${vs.slice(0, 3).map(c => chip(c.enemy_hero_id, c.wins, c.matches_played, 'loss')).join('')}</div>
     <div class="dim" style="font-size:12px;margin:14px 0 6px">${nm(main)} does well against</div><div class="row-flex">${vs.slice(-3).reverse().map(c => chip(c.enemy_hero_id, c.wins, c.matches_played, 'win')).join('')}</div>` : ''}</div>`;
 }
+// Match page: when you finished each item top players also buy on this hero, vs their average (same cached data as Usual builds).
+async function dlTiming(hero) {
+  const since = Math.floor(Date.now() / 1e3) - 30 * 86400, pro = await fetchC(`dlbp:${hero}`, () => get(`${DLA}/analytics/item-stats?hero_id=${hero}&min_average_badge=100&min_unix_timestamp=${since}`), 86400).catch(() => []);
+  const pg = Math.max(...pro.map(r => r.matches), 1), avg = Object.fromEntries(pro.filter(r => r.matches / pg >= 0.3).map(r => [r.item_id, r.avg_buy_time_s])), ds = [];
+  document.querySelectorAll('.build .it[data-id]').forEach(e => { const a = avg[e.dataset.id]; if (a == null) return; const dt = e.dataset.t - a; ds.push(dt);
+    e.insertAdjacentHTML('beforeend', ` <small class="${dt > 60 ? 'l' : dt < -60 ? 'w' : 'dim'}" title="top players: ${mmss(a)}">${dt >= 0 ? '+' : '−'}${mmss(Math.abs(dt))}</small>`); });
+  const el = $('#dlt'); if (!el || !ds.length) return;
+  const m = sum(ds, x => x) / ds.length;
+  el.innerHTML = `${ds.length} core items vs top players on this hero: <b class="${m > 60 ? 'l' : 'w'}">${mmss(Math.abs(m))} ${m >= 0 ? 'later' : 'earlier'}</b> on average.${m > 120 ? ' Farm more between fights to get your items sooner.' : ''}`;
+}
+// All-time per hero from deadlock-api (every match it has, not only the ones saved here).
+async function dlMastery(id) {
+  const [rows, hm] = await Promise.all([fetchC(`dlhero:${id}`, () => get(`${DLA}/players/${id}/hero-stats`), 3600).catch(() => []), heroMap()]);
+  const rs = rows.filter(r => r.matches_played).sort((a, b) => b.matches_played - a.matches_played).slice(0, 12), el = $('#dlm'); if (!rs.length || !el) return;
+  const lvl = n => n >= 100 ? ['Master', 'orange'] : n >= 50 ? ['Expert', 'purple'] : n >= 20 ? ['Skilled', 'blue'] : n >= 5 ? ['Learning', 'green'] : ['New', 'gray'];
+  el.innerHTML = `<div class="sec"><span class="label">Hero mastery</span><span class="dim" style="font-size:12px">all your matches on deadlock-api · Learning 5+, Skilled 20+, Expert 50+, Master 100+</span></div>
+    <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Hero</th><th class="r">Games</th><th style="width:28%">Win rate</th><th class="r">KDA</th><th class="r">Souls/min</th><th class="r hide-s">Hours</th></tr></thead><tbody>${rs.map(r => { const [t, c] = lvl(r.matches_played), wr = r.wins / r.matches_played;
+      return `<tr><td class="main">${esc(hm[r.hero_id] || 'Hero ' + r.hero_id)} <span class="tag" style="color:var(--${c})">${t}</span></td><td class="r mono">${r.matches_played}</td><td><div class="row-flex" style="gap:8px;flex-wrap:nowrap"><div class="bar grow"><i style="width:${wr * 100}%;background:var(--${wr >= 0.5 ? 'win' : 'loss'})"></i></div><span class="mono" style="width:36px;text-align:right">${Math.round(wr * 100)}%</span></div></td>
+        <td class="r mono">${f((r.kills + r.assists) / Math.max(r.deaths, 1), 2)}</td><td class="r mono">${f(r.networth_per_min)}</td><td class="r mono hide-s">${f(r.time_played / 3600, 1)}</td></tr>`; }).join('')}</tbody></table></div>`;
+}
+// Who you queue with: win rate per party mate (3+ games together).
+async function dlParty(id) {
+  const ms = await fetchC(`dlmate:${id}`, () => get(`${DLA}/players/${id}/mate-stats?same_party=true&min_matches_played=3`), 3600).catch(() => []);
+  const rs = ms.sort((a, b) => b.matches_played - a.matches_played).slice(0, 10), el = $('#dlpm'); if (!rs.length || !el) return;
+  const names = Object.fromEntries((await get(`${DLA}/players/steam?account_ids=${rs.map(r => r.mate_id).join(',')}`).catch(() => [])).map(p => [p.account_id, p.personaname]));
+  const solo = cget(`prof:deadlock:${myId('deadlock')}`)?.data?.matches || [], base = solo.length ? solo.filter(m => m.res === 'W').length / solo.length : null;
+  el.innerHTML = `<div class="sec"><span class="label">Party mates</span><span class="dim" style="font-size:12px">win rate when you queue together · 3+ games${base != null ? ` · your recent overall ${Math.round(base * 100)}%` : ''}</span></div>
+    <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th class="r">Games</th><th style="width:40%">Win rate</th></tr></thead><tbody>${rs.map(r => { const wr = r.wins / r.matches_played;
+      return `<tr class="click" data-href="#/p/deadlock/${r.mate_id}"><td class="main">${esc(names[r.mate_id] || 'Player ' + r.mate_id)}</td><td class="r mono">${r.matches_played}</td><td><div class="row-flex" style="gap:8px;flex-wrap:nowrap"><div class="bar grow"><i style="width:${wr * 100}%;background:var(--${wr >= 0.5 ? 'win' : 'loss'})"></i></div><span class="mono" style="width:36px;text-align:right">${Math.round(wr * 100)}%</span></div></td></tr>`; }).join('')}</tbody></table></div>`;
+}
 async function dlLanes(id, ms) {
   const ids = ms.slice(0, 30).map(m => m.id).join(','), [md, hm] = await Promise.all([fetchC(`dll:${id}:${ms[0].id}`, () => get(`${DLA}/matches/metadata?match_ids=${ids}&include_player_info=true`), 86400, false).catch(() => []), heroMap()]);
   const by = {};
@@ -973,7 +1005,7 @@ async function dlPatches(all) {
     <div class="panel pad">${hits.length ? hits.map(p => `<div class="patch"><div class="row-flex" style="justify-content:space-between"><a href="${esc(p.u)}" target="_blank" rel="noopener"><b>${esc(p.t)}</b></a><span class="dim mono" style="font-size:12px">${new Date(p.d).toLocaleDateString()}</span></div><ul>${p.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`).join('') : '<span class="dim">No changes to your heroes in the latest posts.</span>'}</div>`;
 }
 
-const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rankplan', 'rrday', 'premier', 'accounts', 'patch', 'goals']], ['matches', 'Matches', ['matches', 'mates', 'duo']], ['stats', 'Stats', ['mappool', 'deep', 'clutch', 'skills', 'arsenal', 'weapons', 'pool', 'tiers', 'rankcmp', 'learn', 'lanes', 'builds', 'maps']], ['inv', 'Inventory', ['inv']], ['all', 'All-time', ['records', 'acts', 'activity']]];
+const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rankplan', 'rrday', 'premier', 'accounts', 'patch', 'goals']], ['matches', 'Matches', ['matches', 'mates', 'duo', 'dlparty']], ['stats', 'Stats', ['mappool', 'deep', 'clutch', 'skills', 'arsenal', 'weapons', 'pool', 'tiers', 'rankcmp', 'learn', 'lanes', 'builds', 'maps']], ['inv', 'Inventory', ['inv']], ['all', 'All-time', ['records', 'mastery', 'acts', 'activity']]];
 // CS2 Premier veto help: best maps to pick and worst to ban by win rate (Premier matches, else all), 3+ games each.
 function mapPool(ms) {
   const prem = ms.filter(m => m.rank > 0), use = prem.length >= 10 ? prem : ms, by = {};

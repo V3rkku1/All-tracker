@@ -66,8 +66,7 @@ const VAL_EXE: &str = "valorant-win64-shipping.exe";
 fn valorant_write(w: u64, h: u64) -> Result<usize, String> {
     let root = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("no LOCALAPPDATA")?).join(r"VALORANT\Saved\Config");
     let mut n = 0;
-    for d in std::fs::read_dir(&root).map_err(|_| "Valorant config not found: start Valorant once first")?.flatten() {
-        let f = d.path().join(r"Windows\GameUserSettings.ini");
+    for f in find_ini(&root, 3) {
         let Ok(t) = std::fs::read_to_string(&f) else { continue };
         let kv = [("bShouldLetterbox", "False".into()), ("bLastConfirmedShouldLetterbox", "False".into()), ("ResolutionSizeX", w.to_string()), ("ResolutionSizeY", h.to_string()),
             ("LastUserConfirmedResolutionSizeX", w.to_string()), ("LastUserConfirmedResolutionSizeY", h.to_string())];
@@ -77,6 +76,16 @@ fn valorant_write(w: u64, h: u64) -> Result<usize, String> {
     }
     if n == 0 { return Err("Valorant config not found: start Valorant once first".into()) }
     Ok(n)
+}
+
+/// Every GameUserSettings.ini under dir: Valorant keeps one per account in <id>-<region>\WindowsClient (older builds: \Windows).
+fn find_ini(dir: &std::path::Path, depth: u8) -> Vec<std::path::PathBuf> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
+    rd.flatten().flat_map(|e| {
+        let p = e.path();
+        if p.is_dir() { if depth > 0 { find_ini(&p, depth - 1) } else { vec![] } }
+        else if p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("GameUserSettings.ini")) { vec![p] } else { vec![] }
+    }).collect()
 }
 
 /// Sets keys in Valorant's settings section, adding the ones that are missing.
@@ -150,6 +159,16 @@ mod imp {
     pub fn apply(_: u32, _: u32, _: u32, _: bool) -> Result<(), String> { Err("Windows only".into()) }
     pub fn reset() {}
     pub fn foreground_exe() -> Option<String> { None }
+}
+
+#[test]
+fn finds_ini() {
+    let root = std::env::temp_dir().join(format!("at-val-{}", std::process::id()));
+    for sub in ["abc-eu/WindowsClient", "def-na/Windows", "CrashReportClient"] { std::fs::create_dir_all(root.join(sub)).unwrap(); }
+    for f in ["abc-eu/WindowsClient/GameUserSettings.ini", "def-na/Windows/GameUserSettings.ini", "CrashReportClient/Other.ini"] { std::fs::write(root.join(f), "").unwrap(); }
+    let n = find_ini(&root, 3).len();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(n, 2);
 }
 
 #[test]

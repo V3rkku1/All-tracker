@@ -174,7 +174,7 @@ select.in{padding-right:8px;cursor:pointer}
 .live-h::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--green);animation:pulse 1.6s infinite}
 @keyframes pulse{50%{opacity:.35}}
 .live-b{display:flex;gap:28px;align-items:baseline;margin-top:6px;flex-wrap:wrap}
-.live-b .big,.live-b .big:hover{font:600 24px var(--round);font-variant-numeric:tabular-nums;background:none;box-shadow:none;min-height:0;padding:0;border-radius:0;display:inline;transform:none;overflow:visible} /* .big is also the stat card */
+.live-b .big,.live-b .big:hover{font:600 24px var(--round);font-variant-numeric:tabular-nums;background:none;box-shadow:none;border:0;min-height:0;padding:0;border-radius:0;display:inline;transform:none;overflow:visible} /* .big is also the stat card */
 .live-b .mut{font-size:13px}
 
 /* Overview: widgets */
@@ -505,7 +505,7 @@ html[data-theme=light] .ro,html[data-theme=light] .panel,html[data-theme=light] 
 .brand-mark{width:56px;height:56px;border-radius:16px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpolyline points='58,174 102,124 138,152 192,92' fill='none' stroke='%23fff' stroke-width='24' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='192' cy='92' r='20' fill='%23fff'/%3E%3C/svg%3E") center/100% no-repeat,linear-gradient(135deg,var(--orange),var(--red) 50%,var(--purple));box-shadow:0 10px 30px color-mix(in srgb,var(--red) 35%,transparent),inset 0 0 0 .5px rgba(255,255,255,.25)}
 .gdot{width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:2px}
 /* Live Valorant lobby */
-.charts.vlob{margin-top:14px}.vlob .panel{background:color-mix(in srgb,var(--bg) 35%,transparent)}
+.charts.vlob{margin-top:14px}.vlob td[data-c=Rank] small,.vlob td[data-c=Peak] small{margin-left:6px;font-size:12px;color:var(--mut);vertical-align:middle}.vlob .panel{background:color-mix(in srgb,var(--bg) 35%,transparent)}
 .pav.picking{opacity:.4;filter:grayscale(1)}
 .gtabs+.blks>.blk:first-child>.sec:first-child{margin-top:22px}
 .sec{flex-wrap:wrap;gap:4px 12px}

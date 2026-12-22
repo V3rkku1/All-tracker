@@ -114,7 +114,7 @@ fn lobby(local: &ureq::Agent, web: &ureq::Agent, c: &Client, state: &str, mid: &
             let id = &p["PlayerIdentity"];
             json!({
                 "puuid": s, "me": s == c.puuid, "party": parties.get(s), "ally": kind == "pregame" || p["TeamID"] == my_team,
-                "agent": p["CharacterID"], "lock": p["CharacterSelectionState"],
+                "agent": p["CharacterID"], "lock": p["CharacterSelectionState"], "card": id["PlayerCardID"],
                 "level": if id["HideAccountLevel"] == true { Value::Null } else { id["AccountLevel"].clone() },
                 // Cache may hold a name from a match where they weren't incognito: never show it now.
                 "name": if id["Incognito"] == true && s != c.puuid { None } else { names.get(s) },
@@ -290,7 +290,8 @@ fn party(local: &ureq::Agent, c: &Client) -> Option<Value> {
     let members: Vec<Value> = ps.iter().filter(|(_, v)| pid(v).as_deref() == Some(mine.as_str())).map(|(p, v)| {
         let name = format!("{}#{}", p["game_name"].as_str().unwrap_or(""), p["game_tag"].as_str().unwrap_or(""));
         json!({ "puuid": p["puuid"], "me": p["puuid"] == c.puuid.as_str(), "party": mine, "ally": true, "name": if name.len() > 1 { Some(name) } else { None },
-            "level": v["accountLevel"].as_i64().or(v["playerPresenceData"]["accountLevel"].as_i64()) })
+            "level": v["accountLevel"].as_i64().or(v["playerPresenceData"]["accountLevel"].as_i64()),
+            "card": v["playerCardId"].as_str().or(v["playerPresenceData"]["playerCardId"].as_str()) })
     }).collect();
     (members.len() > 1).then(|| json!({ "state": "MENUS", "region": c.region, "players": members }))
 }

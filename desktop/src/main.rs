@@ -289,6 +289,7 @@ fn main() {
                 let _ = webview.evaluate_script("window.siteBar&&siteBar(null)");
             }
             Event::UserEvent(e) if e == SHOW => {
+                let _ = webview.evaluate_script("window.trayed=false");
                 window.set_visible(true);
                 window.set_minimized(false);
                 window.set_focus();
@@ -302,7 +303,10 @@ fn main() {
                     let _ = s.set_bounds(bounds(&window));
                 }
             }
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } if cfg!(windows) => window.set_visible(false),
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } if cfg!(windows) => {
+                window.set_visible(false);
+                let _ = webview.evaluate_script("window.trayed=true"); // WebView2 still reports visible: tell the page to stop background refreshes
+            }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *flow = ControlFlow::Exit,
             _ => {}
         }

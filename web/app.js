@@ -75,8 +75,12 @@ const addValAcc = n => { n = (n || '').trim(); if (!n) return; if (!/^[^#]{3,16}
 const valAccs = () => [...new Map([...S.valAccs, S.valName].filter(n => n?.includes('#')).map(n => [n.toLowerCase(), n])).values()];
 if (APP.steam) { S.cs2Id ||= APP.steam; S.dlId ||= APP.steam; }
 S.valAccs = valAccs(); saveS();
+const henCalls = []; let henCool = 0; // HenrikDev call times (last hour) and back-off end after a 429
 async function get(url, headers) {
+  const hen = url.startsWith(HEN);
+  if (hen) { if (Date.now() < henCool) throw new Error('Rate limited, try again in a minute'); henCalls.push(Date.now()); while (henCalls[0] < Date.now() - 36e5) henCalls.shift(); }
   let r = await fetch(url, { headers, signal: AbortSignal.timeout(20000) });
+  if (hen && r.status === 429) henCool = Date.now() + 6e4;
   // Leetify works keyless (lower rate limit): a bad or expired key shouldn't break CS2 stats.
   if ((r.status === 401 || r.status === 403) && url.startsWith(LEET) && headers) r = await fetch(url, { signal: AbortSignal.timeout(20000) });
   if (r.status === 401 || r.status === 403) throw new Error('API key rejected (' + r.status + ')');
@@ -1874,7 +1878,7 @@ function settingsPage(ctx) {
       <label class="field"><span>Open Live when a match starts</span><input type="checkbox" class="switch" data-k="autoLive" ${S.autoLive ? 'checked' : ''}></label>
       <label class="field"><span>Auto refresh</span>${sel('refresh', { 30: 'Every 30 seconds', 60: 'Every minute', 120: 'Every 2 minutes', 300: 'Every 5 minutes' })}</label>
       <label class="field"><span>Session resets at</span>${sel('resetHour', Object.fromEntries([0, 3, 4, 5, 6, 8].map(h => [h, String(h).padStart(2, '0') + ':00'])))}</label></div></div>
-    <div class="set"><div><h3>Valorant live extras</h3><p>Shown in agent select and in game. Off by default. Ones marked API reuse the rank and K/D lookups the live lobby already makes (HenrikDev, which has a rate limit).</p></div><div class="fields">
+    <div class="set"><div><h3>Valorant live extras</h3><p>Shown in agent select and in game. Off by default. Ones marked API reuse the rank and K/D lookups the live lobby already makes (HenrikDev, which has a rate limit).</p><p class="mono" style="font-size:12px">HenrikDev calls: ${henCalls.filter(t => t > Date.now() - 6e4).length} last minute · ${henCalls.length} last hour${Date.now() < henCool ? ' · <b class="l">rate limited, pausing 1 min</b>' : ''}</p></div><div class="fields">
       ${[['vComp', 'Team comp check', 'missing roles in agent select, and your best agent for one on this map'], ['vStrength', 'Team strength', 'average rank, K/D and smurfs per team · API'], ['vDuo', 'Duo detector', 'who queued together, rank gaps that look boosted · API'], ['vInstalock', 'Instalock check', 'how a teammate does on the agent they locked · API'], ['vParty', 'Party rank check', 'in the menus: can your party queue competitive · API']]
         .map(([k, t, h]) => `<label class="field"><span>${t}<br><small class="dim">${h}</small></span><input type="checkbox" class="switch" data-k="${k}" ${S[k] ? 'checked' : ''}></label>`).join('')}</div></div>
     ${isApp ? `<div class="set"><div><h3>App</h3><p>Updates come from GitHub releases.</p></div><div class="fields">
@@ -1997,8 +2001,8 @@ async function phoneSync() {
   } }
   lv.insertAdjacentHTML('beforeend', phoneMe(g || Object.keys(GAMES).filter(x => hist(x)[0]).sort((a, b) => hist(b)[0].t - hist(a)[0].t)[0]));
   // Posted every tick (localhost, cheap): the answer also says whether a phone is still polling.
-  const r = await api('/phone', { on: true, html: el.innerHTML }).catch(e => (toast('Phone view: ' + e.message, { bad: true }), (S.phone = false), saveS(), null));
-  phoneLast = r ? 'on' : 'off'; phoneUrl = r?.url || ''; phoneQr = r?.qr || ''; phoneSeen = r?.seen ?? null;
+  const r = await api('/phone', { on: true, html: el.innerHTML, qr: !!$('#phoneBox') }).catch(e => (toast('Phone view: ' + e.message, { bad: true }), (S.phone = false), saveS(), null));
+  phoneLast = r ? 'on' : 'off'; phoneUrl = r?.url || ''; phoneQr = r?.qr || phoneQr; phoneSeen = r?.seen ?? null;
   const box = $('#phoneBox'), next = box && phoneBox(); if (box && box.innerHTML !== next) box.innerHTML = next;
 }
 if (isApp) setInterval(phoneSync, 2000);
@@ -2276,7 +2280,7 @@ window.gsi = d => {
   gsiAt = Date.now(); // CS2 posts at least every 10s while running
   const m = d.map;
   if (!m) { gsiMe = {}; music(false); return setLive('cs2'); }
-  if (m.phase === 'gameover' && !gameOver) setTimeout(() => refreshAll(), 90000);
+  if (m.phase === 'gameover' && !gameOver) setTimeout(() => refreshAll(true, true), 90000);
   gameOver = m.phase === 'gameover';
   // When you're dead GSI reports the player you spectate: keep your own last numbers.
   const own = d.player && (!d.provider?.steamid || d.player.steamid === d.provider.steamid);
@@ -2312,7 +2316,7 @@ let valWasIn = false;
 window.valLive = (d, lob) => {
   valOn = !!d; // Valorant running (presence exists), for play time
   const state = findKey(d, 'sessionLoopState'), inGame = state === 'INGAME';
-  if (valWasIn && !inGame) setTimeout(() => refreshAll(), 60000);
+  if (valWasIn && !inGame) setTimeout(() => refreshAll(true, true), 60000);
   valWasIn = inGame;
   if (!d || !state) return setLive('valorant');
   // Menus: your party's ranks before you queue (2+ players), without jumping to the Live page.
@@ -2344,7 +2348,7 @@ async function dlLive() {
   const id = +id3(S.dlId);
   const [ms, running] = await Promise.all([get(`${DLA}/matches/active?account_ids=${id}`).catch(() => []), isApp ? api('/deadlock/running').catch(() => false) : false]);
   const m = ms.find(m => m.players.some(p => p.account_id === id));
-  if (dlWasIn && !running && !m) { dlForce = true; setTimeout(() => refreshAll(), 60000); } // game closed: pull its last match from Steam
+  if (dlWasIn && !running && !m) { dlForce = true; setTimeout(() => refreshAll(true, true), 60000); } // game closed: pull its last match from Steam
   dlWasIn = running || !!m;
   if (!dlWasIn) return (dlStart = 0, setLive('deadlock'));
   dlStart ||= Date.now();
@@ -2366,10 +2370,10 @@ function checkNew(g, d) {
   if (seen[g] && seen[g] !== m.id) toast(`New ${GAMES[g.split(':')[0]].name} match: ${m.res === 'W' ? 'win' : m.res === 'L' ? 'loss' : 'draw'} · ${m.title} · ${m.k ?? '-'}/${m.d ?? '-'}/${m.a ?? '-'}`, { ms: 6000 });
   seen[g] = m.id; localStorage.setItem('atSeen', JSON.stringify(seen));
 }
-async function refreshAll(quiet = true) {
+async function refreshAll(quiet = true, all = !quiet) {
   if (!quiet) shopLast = null;
   const b = $('#refreshBtn'); b.classList.add('spin');
-  const ks = Object.keys(GAMES).filter(ready).map(g => [g, `prof:${g}:${myId(g)}`]), snap = () => ks.map(([, k]) => JSON.stringify(cget(k)?.data)).join();
+  const ks = Object.keys(GAMES).filter(g => ready(g) && (all || !live[g] || live[g].menu)).map(g => [g, `prof:${g}:${myId(g)}`]), snap = () => ks.map(([, k]) => JSON.stringify(cget(k)?.data)).join();
   const before = snap();
   await Promise.allSettled(ks.map(([g, k]) => fetchC(k, () => P[g].profile(myId(g)), 0).then(d => checkNew(g, d))));
   dlLive();
@@ -2380,7 +2384,7 @@ async function refreshAll(quiet = true) {
   else markSync(Date.now());
 }
 let loop;
-const startLoop = () => { clearInterval(loop); loop = setInterval(() => !document.hidden && refreshAll(), S.refresh * 1000); };
+const startLoop = () => { clearInterval(loop); loop = setInterval(() => !document.hidden && !window.trayed && refreshAll(), S.refresh * 1000); };
 
 // ---------- navigation
 // [title, href, game, icon, tile color]

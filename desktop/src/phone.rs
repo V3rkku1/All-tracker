@@ -158,7 +158,8 @@ pub fn set(body: &str) -> Result<Value, &'static str> {
     }
     let url = format!("http://{}:{PORT}/?k={}", lan_ip().unwrap_or("<this PC's IP>".into()), key());
     let seen = SEEN.lock().unwrap().map(|t| t.elapsed().as_secs());
-    Ok(json!({ "on": true, "qr": qr_svg(&url), "url": url, "seen": seen }))
+    // QR only when the settings page shows it: the page posts every 2s.
+    Ok(json!({ "on": true, "qr": if v["qr"] == true { qr_svg(&url) } else { String::new() }, "url": url, "seen": seen }))
 }
 
 fn serve(s: &Server, k: &str) {

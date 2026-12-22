@@ -619,6 +619,7 @@ function gamePage(ctx, g, rawId, me) {
       ['tiers', 'Hero tiers', g === 'deadlock' ? heroTiers(all) : ''],
       ['rankcmp', 'Vs your rank', g === 'deadlock' && d.badge && d.matches.length ? '<div id="dlrc"></div>' : ''],
       ['lanes', 'Lane matchups', g === 'deadlock' && d.matches.length ? '<div id="dll"></div>' : ''],
+      ['learn', 'Heroes at your rank', g === 'deadlock' && d.badge && d.matches.length ? '<div id="dlh"></div>' : ''],
       ['inv', 'Inventory', g === 'cs2' && isApp ? '<div id="csinv"><div class="panel pad"><div class="skel" style="width:30%"></div></div></div>' : ''],
       ['matches', 'Matches', `<div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard</span></div>${matchTable(g, d.matches, statLabel[g])}`],
       ['duo', 'Duo partners', g === 'valorant' && me ? '<div id="vduo"></div>' : ''],
@@ -631,7 +632,7 @@ function gamePage(ctx, g, rawId, me) {
     view().querySelector('.heat')?.scrollTo(1e5, 0); // narrow screens: start at the latest weeks
     lastProf = { g, d }; steamFill(g); wireChart(series); countUp(); if ($('#dlb')) dlBuilds(id3(id), d.matches);
     if ($('#csinv')) csInv(id); if ($('#vduo')) valDuo(all);
-    if ($('#dlrc')) dlRankCmp(d); if ($('#dll')) dlLanes(id3(id), d.matches); if ($('#dlp')) dlPatches(all); if (g === 'valorant') fillAccRanks(view());
+    if ($('#dlrc')) dlRankCmp(d); if ($('#dlh')) dlLearn(d, all); if ($('#dll')) dlLanes(id3(id), d.matches); if ($('#dlp')) dlPatches(all); if (g === 'valorant') fillAccRanks(view());
   });
 }
 
@@ -930,8 +931,26 @@ async function dlRankCmp(d) {
   const mt = await fetchC(`dlm:${b}`, () => get(`${DLA}/analytics/player-stats/metrics?min_average_badge=${b - 3}&max_average_badge=${b + 3}&min_unix_timestamp=${since}`), 86400).catch(() => null);
   const ms = d.matches, el = $('#dlrc'); if (!mt || !el) return;
   const rows = [['Souls/min', sum(ms, m => m.spm) / ms.length, mt.net_worth_per_min, 0], ['K/D', sum(ms, m => m.k) / Math.max(sum(ms, m => m.d), 1), mt.kd, 2], ['Last hits', sum(ms, m => m.lh) / ms.length, mt.last_hits, 0], ['Deaths', sum(ms, m => m.d) / ms.length, mt.deaths, 1, true]].filter(r => r[2]);
+  // Shown under a stat where you are in the bottom 40% for your badge.
+  const TIP = { 'Souls/min': 'Farm between fights: clear jungle camps and boxes, and keep pushing a lane when no fight is up.', 'K/D': 'Fight next to teammates and pick fights when your big ability is ready.', 'Last hits': 'Last-hit every trooper in lane and shoot the orbs they drop to secure the souls.', Deaths: 'Watch the minimap, go back to heal below half health, and do not chase alone past mid.' };
   el.innerHTML = `<div class="sec"><span class="label">Vs your rank</span><span class="dim" style="font-size:12px">your last ${ms.length} vs players near badge ${Math.floor(b / 10)}.${b % 10}, last 30 days</span></div>
-    <div class="panel pad sbs">${rows.map(([l, v, p, dg, low]) => { const pc = low ? 100 - pctOf(v, p) : pctOf(v, p); return `<div class="sb"><div class="row-flex" style="justify-content:space-between"><span>${l}</span><b class="mono">${f(v, dg)} <small class="dim">avg ${f(p.avg, dg)} · better than ${Math.round(pc)}%</small></b></div><div class="sb-t"><i style="width:${pc.toFixed(1)}%;background:${pc >= 50 ? 'var(--win)' : 'var(--loss)'}"></i></div></div>`; }).join('')}</div>`;
+    <div class="panel pad sbs">${rows.map(([l, v, p, dg, low]) => { const pc = low ? 100 - pctOf(v, p) : pctOf(v, p); return `<div class="sb"><div class="row-flex" style="justify-content:space-between"><span>${l}</span><b class="mono">${f(v, dg)} <small class="dim">avg ${f(p.avg, dg)} · better than ${Math.round(pc)}%</small></b></div><div class="sb-t"><i style="width:${pc.toFixed(1)}%;background:${pc >= 50 ? 'var(--win)' : 'var(--loss)'}"></i></div>${pc < 40 ? `<div class="dim" style="font-size:12px;margin-top:4px">Tip: ${TIP[l]}</div>` : ''}</div>`; }).join('')}</div>`;
+}
+// For newer players: heroes that win most near your badge, and your main hero's hardest and easiest enemies (last 30 days).
+async function dlLearn(d, all) {
+  const b = d.badge, since = Math.floor(Date.now() / 1e3) - 30 * 86400, q = `min_average_badge=${b - 3}&max_average_badge=${b + 3}&min_unix_timestamp=${since}`;
+  const [hs, cs, hm] = await Promise.all([fetchC(`dlhs:${b}`, () => get(`${DLA}/analytics/hero-stats?${q}`), 86400).catch(() => []), fetchC(`dlcs:${b}`, () => get(`${DLA}/analytics/hero-counter-stats?${q}`), 86400).catch(() => []), heroMap()]);
+  const el = $('#dlh'); if (!el || !hs.length) return;
+  const mine = {}; all.forEach(m => { const r = (mine[m.hero] ??= { n: 0, w: 0 }); r.n++; r.w += m.res === 'W'; });
+  const tot = sum(hs, h => h.matches), wr = (w, n) => Math.round(w / n * 100) + '%', nm = id => esc(hm[id] || 'Hero ' + id);
+  const best = hs.filter(h => h.matches >= tot * 0.01).sort((a, b) => b.wins / b.matches - a.wins / a.matches).slice(0, 6);
+  const cnt = {}; d.matches.forEach(m => (cnt[m.hero] = (cnt[m.hero] || 0) + 1));
+  const main = +Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]?.[0], vs = cs.filter(c => c.hero_id === main && c.matches_played >= 200).sort((a, b) => a.wins / a.matches_played - b.wins / b.matches_played);
+  const chip = (id, w, n, cls, you) => `<span class="tag" title="${n} games at your rank"><b style="color:var(--${cls})">${wr(w, n)}</b> ${nm(id)}${you && mine[id] ? ` <span class="dim">you ${mine[id].w}W ${mine[id].n - mine[id].w}L</span>` : ''}</span>`;
+  el.innerHTML = `<div class="sec"><span class="label">Heroes at your rank</span><span class="dim" style="font-size:12px">players near badge ${Math.floor(b / 10)}.${b % 10}, last 30 days</span></div>
+    <div class="panel pad"><div class="dim" style="font-size:12px;margin-bottom:6px">Highest win rate</div><div class="row-flex">${best.map(h => chip(h.hero_id, h.wins, h.matches, 'win', true)).join('')}</div>
+    ${vs.length >= 6 ? `<div class="dim" style="font-size:12px;margin:14px 0 6px">${nm(main)} struggles against</div><div class="row-flex">${vs.slice(0, 3).map(c => chip(c.enemy_hero_id, c.wins, c.matches_played, 'loss')).join('')}</div>
+    <div class="dim" style="font-size:12px;margin:14px 0 6px">${nm(main)} does well against</div><div class="row-flex">${vs.slice(-3).reverse().map(c => chip(c.enemy_hero_id, c.wins, c.matches_played, 'win')).join('')}</div>` : ''}</div>`;
 }
 async function dlLanes(id, ms) {
   const ids = ms.slice(0, 30).map(m => m.id).join(','), [md, hm] = await Promise.all([fetchC(`dll:${id}:${ms[0].id}`, () => get(`${DLA}/matches/metadata?match_ids=${ids}&include_player_info=true`), 86400, false).catch(() => []), heroMap()]);
@@ -954,7 +973,7 @@ async function dlPatches(all) {
     <div class="panel pad">${hits.length ? hits.map(p => `<div class="patch"><div class="row-flex" style="justify-content:space-between"><a href="${esc(p.u)}" target="_blank" rel="noopener"><b>${esc(p.t)}</b></a><span class="dim mono" style="font-size:12px">${new Date(p.d).toLocaleDateString()}</span></div><ul>${p.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`).join('') : '<span class="dim">No changes to your heroes in the latest posts.</span>'}</div>`;
 }
 
-const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rankplan', 'rrday', 'premier', 'accounts', 'patch', 'goals']], ['matches', 'Matches', ['matches', 'mates', 'duo']], ['stats', 'Stats', ['mappool', 'deep', 'clutch', 'skills', 'arsenal', 'weapons', 'pool', 'tiers', 'rankcmp', 'lanes', 'builds', 'maps']], ['inv', 'Inventory', ['inv']], ['all', 'All-time', ['records', 'acts', 'activity']]];
+const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rankplan', 'rrday', 'premier', 'accounts', 'patch', 'goals']], ['matches', 'Matches', ['matches', 'mates', 'duo']], ['stats', 'Stats', ['mappool', 'deep', 'clutch', 'skills', 'arsenal', 'weapons', 'pool', 'tiers', 'rankcmp', 'learn', 'lanes', 'builds', 'maps']], ['inv', 'Inventory', ['inv']], ['all', 'All-time', ['records', 'acts', 'activity']]];
 // CS2 Premier veto help: best maps to pick and worst to ban by win rate (Premier matches, else all), 3+ games each.
 function mapPool(ms) {
   const prem = ms.filter(m => m.rank > 0), use = prem.length >= 10 ? prem : ms, by = {};

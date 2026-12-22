@@ -48,7 +48,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, res: { on: false, games: [{ name: 'CS2', exe: 'cs2.exe', w: 1280, h: 960, hz: 0, stretch: true, on: true }, { name: 'Valorant', exe: 'VALORANT-Win64-Shipping.exe', w: 1280, h: 960, hz: 0, stretch: true, on: false }] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, luLive: true, vComp: false, vStrength: false, vDuo: false, vInstalock: false, vParty: false, accentHex: '#0a84ff', zoom: 1, glow: true, motion: true, home: '#/', hideNav: [], layouts: {}, hideTiles: {}, friends: [], goals: [] };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, res: { on: false, games: [{ name: 'CS2', exe: 'cs2.exe', w: 1280, h: 960, hz: 0, stretch: true, on: true }, { name: 'Valorant', exe: 'VALORANT-Win64-Shipping.exe', w: 1280, h: 960, hz: 0, stretch: true, on: false }] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, luLive: true, vComp: false, vStrength: false, vDuo: false, vInstalock: false, vParty: false, dlCounter: true, accentHex: '#0a84ff', zoom: 1, glow: true, motion: true, home: '#/', hideNav: [], layouts: {}, hideTiles: {}, friends: [], goals: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite', custom: 'Custom…' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
@@ -1879,6 +1879,7 @@ function settingsPage(ctx) {
       <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="test" data-g="valorant">Test connection</button><span id="t-valorant"></span></div></div></div></div>
     <div class="set"><div><h3>Deadlock</h3><p>Stats from deadlock-api.com. No key needed.</p></div><div class="fields">
       <label class="field"><span>Steam ID</span>${inp('dlId', 'Steam64 or account ID')}</label>
+      <label class="field"><span>Counter-item alerts<br><small class="dim">beep when an enemy buys an item that beats your hero · only matches deadlock-api can watch (top 200)</small></span><input type="checkbox" class="switch" data-k="dlCounter" ${S.dlCounter ? 'checked' : ''}></label>
       <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="test" data-g="deadlock">Test connection</button><span id="t-deadlock"></span></div></div></div></div>
     <div class="set"><div><h3>Trackers</h3><p>Where "open profile" buttons take you.</p></div><div class="fields">
       <label class="field"><span>CS2</span>${sel('trackCs2', tr('cs2'))}</label><label class="field"><span>Valorant</span>${sel('trackVal', tr('valorant'))}</label><label class="field"><span>Deadlock</span>${sel('trackDl', tr('deadlock'))}</label></div></div>
@@ -2369,15 +2370,52 @@ async function dlLive() {
   const m = ms.find(m => m.players.some(p => p.account_id === id));
   if (dlWasIn && !running && !m) { dlForce = true; setTimeout(() => refreshAll(true, true), 60000); } // game closed: pull its last match from Steam
   dlWasIn = running || !!m;
+  if (!m) dlWatch(); // match over or not watchable: stop streams
   if (!dlWasIn) return (dlStart = 0, setLive('deadlock'));
   dlStart ||= Date.now();
   const mins = t => Math.max(0, Math.round((Date.now() / 1e3 - t) / 60)) + ' min';
-  if (!m) return setLive('deadlock', { tag: 'In game', title: 'Deadlock', big: mins(dlStart / 1e3), sub: 'playing · your match shows in stats when it ends', note: 'Heroes and players appear only for the top 200 matches in the in-game watch tab.' });
+  if (!m) return setLive('deadlock', { tag: 'In game', title: 'Deadlock', big: mins(dlStart / 1e3), sub: 'playing · your match shows in stats when it ends', note: 'Heroes, players and counter-item alerts work only for the top 200 matches in the in-game watch tab: deadlock-api has no live data for other matches.' });
   const me = m.players.find(p => p.account_id === id), hm = await heroMap();
   const names = Object.fromEntries((await fetchC(`dlnames:${m.match_id}`, () => get(`${DLA}/players/steam?account_ids=${m.players.map(p => p.account_id).join(',')}`), 3600, false).catch(() => [])).map(p => [p.account_id, p.personaname]));
   // shortcut: deadlock-api's team net worth is the same for both teams (broken upstream), so show match time, not souls.
-  setLive('deadlock', { tag: `${m.match_mode_parsed} · ${m.region_mode_parsed || ''}`, title: hm[me.hero_id] || 'Hero ' + me.hero_id, big: mins(m.start_time), sub: `match time · ${m.spectators ?? 0} watching`,
+  dlWatch(m, me);
+  setLive('deadlock', { tag: `${m.match_mode_parsed} · ${m.region_mode_parsed || ''}`, title: hm[me.hero_id] || 'Hero ' + me.hero_id, big: mins(m.start_time), sub: `match time · ${m.spectators ?? 0} watching`, note: dlAlerts.length ? 'Counter items: ' + dlAlerts.slice(-4).join(' · ') : '',
     players: m.players.filter(p => p.account_id !== id).map(p => ({ id: p.account_id, name: (names[p.account_id] || p.account_id) + ' · ' + (hm[p.hero_id] || '') + (p.team === me.team ? ' · ally' : '') })) });
+}
+
+// Counter items: what enemies' buyers win more with against your hero than in general (deadlock-api, last 30 days, cached a day).
+const dlCounters = h => fetchC(`dlctr:${h}`, async () => {
+  const since = Math.floor(Date.now() / 1e3) - 30 * 86400, [all, vs] = await Promise.all([get(`${DLA}/analytics/item-stats?min_unix_timestamp=${since}`), get(`${DLA}/analytics/item-stats?enemy_hero_ids=${h}&min_unix_timestamp=${since}`)]);
+  const base = Object.fromEntries(all.map(r => [r.item_id, r.wins / r.matches]));
+  return vs.filter(r => r.matches >= 2000 && base[r.item_id]).map(r => [r.item_id, r.wins / r.matches - base[r.item_id]]).filter(x => x[1] >= 0.015).sort((a, b) => b[1] - a[1]).slice(0, 12);
+}, 86400);
+const beep = () => { try { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; g.gain.value = 0.15; o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.3); o.onended = () => a.close(); } catch {} };
+// Live item buys from the match's broadcast (deadlock-api live SQL over SSE). Event userid = controller entity index - 1.
+let dlEs = [], dlEsMatch = 0, dlAlerts = [];
+async function dlWatch(m, me) {
+  if (m && S.dlCounter && dlEsMatch === m.match_id) return;
+  dlEs.forEach(e => e.close()); dlEs = [];
+  if (!m || !S.dlCounter) return (dlEsMatch = 0);
+  dlEsMatch = m.match_id; dlAlerts = [];
+  const [ctr, im, hm] = await Promise.all([dlCounters(me.hero_id).catch(() => []), itemMap(), heroMap()]), bad = new Map(ctr.filter(([i]) => im[i]));
+  if (!bad.size) return;
+  const sse = sql => { const e = new EventSource(`${DLA}/matches/demo/live/query?match_id=${m.match_id}&query=${encodeURIComponent(sql)}`); dlEs.push(e);
+    e.addEventListener('end', () => e.close()); // else EventSource reconnects
+    e.addEventListener('error', () => { e.close(); if (e === dlEs.at(-1)) dlEsMatch = 0; }); return e; }; // failed: dlLive retries in 30s
+  const slot = {}, seenBuy = new Set(), myTeam = () => Object.values(slot).find(p => p.me)?.team;
+  const ctl = sse('SELECT entity_index, "m_steamID", "m_iTeamNum", "m_PlayerDataGlobal__m_nHeroID" AS hero FROM CCitadelPlayerController WHERE "m_steamID" > 0 LIMIT 12');
+  ctl.onmessage = e => { const r = JSON.parse(e.data), sid = e.data.match(/"m_steamID":(\d+)/)?.[1]; // Steam64 is past 2^53: read it as text
+    if (r.entity_index && sid) slot[r.entity_index - 1] = { team: r.m_iTeamNum, hero: r.hero, me: Number(BigInt(sid) - 76561197960265728n) === me.account_id }; };
+  ctl.addEventListener('end', () => { ctl.close();
+    sse('SELECT userid, ability_id, sell FROM ItemPurchaseNotificationEvent').onmessage = e => {
+      const r = JSON.parse(e.data), p = slot[r.userid];
+      if (!p || r.sell || myTeam() == null || p.team === myTeam() || !bad.has(r.ability_id) || seenBuy.has(r.userid + ':' + r.ability_id)) return;
+      seenBuy.add(r.userid + ':' + r.ability_id);
+      const msg = `${hm[p.hero] || 'Enemy'} bought ${im[r.ability_id].n}`;
+      dlAlerts.push(msg); beep(); toast(`Counter item: ${msg} (+${(bad.get(r.ability_id) * 100).toFixed(1)}% win rate vs your hero)`, { ms: 8000, bad: true });
+      if (live.deadlock) { live.deadlock.note = 'Counter items: ' + dlAlerts.slice(-4).join(' · '); paintLive(); }
+    };
+  });
 }
 
 // ---------- new match notifications + refresh loop

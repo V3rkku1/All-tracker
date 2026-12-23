@@ -2378,12 +2378,16 @@ const findKey = (o, k) => o && typeof o === 'object' ? (k in o ? o[k] : Object.v
 // PC app: the account signed in to the Riot Client (sent every poll) is added and made active once per sign-in.
 let riotSeen = '', riotSeenAt = 0;
 let shopDone = '', shopTry = 0;
+// Today's shop (resets 00:00 UTC) for the wishlist alerts and shop history, at most one try every 10 min.
+const shopSave = name => { const day = name + new Date().toISOString().slice(0, 10);
+  if (shopDone !== day && Date.now() - shopTry > 6e5) { shopTry = Date.now(); api('/valshop', S.valRegion).then(d => { saveShop(d); shopDone = day; }).catch(() => {}); } };
+// Riot Client closed: the app's own Riot sign-in does the daily shop save instead.
+if (isApp) { const webShop = () => !riotOn() && api('/riot/web').then(r => r.signed && shopSave('web')).catch(() => {}); setTimeout(webShop, 2e4); setInterval(webShop, 6e5); }
 window.valMe = (name, region, puuid) => {
   if (puuid && name?.includes('#')) { const old = S.valIds[puuid]; if (old && !same(old, name)) { valRename(old, name); route(true); } if (S.valIds[puuid] !== name) { S.valIds[puuid] = name; saveS(); } }
   // Signed in to the Riot Client is enough: save today's shop (resets 00:00 UTC), retrying at most every 10 min.
   if (region && region !== S.valRegion) { S.valRegion = region; saveS(); } // the running game knows the real region
-  const day = name + new Date().toISOString().slice(0, 10);
-  if (name && shopDone !== day && Date.now() - shopTry > 6e5) { shopTry = Date.now(); api('/valshop', S.valRegion).then(d => { saveShop(d); shopDone = day; }).catch(() => {}); }
+  if (name) shopSave(name);
   const was = riotOn(); riotSeenAt = Date.now();
   if (!name?.includes('#') || name === riotSeen) return void (was || riotPaint());
   riotSeen = name; riotPaint();

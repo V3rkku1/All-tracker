@@ -159,9 +159,12 @@ fn session(region: &str) -> Result<(Client, String, String), &'static str> {
         let v: Value = crate::http().get("https://valorant-api.com/v1/version").call().ok().and_then(|mut r| r.body_mut().read_json().ok()).unwrap_or_default();
         c.version = v["data"]["riotClientVersion"].as_str().unwrap_or("").into();
     }
-    let t = c.get(&local, "/entitlements/v1/token").ok_or("Riot Client gave no token")?;
-    let (Some(access), Some(ent)) = (t["accessToken"].as_str(), t["token"].as_str()) else { return Err("Riot Client gave no token") };
-    Ok((c, access.into(), ent.into()))
+    let t = c.get(&local, "/entitlements/v1/token").unwrap_or_default();
+    match (t["accessToken"].as_str(), t["token"].as_str()) {
+        (Some(access), Some(ent)) => Ok((c, access.into(), ent.into())),
+        _ if web_signed_in() => web_session(region), // client open but signed out or idle: use the app's own sign-in
+        _ => Err("Riot Client gave no token"),
+    }
 }
 
 /// Battle pass and agent contract progress, missions and equipped loadout of the signed-in account.

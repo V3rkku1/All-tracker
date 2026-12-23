@@ -637,6 +637,7 @@ dialog#skinDlg[open]{animation:pop .28s var(--ease)}dialog#skinDlg::backdrop{bac
 .pl-wrap{display:grid;grid-template-columns:1fr 320px;gap:18px;align-items:start}.pl-prev{position:sticky;top:12px;display:grid;justify-items:center;gap:6px}
 .pl-prev iframe{width:390px;height:780px;border:8px solid #1c1c1e;border-radius:44px;background:#000;transform:scale(.75);transform-origin:top center;margin-bottom:-195px}
 @media (max-width:1000px){.pl-wrap{grid-template-columns:1fr}}
+@media (orientation:portrait),(max-width:1100px){.charts.vlob{grid-template-columns:1fr}} /* vertical monitor: teams stack, no sideways scroll */
 
 /* 2026 refresh: glass cards with hairline edges, softer ambient light. Sidebar stays the original. Pure CSS on top of the above. */
 :root{--r:22px;--glass:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.02));--edge:rgba(255,255,255,.075);--edge2:rgba(255,255,255,.14)}

@@ -763,8 +763,7 @@ async function valRanks(reg = S.valRegion, root = view()) {
     if (S.vInstalock && tr.dataset.lock === 'locked' && tr.dataset.ag && !tr.dataset.me) instalockTag(tr, s?.ag?.[tr.dataset.ag]);
     if (kdv != null) { kdTd.textContent = kdv.toFixed(2); kdTd.className = `r mono ${kdv >= 1 ? 'w' : 'l'}`; kdTd.title = `last ${s.n} competitive`; }
     // Smurf check: two or more signs, or a very low level with a high rank. Signs and why go in the tag's tooltip.
-    const lvl = +tr.querySelector('td[data-c="Level"]')?.textContent, tier = tierIdx(c.currenttierpatched), hs = s?.shots ? s.hs / s.shots * 100 : null, hsTd = tr.querySelector('td[data-c="HS"]');
-    if (hsTd && hs != null) hsTd.textContent = Math.round(hs) + '%';
+    const lvl = +tr.dataset.level, tier = tierIdx(c.currenttierpatched), hs = s?.shots ? s.hs / s.shots * 100 : null;
     const why = [lvl && lvl < 60 && `level ${lvl}`, tier >= 15 && lvl && lvl < 100 && `${c.currenttierpatched} at level ${lvl}`, kdv >= 1.5 && `${kdv.toFixed(2)} K/D in last ${s.n}`,
       hs >= 30 && `${Math.round(hs)}% headshots`, s && s.n < 5 && `only ${s.n} competitive matches stored`].filter(Boolean);
     if (why.length >= 2 || (lvl && lvl < 30 && tier >= 12)) { tr.dataset.smurf = 1; tr.querySelector('td.main')?.insertAdjacentHTML('beforeend', ` <span class="tag smurf" title="${esc(why.join(' · '))}">smurf?</span>`); }
@@ -2104,7 +2103,7 @@ function phoneTool() {
 }
 // Phone look, set from the PC: sent with the live card, applied by the phone whenever it changes here (the phone's own ⚙ still works).
 const PL_PARTS = [['score', 'Match score'], ['timer', 'Round timer and enemy buy (CS2)'], ['cstats', 'Your stats (CS2)'], ['players', 'Players and ranks (Valorant)'], ['today', 'Today'], ['me', 'Your profile'], ['music', 'Music player'],
-  ['cLevel', 'Table: level'], ['cPeak', 'Table: peak rank'], ['cKD', 'Table: K/D'], ['cHS', 'Table: headshot %'], ['rkn', 'Rank names and smurf reasons']];
+  ['cPeak', 'Table: peak rank'], ['cKD', 'Table: K/D'], ['rkn', 'Rank names and smurf reasons']];
 function phoneLookPanel() {
   const L = S.phoneLook, sel = (k, opts) => `<select class="input" data-pl="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(L[k]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
   const prev = phoneUrl && phoneUrl.replace(/\/\/[^:/]+:/, '//127.0.0.1:') + '&pv=1';
@@ -2427,10 +2426,10 @@ function valLobby(d) {
   const pc = {}; d.vplayers.forEach(p => p.party && (pc[p.party] = (pc[p.party] || 0) + 1));
   const parties = d.vstate === 'MENUS' ? [] : Object.keys(pc).filter(k => pc[k] > 1), pn = p => parties.indexOf(p.party) + 1; // menus: everyone is one party, no badge
   const pick = d.vstate === 'PREGAME', row = p => { const ag = VAG[String(p.agent).toLowerCase()], picking = pick && p.lock !== 'locked';
-    return `<tr data-puuid="${esc(p.puuid)}" data-ag="${esc(ag || '')}" data-lock="${esc(p.lock || '')}" data-nm="${esc(p.name || ag || 'Hidden')}"${p.me ? ' data-me="1"' : ''}${p.party ? ` data-party="${esc(p.party)}"` : ''} class="${p.me ? 'me' : ''}${p.name ? ' click' : ''}"${p.name ? ` data-href="#/p/valorant/${encodeURIComponent(p.name)}" title="Look up ${esc(p.name)}"` : ''}>
+    return `<tr data-puuid="${esc(p.puuid)}" data-level="${esc(p.level ?? '')}" data-ag="${esc(ag || '')}" data-lock="${esc(p.lock || '')}" data-nm="${esc(p.name || ag || 'Hidden')}"${p.me ? ' data-me="1"' : ''}${p.party ? ` data-party="${esc(p.party)}"` : ''} class="${p.me ? 'me' : ''}${p.name ? ' click' : ''}"${p.name ? ` data-href="#/p/valorant/${encodeURIComponent(p.name)}" title="Look up ${esc(p.name)}"` : ''}>
       <td class="main">${p.agent ? `<img class="pav${picking ? ' picking' : ''}" src="https://media.valorant-api.com/agents/${esc(p.agent)}/displayicon.png" alt="" loading="lazy">` : p.card ? `<img class="pav" src="https://media.valorant-api.com/playercards/${esc(p.card)}/smallart.png" alt="" loading="lazy">` : '<span class="pav"></span>'}${pn(p) ? `<span class="party p${pn(p) % 4}" title="Party ${pn(p)}: queued together">${pn(p)}</span>` : ''}${esc(p.name || ag || 'Hidden')}${p.me ? ' <span class="tag">you</span>' : metTag(met[p.puuid])}<span class="dim">${!p.name ? ' · streamer mode' : ag ? ' · ' + esc(ag) : ''}${picking ? ' · picking' : ''}</span></td>
-      <td class="r mono" data-c="Level">${p.level ?? '—'}</td><td class="r mono" data-c="Rank">—</td><td class="r mono" data-c="Peak">—</td><td class="r mono" data-c="K/D">—</td><td class="r mono" data-c="HS">—</td></tr>`; };
-  const team = (n, ps) => ps.length ? `<div class="panel tbl-wrap" data-team="${n === 'Enemy team' ? 'enemy' : 'ally'}"><table class="tbl"><thead><tr><th>${n}</th><th class="r" data-c="Level">Level</th><th class="r" data-c="Rank">Rank</th><th class="r" data-c="Peak">Peak</th><th class="r" data-c="K/D" title="last 10 competitive">K/D</th><th class="r" data-c="HS" title="headshots, last 10 competitive">HS</th></tr></thead><tbody>${ps.map(row).join('')}</tbody></table></div>` : '';
+      <td class="r mono" data-c="Rank">—</td><td class="r mono" data-c="Peak">—</td><td class="r mono" data-c="K/D">—</td></tr>`; };
+  const team = (n, ps) => ps.length ? `<div class="panel tbl-wrap" data-team="${n === 'Enemy team' ? 'enemy' : 'ally'}"><table class="tbl"><thead><tr><th>${n}</th><th class="r" data-c="Rank">Rank</th><th class="r" data-c="Peak">Peak</th><th class="r" data-c="K/D" title="last 10 competitive">K/D</th></tr></thead><tbody>${ps.map(row).join('')}</tbody></table></div>` : '';
   const a = d.vplayers.filter(p => p.ally), e = d.vplayers.filter(p => !p.ally);
   return `${S.vComp && d.vstate === 'PREGAME' ? compTip(a, d.lmap) : ''}<div class="charts bd vlob" data-state="${esc(d.vstate || '')}" style="--g:${e.length ? 2 : 1}">${team(d.vstate === 'MENUS' ? 'Your party' : 'Your team', a)}${team('Enemy team', e)}</div>`;
 }

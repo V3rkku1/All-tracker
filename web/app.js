@@ -1838,6 +1838,8 @@ const riotInfo = n => fetchC('vinfo:' + n.toLowerCase(), async () => {
 const riotOn = () => riotSeen && Date.now() - riotSeenAt < 6e4 ? riotSeen : ''; // valMe comes every 5-15s while the Riot Client runs
 const riotName = n => S.riotNick?.[n.toLowerCase()] || n.split('#')[0];
 const same = (a, b) => (a || '').toLowerCase() === (b || '').toLowerCase();
+// Stop tracking a Valorant account (settings ×, or forgetting its saved login in the sidebar).
+const valDrop = n => { S.valAccs = valAccs().filter(a => !same(a, n)); if (same(S.valName, n)) S.valName = S.valAccs[0] || ''; saveS(); };
 // Sidebar: who is signed in, and a popover with a card per saved login.
 async function riotPaint() {
   const btn = $('#riotMe'), pop = $('#riotPop'), on = riotOn(); if (!btn) return;
@@ -2744,7 +2746,7 @@ document.addEventListener('click', async e => {
       case 'riot-web-out': return api('/riot/weblogout').then(() => toast('Signed out: the saved Riot sign-in is deleted'), e => toast(e.message, { bad: true })).then(riotWebPaint);
       case 'val-merge': if (confirm(`Merge ${b.dataset.from} into ${b.dataset.to}? Its saved shops, matches and settings move over.`)) { valRename(b.dataset.from, b.dataset.to); route(true); } return;
       case 'retry': return refreshAll(false);
-      case 'valacc-del': S.valAccs = valAccs().filter(n => n !== b.dataset.n); if (S.valName === b.dataset.n) S.valName = S.valAccs[0] || ''; saveS(); return route(true);
+      case 'valacc-del': valDrop(b.dataset.n); return route(true);
       case 'gtab': sessionStorage.setItem('atTab:' + b.dataset.g, b.dataset.t); return route(true);
       case 'goal-del': S.goals.splice(+b.dataset.i, 1); saveS(); return route(true);
       case 'share': return await shareCard();
@@ -2773,7 +2775,7 @@ document.addEventListener('click', async e => {
         return go(`#/compare/${g}/${encodeURIComponent(n(A))}/${encodeURIComponent(n(B))}`); }
       case 'riot-switch': return riotSwitch(b.dataset.n);
       case 'riot-add': return riotSwitch(null);
-      case 'riot-forget': return api('/riot/forget', b.dataset.n).then(riotLoad).catch(e => toast(e.message, { bad: true }));
+      case 'riot-forget': return api('/riot/forget', b.dataset.n).then(() => { valDrop(b.dataset.n); riotLoad(); if (location.hash.startsWith('#/valorant')) route(true); }).catch(e => toast(e.message, { bad: true }));
       case 'vp-price': return ($('#vpForm').hidden = !$('#vpForm').hidden);
       case 'vp-preset': $('#vpCur').value = b.dataset.c; $('#vpP').value = b.dataset.p; $('#vpN').value = b.dataset.v; return;
       case 'vp-save': { const p = +$('#vpP').value, v = +$('#vpN').value; if (!(p > 0 && v > 0)) return toast('Enter a price and a VP amount above 0', { bad: true });

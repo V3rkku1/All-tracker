@@ -99,6 +99,19 @@ async function valNewName(nt, gone) {
   const cur = pu && await get(`${HEN}/v1/by-puuid/account/${pu}`, h).then(r => r.data).catch(() => null);
   return cur?.name && !same(`${cur.name}#${cur.tag}`, nt) ? `${cur.name}#${cur.tag}` : '';
 }
+// Tab label: the name alone, or name#tag when two accounts share the name.
+const accLabel = (n, list = valAccs()) => list.filter(x => same(x.split('#')[0], n.split('#')[0])).length > 1 ? n : n.split('#')[0];
+// Saved accounts whose Riot ID no longer exists: moved to the new name when it can be found (checked once a day), else listed for a merge.
+let valGone = [];
+async function valCheckGone() {
+  if (!key('valorant')) return;
+  const linked = new Set(Object.values(S.valIds).map(n => n.toLowerCase()));
+  const r = await Promise.all(valAccs().filter(n => !linked.has(n.toLowerCase()) && !same(n, S.valName)).map(n => fetchC('vgone:' + n.toLowerCase(), () => valNewName(n).then(v => v ?? null), 86400).then(v => [n, v]).catch(() => [n, null])));
+  for (const [n, to] of r) if (to) valRename(n, to);
+  valGone = r.filter(([, v]) => v === '').map(([n]) => n);
+  if (r.some(([, v]) => v != null) && location.hash.startsWith('#/valorant')) route(true);
+}
+setTimeout(valCheckGone, 15000);
 const valAccs = () => [...new Map([...S.valAccs, S.valName].filter(n => n?.includes('#')).map(n => [n.toLowerCase(), n])).values()];
 if (APP.steam) { S.cs2Id ||= APP.steam; S.dlId ||= APP.steam; }
 S.valAccs = valAccs(); saveS();
@@ -664,7 +677,7 @@ function gamePage(ctx, g, rawId, me) {
       ['mates', 'Played with recently', d.mates?.length && !(g === 'valorant' && me) ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']];
     // Tabs keep the page short: each tab shows its own sections (still reorderable/hideable inside the tab).
     const tabs = GTABS.filter(([, , ids]) => ids.some(x => list.find(b => b[0] === x)?.[2])), cur = tabs.find(t => t[0] === sessionStorage.getItem('atTab:' + g)) || tabs[0];
-    const accs = me && g === 'valorant' ? `<div class="seg accs" aria-label="Valorant account">${valAccs().map(n => `<button class="${n === S.valName ? 'on' : ''}" data-act="valacc" data-n="${esc(n)}" title="${esc(n)}">${esc(n.split('#')[0])}</button>`).join('')}<button data-act="valacc-new" title="Add an alt account">+ Add alt</button></div>` : '';
+    const accs = me && g === 'valorant' ? `<div class="seg accs" aria-label="Valorant account">${valAccs().map(n => `<button class="${n === S.valName ? 'on' : ''}" data-act="valacc" data-n="${esc(n)}" title="${esc(n)}">${esc(accLabel(n))}</button>`).join('')}<button data-act="valacc-new" title="Add an alt account">+ Add alt</button></div>${valGone.length ? `<div class="panel pad hint" style="margin-bottom:12px">${valGone.map(n => `<b>${esc(n)}</b> no longer exists on Riot. Renamed to <b>${esc(S.valName)}</b>? <button class="btn" data-act="val-merge" data-from="${esc(n)}" data-to="${esc(S.valName)}">Merge</button> <button class="btn" data-act="valacc-del" data-n="${esc(n)}">Remove</button>`).join('<br>')}</div>` : ''}` : '';
     view().innerHTML = accs + heroHtml + `<div class="seg gtabs" role="tablist">${tabs.map(([t, l]) => `<button role="tab" aria-selected="${t === cur[0]}" class="${t === cur[0] ? 'on' : ''}" data-act="gtab" data-g="${g}" data-t="${t}">${l}</button>`).join('')}</div>`
       + blocks('g:' + g, list.filter(b => cur[2].includes(b[0])));
     view().querySelector('.heat')?.scrollTo(1e5, 0); // narrow screens: start at the latest weeks
@@ -1241,7 +1254,7 @@ function overview(ctx) {
       cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/${g}"><div class="top"><span class="label" style="color:${GAMES[g].c}">${GAMES[g].name}</span>${live[g] ? '<span class="live-h">live</span>' : `<span class="dim mono" style="font-size:11px">${l20[0] ? ago(l20[0].t) : ''}</span>`}</div>
         <div><div class="rank">${g === 'valorant' ? rankImg(d.rank) : ''}${esc(d.rank)}</div><div class="mono dim" style="font-size:12px">${esc(d.name)}</div></div>
         <div class="nums"><div><span class="k">K/D</span><b>${l20.length ? kd(sum(l20, m => m.k), sum(l20, m => m.d)) : '—'}</b></div><div><span class="k">Win</span><b>${l20.length ? f(l20.filter(m => m.res === 'W').length / l20.length * 100) + '%' : '—'}</b></div><div><span class="k">${statLabel[g]}</span><b>${esc(l20[0]?.stat ?? '—')}</b></div></div>
-        ${g === 'valorant' && valAccs().length > 1 ? `<div class="accrow">${valAccs().filter(n => n !== S.valName).map(n => `<span data-vacc="${esc(n)}" title="${esc(n)}">${esc(n.split('#')[0])} <b>…</b></span>`).join('')}</div>` : ''}
+        ${g === 'valorant' && valAccs().length > 1 ? `<div class="accrow">${valAccs().filter(n => n !== S.valName).map(n => `<span data-vacc="${esc(n)}" title="${esc(n)}">${esc(accLabel(n))} <b>…</b></span>`).join('')}</div>` : ''}
         ${formStrip(d.matches)}</a>`);
       const rr = g === 'valorant' && d.rr ? sum(d.rr.filter(x => x.t >= since), x => x.d) : null;
       return s.length ? `<tr><td><span class="tag gtag" style="--c:${GAMES[g].c}">${GAMES[g].name}</span></td><td class="mono r">${s.length}</td><td class="mono r"><span class="w">${W}</span> – <span class="l">${L}</span></td><td class="mono r">${kd(sum(s, m => m.k), sum(s, m => m.d))}</td><td class="mono r">${rr == null ? '—' : `<span class="${rr >= 0 ? 'w' : 'l'}">${rr > 0 ? '+' : ''}${rr} RR</span>`}</td></tr>` : '';
@@ -1849,7 +1862,7 @@ async function shopPage(ctx, pick, sub = '') {
       <button class="btn pri" data-act="vp-save" data-acc="${esc(acc)}">Save</button></div>
     <div class="row-flex" style="margin-top:10px"><span class="hint">Presets:</span>${VP_PRESETS.map(([n, c, p, v]) => `<button class="btn" data-act="vp-preset" data-c="${c}" data-p="${p}" data-v="${v}">${n} · ${CUR[c]}${p} / ${v} VP</button>`).join('')}
       <span class="hint">Use the price your Riot client shows. Turkey prices apply to Turkey-registered accounts only.${rates.day ? ` Exchange rates: ECB, ${esc(rates.day)}.` : ''}</span></div></div>`;
-  const tabs = accs.length > 1 ? `<div class="seg accs">${accs.map(n => `<button class="${n.toLowerCase() === acc.toLowerCase() ? 'on' : ''}" data-href="#/shop/${encodeURIComponent(n)}${sub && '/' + sub}" title="${esc(n)}">${esc(n.split('#')[0])}${n.toLowerCase() === d.account?.toLowerCase() ? ' · live' : ''}</button>`).join('')}</div>` : '';
+  const tabs = accs.length > 1 ? `<div class="seg accs">${accs.map(n => `<button class="${n.toLowerCase() === acc.toLowerCase() ? 'on' : ''}" data-href="#/shop/${encodeURIComponent(n)}${sub && '/' + sub}" title="${esc(n)}">${esc(accLabel(n, accs))}${n.toLowerCase() === d.account?.toLowerCase() ? ' · live' : ''}</button>`).join('')}</div>` : '';
   const base = '#/shop/' + encodeURIComponent(acc);
   const views = `<div class="seg" style="margin-bottom:16px">${[['', 'Shop'], ['collection', 'Collection'], ['loadout', 'Loadout'], ['pass', 'Battle pass'], ['prices', 'Price list'], ['stats', 'Stats']].map(([v, t]) => `<button class="${v === sub ? 'on' : ''}" data-href="${base}${v && '/' + v}">${t}</button>`).join('')}</div>`;
   if (sub === 'loadout' || sub === 'pass') { view().innerHTML = `${mergeTip}<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}<div id="vacc"><div class="panel pad"><div class="skel" style="width:30%"></div></div></div>`; return valAccView(ctx, sub, acc, d, m); }

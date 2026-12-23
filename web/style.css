@@ -680,3 +680,9 @@ dialog.lu-dlg{background:var(--card);color:var(--txt);border:.5px solid var(--se
 .lu-drop{display:grid;place-items:center;text-align:center;aspect-ratio:16/9;border:1.5px dashed var(--sep);border-radius:14px;color:var(--mut);cursor:pointer;background:center/cover no-repeat var(--fill2)}.lu-drop:focus,.lu-drop:hover{border-color:var(--blue)}.lu-drop.has span{opacity:0}
 .vx{display:grid;gap:4px;margin:6px 0}.vx-str{display:grid;grid-template-columns:1fr 1fr;gap:8px}.vx-str>div{display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:12px;background:var(--fill2);font-size:13px}.vx-str .rk{width:20px;height:20px}
 .vx b.l,.vx-party.l,.tag.vx-ag.l{color:var(--loss,#ff453a)}.vx-party.w{color:var(--win,#30d158)}.vx-comp{margin:6px 0}
+/* match tables: K/D colour; hero tier cards; empty bars stay visible; collapsible builds; rank icon on account tabs */
+.tbl td.kdw{color:var(--win)}.tbl td.kdl{color:var(--loss)}
+.tcards{display:flex;flex-wrap:wrap;gap:8px}.tcard{display:grid;grid-template-columns:1fr auto;gap:2px 12px;min-width:170px;padding:10px 12px;border-radius:12px;background:var(--fill);border-left:3px solid var(--c)}.tcard small{grid-column:1/-1;font-size:11px}
+.bar i{min-width:4px}
+details.panel>summary{cursor:pointer;list-style:none}details.panel>summary::-webkit-details-marker{display:none}details.panel:not([open])>summary{margin-bottom:0!important}details.panel>summary b::before{content:'▸ ';color:var(--mut)}details.panel[open]>summary b::before{content:'▾ '}
+.accs img.rk{width:16px;height:16px;margin-right:6px;vertical-align:-3px}

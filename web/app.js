@@ -123,10 +123,11 @@ async function get(url, headers) {
   if (hen && r.status === 429) henCool = Date.now() + 6e4;
   // Leetify works keyless (lower rate limit): a bad or expired key shouldn't break CS2 stats.
   if ((r.status === 401 || r.status === 403) && url.startsWith(LEET) && headers) r = await fetch(url, { signal: AbortSignal.timeout(20000) });
-  if (r.status === 401 || r.status === 403) throw new Error('API key rejected (' + r.status + ')');
+  const svc = hen ? 'HenrikDev (Valorant)' : url.startsWith(LEET) ? 'Leetify (CS2)' : url.startsWith(DLA) ? 'deadlock-api (Deadlock)' : new URL(url).host;
+  if (r.status === 401 || r.status === 403) throw new Error(`${svc} rejected the API key (${r.status})`);
   if (r.status === 404) throw new Error('Not found');
   if (r.status === 429) throw new Error('Rate limited, try again in a minute');
-  if (!r.ok) throw new Error('HTTP ' + r.status);
+  if (!r.ok) throw new Error(`${svc} answered HTTP ${r.status}: try again later`);
   return r.json();
 }
 const mem = {}, inflight = {};
@@ -160,7 +161,10 @@ const markSync = t => { lastSync = t; syncText(); };
 const syncText = () => { $('#sync').textContent = lastSync ? 'synced ' + ago(lastSync) : ''; $('#refreshBtn').hidden = $('#editBtn').hidden = !/^#\/(cs2|valorant|deadlock|p\/.*)?$|^$/.test(location.hash); if ($('#editBtn').hidden && editMode) { editMode = false; $('#editBtn').classList.remove('on'); } };
 setInterval(syncText, 5000);
 function paintErr(e) {
-  view().innerHTML = `<div class="panel empty"><div class="err">${esc(e.message)}</div><a class="btn" href="#/settings">Check settings</a></div>`;
+  const key = /API key/.test(e.message), net = /fetch|network|timed? ?out|abort/i.test(e.message);
+  view().innerHTML = `<div class="panel empty"><div class="err">${esc(net ? 'No connection to the stats service: check your internet' : e.message)}</div>
+    ${key ? '<div class="hint" style="margin-top:6px">In Settings, switch off "use my own key" to use the built-in key, or paste a new key.</div>' : ''}
+    <div class="row-flex" style="justify-content:center;margin-top:10px"><button class="btn pri" data-act="retry">Try again</button>${key || /set up|ID/.test(e.message) ? '<a class="btn" href="#/settings">Open settings</a>' : ''}</div></div>`;
 }
 
 // ---------- games + trackers
@@ -320,14 +324,14 @@ const P = {
         ms.data = [...(ms.data || []), ...(all.data || []).filter(g => !seen.has(g.metadata.matchid))].sort((a, b) => b.metadata.game_start - a.metadata.game_start);
       }
       ms.data = (ms.data || []).filter(roundBased);
-      const me = nt.toLowerCase(), names = {};
+      const me = nt.toLowerCase(), names = {}, rrBy = Object.fromEntries((hist.data || []).filter(x => x.match_id).map(x => [x.match_id, x.mmr_change_to_last_game]));
       const matches = (ms.data || []).map(g => {
         cset('valmatch:' + g.metadata.matchid, g, false);
         const p = g.players.all_players.find(p => `${p.name}#${p.tag}`.toLowerCase() === me) || { stats: {} }, team = g.teams?.[p.team?.toLowerCase()] || {}, r = g.metadata.rounds_played || 1;
         g.players.all_players.forEach(x => { if (x.puuid !== p.puuid && x.team === p.team) names[`${x.name}#${x.tag}`] = (names[`${x.name}#${x.tag}`] || 0) + 1; });
         return { id: g.metadata.matchid, t: g.metadata.game_start * 1000, res: team.has_won ? 'W' : team.has_won === false ? (team.rounds_won === team.rounds_lost ? 'T' : 'L') : 'T', title: `${g.metadata.map} · ${p.character}`,
           sub: g.metadata.mode, k: p.stats.kills, d: p.stats.deaths, a: p.stats.assists, score: `${team.rounds_won ?? '?'}:${team.rounds_lost ?? '?'}`, acs: p.stats.score / r, stat: f(p.stats.score / r),
-          adr: p.damage_made / r, shots: [p.stats.headshots, p.stats.bodyshots, p.stats.legshots], card: p.assets?.card?.small, pl: g.players.all_players.filter(x => x.puuid !== p.puuid).map(x => [x.puuid, x.team === p.team ? 1 : 0]), deep: (({ rounds, ...d }) => d)(valDeep(g, p.puuid) || {}), wep: weapons(g, p.puuid) };
+          adr: p.damage_made / r, rr: rrBy[g.metadata.matchid], shots: [p.stats.headshots, p.stats.bodyshots, p.stats.legshots], card: p.assets?.card?.small, pl: g.players.all_players.filter(x => x.puuid !== p.puuid).map(x => [x.puuid, x.team === p.team ? 1 : 0]), deep: (({ rounds, ...d }) => d)(valDeep(g, p.puuid) || {}), wep: weapons(g, p.puuid) };
       });
       const c = mmr.data?.current_data || {}, sh = [0, 1, 2].map(i => sum(matches, m => m.shots[i]));
       const elo = (hist.data || []).map(x => x.elo).reverse();
@@ -342,7 +346,7 @@ const P = {
         skills: matches.length && { hits: sh, bars: [['ACS', sum(matches, m => m.acs) / matches.length, '', 0, 400], ['ADR', sum(matches, m => m.adr) / matches.length, '', 0, 250],
           ['Kills per match', sum(matches, m => m.k) / matches.length, '', 0, 30, 1], ['KDA', (sum(matches, m => m.k) + sum(matches, m => m.a)) / Math.max(sum(matches, m => m.d), 1), '', 0, 4, 2],
           ['Assists per match', sum(matches, m => m.a) / matches.length, '', 0, 12, 1], ['Deaths per match', sum(matches, m => m.d) / matches.length, '', 25, 8, 1]] },
-        matches, rr: (hist.data || []).map(x => ({ t: x.date_raw * 1000, d: x.mmr_change_to_last_game })), rrIn: c.ranking_in_tier,
+        matches, rr: (hist.data || []).map(x => ({ t: x.date_raw * 1000, d: x.mmr_change_to_last_game })), rrIn: c.ranking_in_tier, peak: mmr.data?.highest_rank?.patched_tier,
         acts: Object.entries(mmr.data?.by_season || {}).filter(([, v]) => v?.number_of_games && !v.error).map(([s, v]) => ({ s, n: v.number_of_games, w: v.wins, r: v.final_rank_patched })).reverse(),
         mates: Object.entries(names).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id, n]) => ({ id, name: id, n })),
       };
@@ -512,11 +516,14 @@ function countUp() {
     requestAnimationFrame(step);
   });
 }
+// Valorant: RR change instead of mode (always competitive) plus HS%. Deadlock: lobby badge, filled in by dlMatchExtras. K/D/A coloured by K/D.
 function matchTable(g, ms, statLabel) {
   if (!ms.length) return '<div class="panel empty">No matches yet</div>';
-  return `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th></th><th>Match</th><th class="hide-s">${g === 'deadlock' ? 'Length' : 'Mode'}</th><th class="r">Score</th><th class="r">K / D / A</th><th class="r">${statLabel}</th><th class="r hide-s">When</th></tr></thead><tbody>
-    ${ms.map(m => `<tr class="click" data-href="#/${g}/match/${encodeURIComponent(m.id)}"><td class="res"><i class="${m.res}"></i></td><td class="main">${esc(m.title)}</td><td class="mut hide-s">${esc(m.sub)}</td>
-      <td class="r mono">${esc(m.score)}</td><td class="r mono">${m.k ?? '—'} / ${m.d ?? '—'} / ${m.a ?? '—'}</td><td class="r mono">${esc(m.stat)}</td><td class="r dim hide-s">${ago(m.t)}</td></tr>`).join('')}</tbody></table></div>`;
+  const v = g === 'valorant', dl = g === 'deadlock', hs = m => m.shots ? Math.round(m.shots[0] / Math.max(m.shots[0] + m.shots[1] + m.shots[2], 1) * 100) + '%' : '—';
+  const mid = v && ms.some(m => m.rr != null) ? ['RR', m => m.rr == null ? `<span class="dim">${esc(m.sub)}</span>` : `<b class="${m.rr > 0 ? 'w' : m.rr < 0 ? 'l' : ''}">${m.rr > 0 ? '+' : ''}${m.rr}</b>`] : [dl ? 'Length' : 'Mode', m => esc(m.sub)];
+  return `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th></th><th>Match</th><th class="hide-s${mid[0] === 'RR' ? ' r' : ''}">${mid[0]}</th>${dl ? '<th class="r hide-s">Lobby</th>' : ''}<th class="r">Score</th><th class="r">K / D / A</th><th class="r">${statLabel}</th>${v ? '<th class="r hide-s">HS</th>' : ''}<th class="r hide-s">When</th></tr></thead><tbody>
+    ${ms.map(m => `<tr class="click" data-mid="${esc(m.id)}" data-href="#/${g}/match/${encodeURIComponent(m.id)}"><td class="res"><i class="${m.res}"></i></td><td class="main">${esc(m.title)}</td><td class="mut hide-s${mid[0] === 'RR' ? ' r mono' : ''}">${mid[1](m)}</td>${dl ? '<td class="r mono dim hide-s" data-c="lobby">…</td>' : ''}
+      <td class="r mono">${esc(m.score)}</td><td class="r mono ${m.k == null ? '' : m.k / Math.max(m.d, 1) >= 1 ? 'kdw' : 'kdl'}" title="${m.k == null ? '' : kd(m.k, m.d) + ' K/D'}">${m.k ?? '—'} / ${m.d ?? '—'} / ${m.a ?? '—'}</td><td class="r mono">${esc(m.stat)}</td>${v ? `<td class="r mono hide-s">${hs(m)}</td>` : ''}<td class="r dim hide-s">${ago(m.t)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 const statLabel = { cs2: 'Rating', valorant: 'ACS', deadlock: 'SPM' };
 
@@ -640,7 +647,7 @@ function gamePage(ctx, g, rawId, me) {
     const heroHtml = `
       <div class="prof hero${d.banner ? ' art' : ''}"${d.banner ? ` style="--art:url('${esc(d.banner)}')"` : ''}>${d.avatar ? `<img class="av" src="${esc(d.avatar)}" alt="">` : `<div class="av" data-sid="${esc(id)}" data-k="av"></div>`}
         <div><div class="name">${esc(d.name)}<span data-sid="${esc(id)}" data-k="vac"></span></div><div class="meta">${esc(d.rankSub)}</div></div>
-        <div class="hrank">${g === 'valorant' ? rankImg(d.rank) : ''}<div><span class="dim">${g === 'deadlock' ? 'Main' : 'Rank'}</span><b>${esc(d.rank)}</b></div></div>
+        <div class="hrank">${g === 'valorant' ? rankImg(d.rank) : ''}<div><span class="dim">${g === 'deadlock' ? 'Main' : 'Rank'}</span><b>${esc(d.rank)}</b>${g === 'valorant' ? valNext(d) : ''}</div></div>
         <div class="acts">${me ? '' : `<button class="btn star${isFriend(g, id) ? ' on' : ''}" data-act="friend" data-g="${g}" data-id="${esc(id)}" data-name="${esc(d.name)}" aria-pressed="${isFriend(g, id)}">${icon('star')}<span> ${isFriend(g, id) ? 'Friend' : 'Add friend'}</span></button><button class="btn" data-act="compare" data-g="${g}" data-id="${esc(id)}">Compare with me</button>`}<button class="btn" data-act="share" title="Copy a stat card image">${icon('share')} Share</button><a class="btn" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(tr.name)}</a></div></div>`;
     const list = [
       ['stats', 'Key stats', statBoard(g, d)],
@@ -652,10 +659,10 @@ function gamePage(ctx, g, rawId, me) {
       ['rrday', 'RR per day', g === 'valorant' && me ? rrDays(d.rr) : ''],
       ['premier', 'Premier rating', g === 'cs2' ? premierView(all) : ''],
       ['accounts', 'All accounts', g === 'valorant' && me && valAccs().length > 1 ? accountsView() : ''],
-      ['patch', 'Patch notes', g === 'deadlock' && me && all.length ? '<div id="dlp"></div>' : ''],
+      ['patch', 'Patch notes', g === 'deadlock' && me && all.length ? ph('dlp', 'Patch notes') : ''],
       ['goals', 'Goals', me ? goalsView(g, d) : ''],
       ['skills', 'Skills', skillsPanel(d.skills)],
-      ['builds', 'Usual builds', g === 'deadlock' && d.matches.length ? '<div id="dlb"></div>' : ''],
+      ['builds', 'Usual builds', g === 'deadlock' && d.matches.length ? ph('dlb', 'Usual builds') : ''],
       ['records', 'All-time records', me ? records(g, all) : ''],
       ['activity', 'Activity', me ? activity(all) : ''],
       ['mappool', 'Map picks & bans', g === 'cs2' ? mapPool(all) : ''],
@@ -666,24 +673,24 @@ function gamePage(ctx, g, rawId, me) {
       ['pool', 'Agent pool', g === 'valorant' ? agentPool(all) : ''],
       ['acts', 'Acts', g === 'valorant' ? actsView(d.acts) : ''],
       ['tiers', 'Hero tiers', g === 'deadlock' ? heroTiers(all) : ''],
-      ['rankcmp', 'Vs your rank', g === 'deadlock' && d.badge && d.matches.length ? '<div id="dlrc"></div>' : ''],
-      ['lanes', 'Lane matchups', g === 'deadlock' && d.matches.length ? '<div id="dll"></div>' : ''],
-      ['mastery', 'Hero mastery', g === 'deadlock' ? '<div id="dlm"></div>' : ''],
-      ['dlparty', 'Party mates', g === 'deadlock' && me ? '<div id="dlpm"></div>' : ''],
-      ['learn', 'Heroes at your rank', g === 'deadlock' && d.badge && d.matches.length ? '<div id="dlh"></div>' : ''],
+      ['rankcmp', 'Vs your rank', g === 'deadlock' && d.badge && d.matches.length ? ph('dlrc', 'Vs your rank') : ''],
+      ['lanes', 'Lane matchups', g === 'deadlock' && d.matches.length ? ph('dll', 'Lane matchups') : ''],
+      ['mastery', 'Hero mastery', g === 'deadlock' ? ph('dlm', 'Hero mastery') : ''],
+      ['learn', 'Heroes at your rank', g === 'deadlock' && d.badge && d.matches.length ? ph('dlh', 'Heroes at your rank') : ''],
       ['inv', 'Inventory', g === 'cs2' && isApp ? '<div id="csinv"><div class="panel pad"><div class="skel" style="width:30%"></div></div></div>' : ''],
       ['matches', 'Matches', `<div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard</span></div>${matchTable(g, d.matches, statLabel[g])}`],
-      ['duo', 'Duo partners', g === 'valorant' && me ? '<div id="vduo"></div>' : ''],
+      ['duo', 'Duo partners', g === 'valorant' && me ? ph('vduo', 'Duo partners') : ''],
+      ['dlparty', 'Party mates', g === 'deadlock' && me ? ph('dlpm', 'Party mates') : ''],
       ['mates', 'Played with recently', d.mates?.length && !(g === 'valorant' && me) ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']];
     // Tabs keep the page short: each tab shows its own sections (still reorderable/hideable inside the tab).
     const tabs = GTABS.filter(([, , ids]) => ids.some(x => list.find(b => b[0] === x)?.[2])), cur = tabs.find(t => t[0] === sessionStorage.getItem('atTab:' + g)) || tabs[0];
-    const accs = me && g === 'valorant' ? `<div class="seg accs" aria-label="Valorant account">${valAccs().map(n => `<button class="${n === S.valName ? 'on' : ''}" data-act="valacc" data-n="${esc(n)}" title="${esc(n)}">${esc(accLabel(n))}</button>`).join('')}<button data-act="valacc-new" title="Add an alt account">+ Add alt</button></div>${valGone.length ? `<div class="panel pad hint" style="margin-bottom:12px">${valGone.map(n => `<b>${esc(n)}</b> no longer exists on Riot. Renamed to <b>${esc(S.valName)}</b>? <button class="btn" data-act="val-merge" data-from="${esc(n)}" data-to="${esc(S.valName)}">Merge</button> <button class="btn" data-act="valacc-del" data-n="${esc(n)}">Remove</button>`).join('<br>')}</div>` : ''}` : '';
+    const accs = me && g === 'valorant' ? `<div class="seg accs" aria-label="Valorant account">${valAccs().map(n => `<button class="${n === S.valName ? 'on' : ''}" data-act="valacc" data-n="${esc(n)}" title="${esc(n)}">${rankImg(cget('prof:valorant:' + n)?.data?.rank || cget('vacr:' + n.toLowerCase())?.data || '')}${esc(accLabel(n))}</button>`).join('')}<button data-act="valacc-new" title="Add an alt account">+ Add alt</button></div>${valGone.length ? `<div class="panel pad hint" style="margin-bottom:12px">${valGone.map(n => `<b>${esc(n)}</b> no longer exists on Riot. Renamed to <b>${esc(S.valName)}</b>? <button class="btn" data-act="val-merge" data-from="${esc(n)}" data-to="${esc(S.valName)}">Merge</button> <button class="btn" data-act="valacc-del" data-n="${esc(n)}">Remove</button>`).join('<br>')}</div>` : ''}` : '';
     view().innerHTML = accs + heroHtml + `<div class="seg gtabs" role="tablist">${tabs.map(([t, l]) => `<button role="tab" aria-selected="${t === cur[0]}" class="${t === cur[0] ? 'on' : ''}" data-act="gtab" data-g="${g}" data-t="${t}">${l}</button>`).join('')}</div>`
       + blocks('g:' + g, list.filter(b => cur[2].includes(b[0])));
     view().querySelector('.heat')?.scrollTo(1e5, 0); // narrow screens: start at the latest weeks
-    lastProf = { g, d }; steamFill(g); wireChart(series); countUp(); if ($('#dlb')) dlBuilds(id3(id), d.matches);
-    if ($('#csinv')) csInv(id); if ($('#vduo')) valDuo(all);
-    if ($('#dlrc')) dlRankCmp(d); if ($('#dlh')) dlLearn(d, all); if ($('#dlm')) dlMastery(id3(id)); if ($('#dlpm')) dlParty(id3(id)); if ($('#dll')) dlLanes(id3(id), d.matches); if ($('#dlp')) dlPatches(all); if (g === 'valorant') fillAccRanks(view());
+    lastProf = { g, d }; steamFill(g); wireChart(series); countUp(); if ($('#dlb')) fillAsync('dlb', dlBuilds(id3(id), d.matches)); if (g === 'deadlock') dlMatchExtras(id3(id), d.matches, !!me);
+    if ($('#csinv')) csInv(id); if ($('#vduo')) fillAsync('vduo', valDuo(all));
+    for (const [k, fn] of [['dlrc', () => dlRankCmp(d)], ['dll', () => dlLanes(id3(id), d.matches)], ['dlp', () => dlPatches(all)], ['dlh', () => dlLearn(d, all)], ['dlm', () => dlMastery(id3(id))], ['dlpm', () => dlParty(id3(id))]]) if ($('#' + k)) fillAsync(k, fn()); if (g === 'valorant') fillAccRanks(view());
   });
 }
 
@@ -788,9 +795,9 @@ async function dlBuilds(id, ms) {
   const html = top.map((t, i) => { const games = Math.max(...rows[i].map(r => r.matches), 1), its = rows[i].filter(r => im[r.item_id] && r.matches / games >= 0.3).sort((a, b) => a.avg_buy_time_s - b.avg_buy_time_s);
     const pg = Math.max(...pro[i].map(r => r.matches), 1), mine = new Set(its.map(r => r.item_id)), core = pro[i].filter(r => im[r.item_id] && r.matches / pg >= 0.3).sort((a, b) => a.avg_buy_time_s - b.avg_buy_time_s);
     const have = core.filter(r => mine.has(r.item_id)).length;
-    return its.length ? `<div class="panel pad"><div class="row-flex" style="justify-content:space-between;margin-bottom:10px"><b>${esc(t.n)}</b><span class="dim mono" style="font-size:12px">${games} games</span></div><div class="build">${its.map(r => `<span class="it ${im[r.item_id].s || ''}" title="bought in ${Math.round(r.matches / games * 100)}% of games · ${Math.round(r.wins / r.matches * 100)}% win rate with it"><i class="mono">${mmss(r.avg_buy_time_s)}</i>${esc(im[r.item_id].n)}</span>`).join('')}</div>
-      ${core.length ? `<div class="row-flex" style="justify-content:space-between;margin:14px 0 8px"><span class="dim" style="font-size:12px">Top players' core items</span><span class="dim mono" style="font-size:12px">you buy ${have} of ${core.length}</span></div><div class="build">${core.map(r => `<span class="it ${im[r.item_id].s || ''}${mine.has(r.item_id) ? ' have' : ' miss'}" title="top players buy it in ${Math.round(r.matches / pg * 100)}% of games · ${Math.round(r.wins / r.matches * 100)}% win rate${mine.has(r.item_id) ? ' · you buy it too' : ' · you usually skip it'}"><i class="mono">${mmss(r.avg_buy_time_s)}</i>${esc(im[r.item_id].n)}</span>`).join('')}</div>` : ''}</div>` : ''; }).join('');
-  const el = $('#dlb'); if (el && html) el.innerHTML = `<div class="sec"><span class="label">Usual builds</span><span class="dim" style="font-size:12px">items in 30%+ of your games per hero · vs top players · average buy time</span></div><div class="builds">${html}</div>`;
+    return its.length ? `<details class="panel pad"><summary class="row-flex" style="justify-content:space-between;margin-bottom:10px"><b>${esc(t.n)}</b><span class="dim mono" style="font-size:12px">${games} games</span></summary><div class="build">${its.map(r => `<span class="it ${im[r.item_id].s || ''}" title="bought in ${Math.round(r.matches / games * 100)}% of games · ${Math.round(r.wins / r.matches * 100)}% win rate with it"><i class="mono">${mmss(r.avg_buy_time_s)}</i>${esc(im[r.item_id].n)}</span>`).join('')}</div>
+      ${core.length ? `<div class="row-flex" style="justify-content:space-between;margin:14px 0 8px"><span class="dim" style="font-size:12px">Top players' core items</span><span class="dim mono" style="font-size:12px">you buy ${have} of ${core.length}</span></div><div class="build">${core.map(r => `<span class="it ${im[r.item_id].s || ''}${mine.has(r.item_id) ? ' have' : ' miss'}" title="top players buy it in ${Math.round(r.matches / pg * 100)}% of games · ${Math.round(r.wins / r.matches * 100)}% win rate${mine.has(r.item_id) ? ' · you buy it too' : ' · you usually skip it'}"><i class="mono">${mmss(r.avg_buy_time_s)}</i>${esc(im[r.item_id].n)}</span>`).join('')}</div>` : ''}</details>` : ''; }).join('');
+  const el = $('#dlb'); if (el && html) setTimeout(() => el.querySelector('details')?.setAttribute('open', '')), el.innerHTML = `<div class="sec"><span class="label">Usual builds</span><span class="dim" style="font-size:12px">items in 30%+ of your games per hero · vs top players · average buy time</span></div><div class="builds">${html}</div>`;
 }
 
 // ---------- match history: the APIs only return recent matches, so every match of yours we see is kept locally (per game, newest first).
@@ -926,6 +933,9 @@ async function fillAccRanks(root) {
   }));
 }
 // Rank goal: wins needed to reach a picked rank at your usual RR per win (and losses as they come, at your usual loss).
+// Under the rank: peak, and RR left to the next rank (Immortal and up have no fixed steps).
+const valNext = d => { const i = tierIdx(d.rank), nx = i >= 0 && i < tierIdx('Immortal 1') && d.rrIn != null ? `${100 - d.rrIn} RR to ${TIERS[i + 1]}` : '';
+  return nx || d.peak ? `<small class="dim" style="display:block;font-size:11px;margin-top:2px">${[nx, d.peak && d.peak !== d.rank && 'peak ' + d.peak].filter(Boolean).map(esc).join(' · ')}</small>` : ''; };
 function rankPlan(d) {
   const i = tierIdx(d.rank), wins = (d.rr || []).filter(x => x.d > 0), losses = (d.rr || []).filter(x => x.d < 0);
   if (i < 0 || d.rrIn == null) return '';
@@ -973,7 +983,7 @@ function heroTiers(ms) {
   if (rated.length < 2) return '';
   const T = [['S', 0.6, 'var(--orange)'], ['A', 0.53, 'var(--green)'], ['B', 0.47, 'var(--blue)'], ['C', -1, 'var(--gray)']], tier = r => T.find(t => r.s >= t[1]);
   return `<div class="sec"><span class="label">Hero tiers</span><span class="dim" style="font-size:12px">your heroes with 3+ games, by win rate</span></div>
-    <div class="panel pad tiers">${T.map(([t, , c]) => { const hs = rated.filter(r => tier(r)[0] === t); return hs.length ? `<div class="tier"><b style="background:${c}">${t}</b><div class="row-flex">${hs.map(r => `<span class="tag" title="${r.w}W ${r.n - r.w}L · ${f(r.spm / r.n)} souls/min">${esc(r.h)} <span class="dim">${Math.round(r.w / r.n * 100)}% · ${r.n}</span></span>`).join('')}</div></div>` : ''; }).join('')}</div>`;
+    <div class="panel pad tiers">${T.map(([t, , c]) => { const hs = rated.filter(r => tier(r)[0] === t); return hs.length ? `<div class="tier"><b style="background:${c}">${t}</b><div class="tcards">${hs.map(r => `<div class="tcard" style="--c:${c}"><b>${esc(r.h)}</b><span class="mono">${Math.round(r.w / r.n * 100)}%</span><small class="dim">${r.w}W ${r.n - r.w}L · ${f(r.spm / r.n)} souls/min</small></div>`).join('')}</div></div>` : ''; }).join('')}</div>`;
 }
 // Where a value sits in deadlock-api's percentile table (1..99).
 const pctOf = (v, p) => { const ks = [1, 5, 10, 25, 50, 75, 90, 95, 99]; if (v <= p.percentile1) return 1; for (let i = 1; i < ks.length; i++) { const a = p['percentile' + ks[i - 1]], b = p['percentile' + ks[i]]; if (v <= b) return ks[i - 1] + (ks[i] - ks[i - 1]) * (v - a) / Math.max(b - a, 1e-9); } return 99; };
@@ -1033,6 +1043,19 @@ async function dlParty(id) {
     <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th class="r">Games</th><th style="width:40%">Win rate</th></tr></thead><tbody>${rs.map(r => { const wr = r.wins / r.matches_played;
       return `<tr class="click" data-href="#/p/deadlock/${r.mate_id}"><td class="main">${esc(names[r.mate_id] || 'Player ' + r.mate_id)}</td><td class="r mono">${r.matches_played}</td><td><div class="row-flex" style="gap:8px;flex-wrap:nowrap"><div class="bar grow"><i style="width:${wr * 100}%;background:var(--${wr >= 0.5 ? 'win' : 'loss'})"></i></div><span class="mono" style="width:36px;text-align:right">${Math.round(wr * 100)}%</span></div></td></tr>`; }).join('')}</tbody></table></div>`;
 }
+const DLB = ['Initiate', 'Seeker', 'Alchemist', 'Arcanist', 'Ritualist', 'Emissary', 'Archon', 'Oracle', 'Phantom', 'Ascendant', 'Eternus'];
+const dlBadge = b => b ? `${DLB[Math.floor(b / 10) - 1] || 'Badge'} ${b % 10}` : '—';
+// Matches table: each lobby's average badge (same cached batch as Lane matchups) and, for you, how many friends you queued with.
+async function dlMatchExtras(id, ms, me) {
+  if (!ms.length) return;
+  const ids = ms.slice(0, 30).map(m => m.id).join(','), since = Math.floor(ms[Math.min(ms.length, 30) - 1].t / 1e3) - 60;
+  const [md, mates] = await Promise.all([fetchC(`dll:${id}:${ms[0].id}`, () => get(`${DLA}/matches/metadata?match_ids=${ids}&include_player_info=true`), 86400, false).catch(() => []),
+    me ? fetchC(`dlpm2:${id}:${ms[0].id}`, () => get(`${DLA}/players/${id}/mate-stats?same_party=true&min_unix_timestamp=${since}`), 3600, false).catch(() => []) : []]);
+  const badge = Object.fromEntries(md.map(m => [String(m.match_id), m.average_badge])), party = {};
+  for (const x of mates) for (const mid of x.matches || []) party[mid] = (party[mid] || 1) + 1;
+  document.querySelectorAll('tr[data-mid]').forEach(tr => { const td = tr.querySelector('td[data-c="lobby"]'); if (td) td.textContent = dlBadge(badge[tr.dataset.mid]);
+    const n = party[tr.dataset.mid], main = tr.querySelector('td.main'); if (n && main && !main.querySelector('.party')) main.insertAdjacentHTML('afterbegin', `<span class="party p${n % 4}" title="Queued with ${n - 1} friend${n > 2 ? 's' : ''}">${n}</span>`); });
+}
 async function dlLanes(id, ms) {
   const ids = ms.slice(0, 30).map(m => m.id).join(','), [md, hm] = await Promise.all([fetchC(`dll:${id}:${ms[0].id}`, () => get(`${DLA}/matches/metadata?match_ids=${ids}&include_player_info=true`), 86400, false).catch(() => []), heroMap()]);
   const by = {};
@@ -1054,6 +1077,9 @@ async function dlPatches(all) {
     <div class="panel pad">${hits.length ? hits.map(p => `<div class="patch"><div class="row-flex" style="justify-content:space-between"><a href="${esc(p.u)}" target="_blank" rel="noopener"><b>${esc(p.t)}</b></a><span class="dim mono" style="font-size:12px">${new Date(p.d).toLocaleDateString()}</span></div><ul>${p.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`).join('') : '<span class="dim">No changes to your heroes in the latest posts.</span>'}</div>`;
 }
 
+// Async sections: a skeleton under the title while loading, removed if the call brings nothing.
+const ph = (id, label) => `<div id="${id}"><div class="sec"><span class="label">${label}</span></div><div class="panel pad"><div class="skel" style="width:40%"></div></div></div>`;
+const fillAsync = (id, p) => Promise.resolve(p).catch(() => {}).finally(() => { const el = document.getElementById(id); if (el?.querySelector('.skel')) el.innerHTML = ''; });
 const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rankplan', 'rrday', 'premier', 'accounts', 'patch', 'goals']], ['matches', 'Matches', ['matches', 'mates', 'duo', 'dlparty']], ['stats', 'Stats', ['mappool', 'deep', 'clutch', 'skills', 'arsenal', 'weapons', 'pool', 'tiers', 'rankcmp', 'learn', 'lanes', 'builds', 'maps']], ['inv', 'Inventory', ['inv']], ['all', 'All-time', ['records', 'mastery', 'acts', 'activity']]];
 // CS2 Premier veto help: best maps to pick and worst to ban by win rate (Premier matches, else all), 3+ games each.
 function mapPool(ms) {
@@ -2534,6 +2560,7 @@ function checkNew(g, d) {
   seen[g] = m.id; localStorage.setItem('atSeen', JSON.stringify(seen));
 }
 async function refreshAll(quiet = true, all = !quiet) {
+  const cnt = () => sum(Object.keys(GAMES), g => hist(g).length), n0 = quiet ? 0 : cnt();
   if (!quiet) shopLast = null;
   const b = $('#refreshBtn'); b.classList.add('spin');
   const ks = Object.keys(GAMES).filter(g => ready(g) && (all || !live[g] || live[g].menu)).map(g => [g, `prof:${g}:${myId(g)}`]), snap = () => ks.map(([, k]) => JSON.stringify(cget(k)?.data)).join();
@@ -2541,6 +2568,7 @@ async function refreshAll(quiet = true, all = !quiet) {
   await Promise.allSettled(ks.map(([g, k]) => fetchC(k, () => P[g].profile(myId(g)), 0).then(d => checkNew(g, d))));
   dlLive();
   b.classList.remove('spin');
+  if (!quiet) { const n = cnt() - n0; toast(n ? `Updated · ${n} new match${n === 1 ? '' : 'es'}` : 'Updated · no new matches'); }
   // Background refresh repaints only when data changed and you're not mid-edit: no flash, lost tabs or scroll jumps.
   if (!quiet) return route(true);
   if (snap() !== before && !editMode && !$('#pal').open && /^#\/(cs2|valorant|deadlock)?$|^$|^#\/$/.test(location.hash)) route(true, true);
@@ -2642,6 +2670,7 @@ document.addEventListener('click', async e => {
       case 'riot-web-in': if (confirm(RW_WARN)) window.ipc?.postMessage('riotlogin'); return;
       case 'riot-web-out': return api('/riot/weblogout').then(() => toast('Signed out: the saved Riot sign-in is deleted'), e => toast(e.message, { bad: true })).then(riotWebPaint);
       case 'val-merge': if (confirm(`Merge ${b.dataset.from} into ${b.dataset.to}? Its saved shops, matches and settings move over.`)) { valRename(b.dataset.from, b.dataset.to); route(true); } return;
+      case 'retry': return refreshAll(false);
       case 'valacc-del': S.valAccs = valAccs().filter(n => n !== b.dataset.n); if (S.valName === b.dataset.n) S.valName = S.valAccs[0] || ''; saveS(); return route(true);
       case 'gtab': sessionStorage.setItem('atTab:' + b.dataset.g, b.dataset.t); return route(true);
       case 'goal-del': S.goals.splice(+b.dataset.i, 1); saveS(); return route(true);
@@ -2754,7 +2783,7 @@ startLoop();
 // Startup splash: leave once the first page is up, at least long enough to finish its intro.
 setTimeout(() => { const b = $('#boot'); b?.classList.add('out'); setTimeout(() => b?.remove(), 600); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 1300);
 setInterval(dlLive, 30000); // also while hidden: the game is usually in front
-dlLive();
+setTimeout(dlLive, 5000); // after the first page's calls
 if (isApp && S.autoUpdate) setTimeout(() => updateCheck(true), 3000);
 riotLoad(); // sidebar + Ctrl+K switch items
 setTimeout(mondayRecap, 4000);

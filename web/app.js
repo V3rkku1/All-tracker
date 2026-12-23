@@ -937,10 +937,10 @@ async function fillAccRanks(root) {
     const b = el.querySelector('b'); if (b && el.isConnected) b.innerHTML = rankImg(r) + esc(r);
   }));
 }
-// Rank goal: wins needed to reach a picked rank at your usual RR per win (and losses as they come, at your usual loss).
 // Under the rank: peak, and RR left to the next rank (Immortal and up have no fixed steps).
 const valNext = d => { const i = tierIdx(d.rank), nx = i >= 0 && i < tierIdx('Immortal 1') && d.rrIn != null ? `${100 - d.rrIn} RR to ${TIERS[i + 1]}` : '';
   return nx || d.peak ? `<small class="dim" style="display:block;font-size:11px;margin-top:2px">${[nx, d.peak && d.peak !== d.rank && 'peak ' + d.peak].filter(Boolean).map(esc).join(' · ')}</small>` : ''; };
+// Rank goal: wins needed to reach a picked rank at your usual RR per win (and losses as they come, at your usual loss).
 function rankPlan(d) {
   const i = tierIdx(d.rank), wins = (d.rr || []).filter(x => x.d > 0), losses = (d.rr || []).filter(x => x.d < 0);
   if (i < 0 || d.rrIn == null) return '';

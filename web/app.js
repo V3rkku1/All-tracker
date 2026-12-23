@@ -120,12 +120,34 @@ for (const k of Object.keys(localStorage)) if (/^at(Shop|Owned|Items|Night):#?$|
 if (!validId(S.valName) && S.valName) S.valName = valAccs()[0] || '';
 S.valAccs = S.valAccs.filter(validId); for (const k in S.valIds) if (!validId(S.valIds[k])) delete S.valIds[k];
 S.valAccs = valAccs(); saveS();
-const henCalls = []; let henCool = 0; // HenrikDev call times (last hour) and back-off end after a 429
-async function get(url, headers) {
+const henCalls = []; // HenrikDev call times (last hour), shown in Settings
+// HenrikDev allows a fixed number of calls per minute per key. Its X-RateLimit headers say how many are left:
+// calls wait for a free one instead of failing with "Rate limited" (H.fly = calls in flight).
+const H = { left: 30, reset: 0, fly: 0, told: 0 };
+async function henSlot() {
+  for (const t0 = Date.now(); Date.now() - t0 < 9e4;) {
+    if (Date.now() >= H.reset && H.left <= 0 && !H.fly) H.left = 1; // window over: one call, its headers give the real count
+    if (H.left > 0) return (H.left--, H.fly++);
+    if (Date.now() - H.told > 3e4) { H.told = Date.now(); toast('Valorant: waiting for the HenrikDev rate limit…'); }
+    await sleep(Math.min(Math.max(H.reset - Date.now(), 400), 6e4));
+  }
+  throw new Error('Rate limited, try again in a minute');
+}
+const henHeaders = r => {
+  const rem = r.headers.get('x-ratelimit-remaining'), rs = +r.headers.get('x-ratelimit-reset');
+  if (rem != null) { H.left = +rem - H.fly; H.reset = Date.now() + (rs > 1e9 ? rs * 1e3 - Date.now() : rs * 1e3); } // reset: seconds left, or a unix time
+};
+async function get(url, headers, again) {
   const hen = url.startsWith(HEN);
-  if (hen) { if (Date.now() < henCool) throw new Error('Rate limited, try again in a minute'); henCalls.push(Date.now()); while (henCalls[0] < Date.now() - 36e5) henCalls.shift(); }
-  let r = await fetch(url, { headers, signal: AbortSignal.timeout(20000) });
-  if (hen && r.status === 429) henCool = Date.now() + 6e4;
+  if (hen) { await henSlot(); henCalls.push(Date.now()); while (henCalls[0] < Date.now() - 36e5) henCalls.shift(); }
+  let r = await fetch(url, { headers, signal: AbortSignal.timeout(20000) }).finally(() => hen && H.fly--);
+  if (hen) henHeaders(r);
+  // Rate limited anyway (another app on the same key, or no headers): wait as told, then try once more.
+  if (r.status === 429 && !again) {
+    const wait = Math.min((+r.headers.get('retry-after') || +r.headers.get('x-ratelimit-reset') || 60) * 1e3, 6e4);
+    if (hen) { H.left = 0; H.reset = Date.now() + wait; } else await sleep(wait);
+    return get(url, headers, true);
+  }
   // Leetify works keyless (lower rate limit): a bad or expired key shouldn't break CS2 stats.
   if ((r.status === 401 || r.status === 403) && url.startsWith(LEET) && headers) r = await fetch(url, { signal: AbortSignal.timeout(20000) });
   const svc = hen ? 'HenrikDev (Valorant)' : url.startsWith(LEET) ? 'Leetify (CS2)' : url.startsWith(DLA) ? 'deadlock-api (Deadlock)' : new URL(url).host;
@@ -552,7 +574,8 @@ function friendsGrid() {
 // Fetch friends' profiles (10 min cache) then repaint. Errors stay quiet: a friend's private profile shouldn't toast every refresh.
 function loadFriends(ctx, repaint) {
   const due = S.friends.slice(0, 12).filter(x => x.g === 'deadlock' || ready(x.g));
-  if (due.length) Promise.allSettled(due.map(x => fetchC(`prof:${x.g}:${x.id}`, () => P[x.g].profile(x.id), 600))).then(() => ctx.alive() && repaint());
+  // One at a time: a dozen friends at once used up HenrikDev's per-minute limit before you opened anything.
+  if (due.length) (async () => { for (const x of due) { if (!ctx.alive()) return; await fetchC(`prof:${x.g}:${x.id}`, () => P[x.g].profile(x.id), x.g === 'valorant' ? 3600 : 600).catch(() => {}); } ctx.alive() && repaint(); })();
 }
 function toggleFriend(b) {
   const { g, id, name } = b.dataset, on = isFriend(g, id);
@@ -809,11 +832,11 @@ async function dlBuilds(id, ms) {
 const HK = (g, acc = S.valName) => 'atHist:' + g + (g === 'valorant' && acc ? ':' + acc.toLowerCase() : ''); // one history per Valorant account
 if (S.valName && localStorage.getItem('atHist:valorant')) { localStorage.setItem(HK('valorant'), localStorage.getItem('atHist:valorant')); localStorage.removeItem('atHist:valorant'); }
 const hist = (g, acc) => { try { return Object.values(JSON.parse(localStorage.getItem(HK(g, acc)) || '{}')).sort((a, b) => b.t - a.t); } catch { return []; } };
-function saveHist(g, ms) {
-  const h = Object.fromEntries(hist(g).map(m => [m.id, m])); let n = 0;
+function saveHist(g, ms, acc) {
+  const h = Object.fromEntries(hist(g, acc).map(m => [m.id, m])); let n = 0;
   for (const m of ms) if (m.k != null && JSON.stringify(h[m.id]) !== JSON.stringify(m)) { h[m.id] = m; n++; } // new, or richer data than saved
   if (!n) return;
-  try { localStorage.setItem(HK(g), JSON.stringify(h)); } catch { clearCache(); try { localStorage.setItem(HK(g), JSON.stringify(h)); } catch { toast('Storage full: match history not saved', { bad: true }); } }
+  try { localStorage.setItem(HK(g, acc), JSON.stringify(h)); } catch { clearCache(); try { localStorage.setItem(HK(g, acc), JSON.stringify(h)); } catch { toast('Storage full: match history not saved', { bad: true }); } }
 }
 const STAT = { cs2: ['Rating', m => m.raw * 100, 2], valorant: ['ACS', m => m.acs, 0], deadlock: ['Souls/min', m => m.spm, 0] };
 function records(g, all) {
@@ -939,7 +962,8 @@ async function fillAccRanks(root) {
 }
 // Under the rank: peak, and RR left to the next rank (Immortal and up have no fixed steps).
 const valNext = d => { const i = tierIdx(d.rank), nx = i >= 0 && i < tierIdx('Immortal 1') && d.rrIn != null ? `${100 - d.rrIn} RR to ${TIERS[i + 1]}` : '';
-  return nx || d.peak ? `<small class="dim" style="display:block;font-size:11px;margin-top:2px">${[nx, d.peak && d.peak !== d.rank && 'peak ' + d.peak].filter(Boolean).map(esc).join(' · ')}</small>` : ''; };
+  const td = (d.rr || []).filter(x => x.t >= sessionStart()), rr = sum(td, x => x.d), today = td.length && `${rr > 0 ? '+' : ''}${rr} RR this session`;
+  return nx || d.peak || today ? `<small class="dim" style="display:block;font-size:11px;margin-top:2px">${[today, nx, d.peak && d.peak !== d.rank && 'peak ' + d.peak].filter(Boolean).map(esc).join(' · ')}</small>` : ''; };
 // Rank goal: wins needed to reach a picked rank at your usual RR per win (and losses as they come, at your usual loss).
 function rankPlan(d) {
   const i = tierIdx(d.rank), wins = (d.rr || []).filter(x => x.d > 0), losses = (d.rr || []).filter(x => x.d < 0);
@@ -2018,7 +2042,7 @@ function settingsPage(ctx) {
       <label class="field"><span>Open Live when a match starts</span><input type="checkbox" class="switch" data-k="autoLive" ${S.autoLive ? 'checked' : ''}></label>
       <label class="field"><span>Auto refresh</span>${sel('refresh', { 30: 'Every 30 seconds', 60: 'Every minute', 120: 'Every 2 minutes', 300: 'Every 5 minutes' })}</label>
       <label class="field"><span>Session resets at</span>${sel('resetHour', Object.fromEntries([0, 3, 4, 5, 6, 8].map(h => [h, String(h).padStart(2, '0') + ':00'])))}</label></div></div>
-    <div class="set"><div><h3>Valorant live extras</h3><p>Shown in agent select and in game. No extra API calls: they reuse the rank and K/D lookups the live lobby already makes.</p><p class="mono" style="font-size:12px">HenrikDev calls: ${henCalls.filter(t => t > Date.now() - 6e4).length} last minute · ${henCalls.length} last hour${Date.now() < henCool ? ' · <b class="l">rate limited, pausing 1 min</b>' : ''}</p></div><div class="fields">
+    <div class="set"><div><h3>Valorant live extras</h3><p>Shown in agent select and in game. No extra API calls: they reuse the rank and K/D lookups the live lobby already makes.</p><p class="mono" style="font-size:12px">HenrikDev calls: ${henCalls.filter(t => t > Date.now() - 6e4).length} last minute · ${henCalls.length} last hour${H.left <= 0 && Date.now() < H.reset ? ` · <b class="l">at the limit, next call in ${Math.ceil((H.reset - Date.now()) / 1e3)} s</b>` : ''}</p></div><div class="fields">
       ${[['vComp', 'Team comp check', 'missing roles in agent select, and your best agent for one on this map'], ['vStrength', 'Team strength', 'average rank, K/D and smurfs per team'], ['vDuo', 'Duo detector', 'who queued together, rank gaps that look boosted'], ['vInstalock', 'Instalock check', 'how a teammate does on the agent they locked'], ['vParty', 'Party rank check', 'in the menus: can your party queue competitive']]
         .map(([k, t, h]) => `<label class="field"><span>${t}<br><small class="dim">${h}</small></span><input type="checkbox" class="switch" data-k="${k}" ${S[k] ? 'checked' : ''}></label>`).join('')}</div></div>
     ${isApp ? `<div class="set"><div><h3>App</h3><p>Updates come from GitHub releases.</p></div><div class="fields">
@@ -2505,11 +2529,13 @@ async function dlLive() {
   const names = Object.fromEntries((await fetchC(`dlnames:${m.match_id}`, () => get(`${DLA}/players/steam?account_ids=${m.players.map(p => p.account_id).join(',')}`), 3600, false).catch(() => [])).map(p => [p.account_id, p.personaname]));
   // Live: the match isn't ingested yet, so mark players who partied together 2+ times in the last 30 days.
   const party = await fetchC(`dlpty:${m.match_id}`, () => dlParties(m.players.map(p => p.account_id), `min_unix_timestamp=${Math.floor(Date.now() / 1e3) - 30 * 86400}&min_matches_played=2`), 3600, false).catch(() => ({}));
+  // Per enemy hero: the 2 items that win most against it (same daily-cached data as counter alerts).
+  const im = await itemMap(), tips = Object.fromEntries(await Promise.all(m.players.filter(p => p.team !== me.team).map(async p => [p.hero_id, (await dlCounters(p.hero_id).catch(() => [])).filter(([i]) => im[i]).slice(0, 2).map(([i]) => im[i].n)])));
   const pdesc = t => Object.values(Object.groupBy(m.players.filter(p => party[p.account_id] && (p.team === me.team) === t), p => party[p.account_id])).map(g => `${g.length === 2 ? 'duo' : g.length + '-stack'} ${g.map(p => hm[p.hero_id] || '?').join(' + ')}`);
   // shortcut: deadlock-api's team net worth is the same for both teams (broken upstream), so show match time, not souls.
   dlWatch(m, me);
   setLive('deadlock', { tag: `${m.match_mode_parsed} · ${m.region_mode_parsed || ''}`, title: hm[me.hero_id] || 'Hero ' + me.hero_id, big: mins(m.start_time), sub: `match time · ${m.spectators ?? 0} watching`, note: [pdesc(true).length && 'Your team: ' + pdesc(true).join(', '), pdesc(false).length && 'Enemy: ' + pdesc(false).join(', '), dlAlerts.length && 'Counter items: ' + dlAlerts.slice(-4).join(' · ')].filter(Boolean).join(' · '),
-    players: m.players.filter(p => p.account_id !== id).map(p => ({ id: p.account_id, name: (names[p.account_id] || p.account_id) + ' · ' + (hm[p.hero_id] || '') + (p.team === me.team ? ' · ally' : '') + (party[p.account_id] ? ` · party ${party[p.account_id]}` : '') })) });
+    players: m.players.filter(p => p.account_id !== id).map(p => ({ id: p.account_id, name: (names[p.account_id] || p.account_id) + ' · ' + (hm[p.hero_id] || '') + (p.team === me.team ? ' · ally' : '') + (party[p.account_id] ? ` · party ${party[p.account_id]}` : '') + (tips[p.hero_id]?.length && p.team !== me.team ? ` · buy ${tips[p.hero_id].join(', ')}` : '') })) });
 }
 
 // Who queued together: account_id -> party number (groups of 2+), from each player's same-party mates on deadlock-api.
@@ -2523,8 +2549,9 @@ async function dlParties(ids, q) {
   return out;
 }
 // Counter items: what enemies' buyers win more with against your hero than in general (deadlock-api, last 30 days, cached a day).
+const dlSince = () => Math.floor(Date.now() / 1e3) - 30 * 86400;
 const dlCounters = h => fetchC(`dlctr:${h}`, async () => {
-  const since = Math.floor(Date.now() / 1e3) - 30 * 86400, [all, vs] = await Promise.all([get(`${DLA}/analytics/item-stats?min_unix_timestamp=${since}`), get(`${DLA}/analytics/item-stats?enemy_hero_ids=${h}&min_unix_timestamp=${since}`)]);
+  const [all, vs] = await Promise.all([fetchC('dlitall', () => get(`${DLA}/analytics/item-stats?min_unix_timestamp=${dlSince()}`), 86400), get(`${DLA}/analytics/item-stats?enemy_hero_ids=${h}&min_unix_timestamp=${dlSince()}`)]);
   const base = Object.fromEntries(all.map(r => [r.item_id, r.wins / r.matches]));
   return vs.filter(r => r.matches >= 2000 && base[r.item_id]).map(r => [r.item_id, r.wins / r.matches - base[r.item_id]]).filter(x => x[1] >= 0.015).sort((a, b) => b[1] - a[1]).slice(0, 12);
 }, 86400);
@@ -2729,13 +2756,14 @@ document.addEventListener('click', async e => {
       case 'rep-delete': if (!confirm(`Delete ${r.name}? This cannot be undone.`)) return; await api('/replays/delete', r); toast('Deleted'); return loadReps(ctxNow());
       case 'clear-cache': clearCache(); Object.keys(mem).forEach(k => delete mem[k]); return toast('Cache cleared');
       case 'export': {
-        const blob = new Blob([JSON.stringify({ settings: S, crosshairs: JSON.parse(localStorage.getItem('atXhLib') || '[]'), history: Object.fromEntries(Object.keys(GAMES).map(g => [g, hist(g)])),
+        const blob = new Blob([JSON.stringify({ settings: S, crosshairs: JSON.parse(localStorage.getItem('atXhLib') || '[]'), history: Object.fromEntries(Object.keys(GAMES).map(g => [g, hist(g)])), valHistory: Object.fromEntries(valAccs().map(a => [a, hist('valorant', a)])), // every Valorant account, not only the active one
           shops: Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('atShop:')).map(k => [k.slice(7), shopHist(k.slice(7))])), wishlist: wish(), play: playGet() }, null, 2)], { type: 'application/json' });
         const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'all-tracker-backup.json' }); a.click(); return;
       }
       case 'import': {
         const i = Object.assign(document.createElement('input'), { type: 'file', accept: '.json' });
-        i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); if (d.settings) Object.assign(S, d.settings), saveS(); if (d.crosshairs) localStorage.setItem('atXhLib', JSON.stringify(d.crosshairs)); for (const [g, ms] of Object.entries(d.history || {})) if (GAMES[g]) saveHist(g, ms);
+        i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); if (d.settings) Object.assign(S, d.settings), saveS(); if (d.crosshairs) localStorage.setItem('atXhLib', JSON.stringify(d.crosshairs)); for (const [g, ms] of Object.entries(d.history || {})) if (GAMES[g] && Array.isArray(ms)) saveHist(g, ms);
+          for (const [a, ms] of Object.entries(d.valHistory || {})) if (validId(a) && Array.isArray(ms)) { saveHist('valorant', ms, a); if (!valAccs().some(x => same(x, a))) S.valAccs.push(a); } saveS();
           // Shops: merge with what's here, newest first, one entry per timestamp.
           for (const [a, hs] of Object.entries(d.shops || {})) if (Array.isArray(hs)) { const all = [...shopHist(a), ...hs].filter((h, i, x) => h?.t && Array.isArray(h.s) && x.findIndex(y => y.t === h.t) === i).sort((x, y) => y.t - x.t); localStorage.setItem('atShop:' + a.toLowerCase(), JSON.stringify(all.slice(0, 365))); }
           if (Array.isArray(d.wishlist)) localStorage.setItem('atWish', JSON.stringify([...wish(), ...d.wishlist.filter(x => x?.id && !wish().some(w => w.id === x.id))]));
@@ -2788,7 +2816,8 @@ if (isApp) api('/app').then(a => { if (!$('#sideFoot').innerHTML.includes('updat
 if (!location.hash && S.home !== '#/') go(S.home); else route();
 startLoop();
 // Startup splash: leave once the first page is up, at least long enough to finish its intro.
-setTimeout(() => { const b = $('#boot'); b?.classList.add('out'); setTimeout(() => b?.remove(), 600); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 1300);
+const warm = Object.keys(localStorage).some(k => k.startsWith('c:prof:')); // returning user: the first page paints from cache at once
+setTimeout(() => { const b = $('#boot'); b?.classList.add('out'); setTimeout(() => b?.remove(), 600); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : warm ? 300 : 1300);
 setInterval(dlLive, 30000); // also while hidden: the game is usually in front
 setTimeout(dlLive, 5000); // after the first page's calls
 if (isApp && S.autoUpdate) setTimeout(() => updateCheck(true), 3000);

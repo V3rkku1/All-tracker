@@ -281,6 +281,7 @@ const P = {
       const acc = await get(`${HEN}/v1/account/${n}/${t}`, h).then(r => r.data).catch(async e => {
         // Renamed since we last saw it: find the new name by PUUID, move the account over, load that.
         // No PUUID stored yet (renamed before this version): it's the one player in a saved match who isn't in its others-list.
+        if (e.message !== 'Not found') throw e; // only a missing name means renamed, not a timeout or rate limit
         const x = !pu && mine && hist('valorant', nt).find(m => m.pl?.length);
         const id = pu || (x && await get(`${HEN}/v2/match/${x.id}`, h).then(r => r.data.players.all_players.find(p => !x.pl.some(([q]) => q === p.puuid))?.puuid).catch(() => null));
         const cur = id && mine && await get(`${HEN}/v1/by-puuid/account/${id}`, h).then(r => r.data).catch(() => null);

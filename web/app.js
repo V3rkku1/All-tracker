@@ -410,9 +410,10 @@ const P = {
       const [hist, prof, rank, hm] = await Promise.all([histGet(), get(`${DLA}/players/steam?account_ids=${id}`).catch(() => []), get(`${DLA}/players/${id}/rank`).catch(() => null), heroMap()]);
       if (!hist.length) throw new Error(`Deadlock: no matches found for account ${id}${prof[0]?.personaname ? ` (${prof[0].personaname})` : ''}. deadlock-api only has matches it has collected, and pulling from Steam is limited to once an hour. Check the Steam ID, then try again after your next match.`);
       const p = prof[0] || {}, m = hist.slice(0, 30);
-      const matches = m.map(x => ({ id: x.match_id, t: x.start_time * 1000, res: x.player_team === x.match_result ? 'W' : 'L', title: hm[x.hero_id] || 'Hero ' + x.hero_id, sub: `${Math.round(x.match_duration_s / 60)} min`,
+      const all = m.map(x => ({ id: x.match_id, t: x.start_time * 1000, res: x.player_team === x.match_result ? 'W' : 'L', title: hm[x.hero_id] || 'Hero ' + x.hero_id, sub: `${Math.round(x.match_duration_s / 60)} min${x.game_mode === 4 ? ' · Street Brawl' : ''}`, mode: x.game_mode,
         k: x.player_kills, d: x.player_deaths, a: x.player_assists, score: (x.net_worth / 1000).toFixed(1) + 'k', stat: f(x.net_worth / (x.match_duration_s / 60)), spm: x.net_worth / (x.match_duration_s / 60), hero: x.hero_id,
         lh: x.last_hits, den: x.denies, lvl: x.hero_level, min: x.match_duration_s / 60 }));
+      const matches = all.filter(x => x.mode !== 4); // Street Brawl: fixed souls and short games, would skew every average
       const heroCount = {}; matches.forEach(x => (heroCount[x.title] = (heroCount[x.title] || 0) + 1));
       const main = Object.entries(heroCount).sort((a, b) => b[1] - a[1])[0];
       return {
@@ -425,23 +426,23 @@ const P = {
           ['Denies per match', sum(matches, x => x.den) / matches.length, '', 0, 30, 1], ['Hero level', sum(matches, x => x.lvl) / matches.length, '', 0, 36, 1],
           ['Kills per match', sum(matches, x => x.k) / matches.length, '', 0, 20, 1], ['Assists per match', sum(matches, x => x.a) / matches.length, '', 0, 30, 1],
           ['Deaths per match', sum(matches, x => x.d) / matches.length, '', 15, 2, 1], ['Match length', sum(matches, x => x.min) / matches.length, 'min', 60, 20]] },
-        matches, mates: [],
+        matches: all, mates: [],
       };
     },
     async match(id) {
       const [md, hm, im] = await Promise.all([get(`${DLA}/matches/${id}/metadata`), heroMap(), itemMap()]);
-      const mi = md.match_info || md, ids = mi.players.map(p => p.account_id);
+      const mi = md.match_info || md, ids = mi.players.map(p => p.account_id).filter(Boolean); // 0 = private profile
       const [steam, party] = await Promise.all([get(`${DLA}/players/steam?account_ids=${ids.join(',')}`).catch(() => []), dlParties(ids, `min_match_id=${id}&max_match_id=${id}`)]);
       const names = Object.fromEntries(steam.map(p => [p.account_id, p.personaname]));
       const min = mi.duration_s / 60;
       const teams = [0, 1].map(t => ({ name: `Team ${t + 1}`, won: mi.winning_team === t, score: (sum(mi.players.filter(p => p.team === t), p => p.net_worth) / 1000).toFixed(0) + 'k',
-        players: mi.players.filter(p => p.team === t).sort((a, b) => b.net_worth - a.net_worth).map(p => ({ id: String(p.account_id), name: names[p.account_id] || 'Player ' + p.account_id, sub: hm[p.hero_id] || 'Hero ' + p.hero_id, party: party[p.account_id],
+        players: mi.players.filter(p => p.team === t).sort((a, b) => b.net_worth - a.net_worth).map(p => ({ id: String(p.account_id), name: names[p.account_id] || (p.account_id ? 'Player ' + p.account_id : 'Private profile'), sub: hm[p.hero_id] || 'Hero ' + p.hero_id, party: party[p.account_id],
           cols: [p.kills, p.deaths, p.assists, (p.net_worth / 1000).toFixed(1) + 'k', f(p.net_worth / min), p.last_hits, p.level, kfmt(p.stats?.at(-1)?.player_damage), kfmt(p.stats?.at(-1)?.player_healing)] })) }));
       const nm = p => names[p.account_id] || hm[p.hero_id] || 'Player ' + p.account_id, mine = myId('deadlock') && id3(myId('deadlock'));
       const who = mi.players.find(p => String(p.account_id) === mine) || [...mi.players].sort((a, b) => b.net_worth - a.net_worth)[0];
-      return { title: `Match ${id}`, sub: `${date(mi.start_time * 1000)} · ${Math.round(min)} min`, teams, cols: ['K', 'D', 'A', 'Souls', 'SPM', 'LH', 'Lvl', 'Dmg', 'Heal'],
+      return { title: `Match ${id}`, sub: `${date(mi.start_time * 1000)} · ${Math.round(min)} min${mi.game_mode === 4 ? ' · Street Brawl' : ''}`, teams, cols: ['K', 'D', 'A', 'Souls', 'SPM', 'LH', 'Lvl', 'Dmg', 'Heal'],
         souls: { dur: mi.duration_s, lines: mi.players.map(p => ({ n: [nm(p), hm[p.hero_id]].filter(Boolean).join(' · '), t: p.team, me: p === who, pts: [[0, 0], ...(p.stats || []).map(s => [s.time_stamp_s, s.net_worth])] })) },
-        build: { who: [nm(who), hm[who.hero_id]].filter(Boolean).join(' · '), hero: who.hero_id, known: Object.keys(im).length > 0, items: (who.items || []).filter(i => im[i.item_id]).map(i => [i.game_time_s, im[i.item_id].n, i.sold_time_s, im[i.item_id].s, i.item_id]) },
+        build: { brawl: mi.game_mode === 4, who: [nm(who), hm[who.hero_id]].filter(Boolean).join(' · '), hero: who.hero_id, known: Object.keys(im).length > 0, items: (who.items || []).filter(i => im[i.item_id]).map(i => [i.game_time_s, im[i.item_id].n, i.sold_time_s, im[i.item_id].s, i.item_id]) },
         link: { name: 'Statlocker', url: `https://statlocker.gg/match/${id}` }, replay: { game: 'deadlock', id } };
     },
   },
@@ -744,10 +745,10 @@ function matchPage(ctx, g, rawId) {
         ${d.link ? `<a class="btn" href="${esc(d.link.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(d.link.name)}</a>` : ''}</div>
       ${d.teams.map(t => `<div class="sec"><span class="label">${esc(t.name)} <span class="${t.won ? 'w' : 'l'}" style="margin-left:8px">${t.won ? 'WIN' : 'LOSS'}</span></span><span class="mono" style="font-size:18px">${esc(t.score ?? '')}</span></div>
         <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Player</th>${d.cols.map(c => `<th class="r">${esc(c)}</th>`).join('')}<th></th></tr></thead><tbody>
-        ${t.players.map(p => { const isMe = p.id.toLowerCase() === mine || p.id === mine3; return `<tr class="click${isMe ? ' me' : ''}" data-href="#/p/${g}/${encodeURIComponent(p.id)}" title="Look up ${esc(p.name)}"${p.puuid ? ` data-puuid="${esc(p.puuid)}"` : ''}${p.sid64 ? ` data-sid64="${esc(p.sid64)}"` : ''}>
+        ${t.players.map(p => { const isMe = p.id.toLowerCase() === mine || p.id === mine3; return `<tr class="${p.id === '0' ? '' : 'click'}${isMe ? ' me' : ''}"${p.id === '0' ? '' : ` data-href="#/p/${g}/${encodeURIComponent(p.id)}" title="Look up ${esc(p.name)}"`}${p.puuid ? ` data-puuid="${esc(p.puuid)}"` : ''}${p.sid64 ? ` data-sid64="${esc(p.sid64)}"` : ''}>
           <td class="main">${p.icon ? `<img class="pav" src="${esc(p.icon)}" alt="">` : g === 'valorant' ? '' : `<span class="pav" data-sid="${esc(p.id)}" data-k="av"></span>`}${p.party ? `<span class="party p${p.party % 4}" title="Party ${p.party}">${p.party}</span>` : ''}${esc(p.name)}<span data-sid="${esc(p.id)}" data-k="vac"></span>${p.sub ? ` <span class="dim">· ${esc(p.sub)}</span>` : ''}${isMe ? ' <span class="tag">you</span>' : ''}</td>${p.cols.map((c, i) => `<td class="r mono" data-c="${esc(d.cols[i])}">${c?.h ?? esc(c)}</td>`).join('')}<td class="r dim">${icon('search').replace('<svg', '<svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:1.6"')}</td></tr>`; }).join('')}
         </tbody></table></div>`).join('')}${roundsView(d.rounds)}${soulsView(d.souls)}${buildView(d.build)}`;
-    steamFill(g); if (g === 'valorant') valRanks(d.region); if (g === 'cs2') leetRanks(); if (d.build?.known) dlTiming(d.build.hero);
+    steamFill(g); if (g === 'valorant') valRanks(d.region); if (g === 'cs2') leetRanks(); if (d.build?.known && !d.build.brawl) dlTiming(d.build.hero); // Brawl buy times don't compare to normal games
     lastMatch = { g, d: matchCard(d, mine, mine3) };
   });
 }
@@ -1314,7 +1315,7 @@ function overview(ctx) {
       d.matches.slice(0, 5).forEach(m => recent.push({ ...m, g }));
       cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/${g}"><div class="top"><span class="label" style="color:${GAMES[g].c}">${GAMES[g].name}</span>${live[g] ? '<span class="live-h">live</span>' : `<span class="dim mono" style="font-size:11px">${l20[0] ? ago(l20[0].t) : ''}</span>`}</div>
         <div><div class="rank">${g === 'valorant' ? rankImg(d.rank) : ''}${esc(d.rank)}</div><div class="mono dim" style="font-size:12px">${esc(d.name)}</div></div>
-        <div class="nums"><div><span class="k">K/D</span><b>${l20.length ? kd(sum(l20, m => m.k), sum(l20, m => m.d)) : '—'}</b></div><div><span class="k">Win</span><b>${l20.length ? f(l20.filter(m => m.res === 'W').length / l20.length * 100) + '%' : '—'}</b></div><div><span class="k">${statLabel[g]}</span><b>${esc(l20[0]?.stat ?? '—')}</b></div></div>
+        <div class="nums"><div><span class="k">K/D</span><b>${l20.length ? kd(sum(l20, m => m.k), sum(l20, m => m.d)) : '—'}</b></div><div><span class="k">Win</span><b>${l20.length ? f(l20.filter(m => m.res === 'W').length / l20.length * 100) + '%' : '—'}</b></div><div><span class="k" title="your last match">Last ${statLabel[g]}</span><b>${esc(l20[0]?.stat ?? '—')}</b></div></div>
         ${g === 'valorant' && valAccs().length > 1 ? `<div class="accrow">${valAccs().filter(n => n !== S.valName).map(n => `<span data-vacc="${esc(n)}" title="${esc(n)}">${esc(accLabel(n))} <b>…</b></span>`).join('')}</div>` : ''}
         ${formStrip(d.matches)}</a>`);
       const rr = g === 'valorant' && d.rr ? sum(d.rr.filter(x => x.t >= since), x => x.d) : null;
@@ -2544,7 +2545,7 @@ async function dlLive() {
       ...(lob?.length ? { players: lob } : {}) });
   }
   const me = m.players.find(p => p.account_id === id), hm = await heroMap();
-  const names = Object.fromEntries((await fetchC(`dlnames:${m.match_id}`, () => get(`${DLA}/players/steam?account_ids=${m.players.map(p => p.account_id).join(',')}`), 3600, false).catch(() => [])).map(p => [p.account_id, p.personaname]));
+  const names = Object.fromEntries((await fetchC(`dlnames:${m.match_id}`, () => get(`${DLA}/players/steam?account_ids=${m.players.map(p => p.account_id).filter(Boolean).join(',')}`), 3600, false).catch(() => [])).map(p => [p.account_id, p.personaname]));
   // Live: the match isn't ingested yet, so mark players who partied together 2+ times in the last 30 days.
   const party = await fetchC(`dlpty:${m.match_id}`, () => dlParties(m.players.map(p => p.account_id), `min_unix_timestamp=${Math.floor(Date.now() / 1e3) - 30 * 86400}&min_matches_played=2`), 3600, false).catch(() => ({}));
   // Per enemy hero: the 2 items that win most against it (same daily-cached data as counter alerts).
@@ -2567,7 +2568,7 @@ const dlLobby = (mid, me) => {
       e.addEventListener('end', end); e.addEventListener('error', end); setTimeout(end, 45000); // relay can take a while to start broadcasting
     }).then(async ps => {
       if (!ps.length) { dlLob.id = 0; return null; } // stream not up yet: retry next poll
-      const [hm, steam] = await Promise.all([heroMap(), get(`${DLA}/players/steam?account_ids=${ps.map(p => p.id).join(',')}`).catch(() => [])]);
+      const [hm, steam] = await Promise.all([heroMap(), get(`${DLA}/players/steam?account_ids=${ps.map(p => p.id).filter(Boolean).join(',')}`).catch(() => [])]);
       const nm = Object.fromEntries(steam.map(p => [p.account_id, p.personaname])), myTeam = ps.find(p => p.id === me)?.team;
       return ps.filter(p => p.id !== me).map(p => ({ id: p.id, name: `${nm[p.id] || p.id} · ${hm[p.hero] || ''}${p.team === myTeam ? ' · ally' : ''}` }));
     }) };
@@ -2577,6 +2578,7 @@ const dlLobby = (mid, me) => {
 // Who queued together: account_id -> party number (groups of 2+), from each player's same-party mates on deadlock-api.
 // q narrows the mates: one match id (exact, lags until the match is ingested) or a time window (recent premades, for live).
 async function dlParties(ids, q) {
+  ids = ids.filter(Boolean); // 0 = private profile: no stats to ask for
   const pairs = await Promise.all(ids.map(a => get(`${DLA}/players/${a}/mate-stats?same_party=true&${q}`).then(ms => ms.filter(m => ids.includes(m.mate_id)).map(m => [a, m.mate_id])).catch(() => [])));
   const up = {}, root = x => (up[x] ?? x) === x ? x : (up[x] = root(up[x])), groups = {}, out = {};
   pairs.flat().forEach(([a, b]) => (up[root(a)] = root(b))); // links count one way too: the other player's stats may lag

@@ -347,12 +347,12 @@ const P = {
       const reg = acc.region || S.valRegion;
       const [mmr, ms, hist] = await Promise.all([get(`${HEN}/v2/mmr/${reg}/${n}/${t}`, h).catch(() => ({})), get(`${HEN}/v3/matches/${reg}/${n}/${t}?size=10&mode=competitive`, h), get(`${HEN}/v1/mmr-history/${reg}/${n}/${t}`, h).catch(() => ({}))]);
       // Deathmatch-style modes have one "round", which wrecks ACS/ADR/win rate: keep round-based matches, topping up from all modes if competitive is thin.
-      const roundBased = g => g.metadata.rounds_played > 1 && g.teams?.red;
-      if ((ms.data || []).length < 5) {
-        const all = await get(`${HEN}/v3/matches/${reg}/${n}/${t}?size=10`, h).catch(() => ({ data: [] })), seen = new Set((ms.data || []).map(g => g.metadata.matchid));
-        ms.data = [...(ms.data || []), ...(all.data || []).filter(g => !seen.has(g.metadata.matchid))].sort((a, b) => b.metadata.game_start - a.metadata.game_start);
-      }
+      const roundBased = g => g?.metadata?.rounds_played > 1 && g.teams?.red && g.players?.all_players; // HenrikDev sometimes sends half-empty matches (metadata: null)
       ms.data = (ms.data || []).filter(roundBased);
+      if (ms.data.length < 5) {
+        const all = await get(`${HEN}/v3/matches/${reg}/${n}/${t}?size=10`, h).catch(() => ({ data: [] })), seen = new Set(ms.data.map(g => g.metadata.matchid));
+        ms.data = [...ms.data, ...(all.data || []).filter(g => roundBased(g) && !seen.has(g.metadata.matchid))].sort((a, b) => b.metadata.game_start - a.metadata.game_start);
+      }
       const me = nt.toLowerCase(), names = {}, rrBy = Object.fromEntries((hist.data || []).filter(x => x.match_id).map(x => [x.match_id, x.mmr_change_to_last_game]));
       const matches = (ms.data || []).map(g => {
         cset('valmatch:' + g.metadata.matchid, g, false);
@@ -382,6 +382,7 @@ const P = {
     },
     async match(id) {
       const g = cget('valmatch:' + id)?.data || (await get(`${HEN}/v2/match/${id}`, { Authorization: key('valorant') })).data;
+      if (!g?.metadata || !g.players?.all_players) throw new Error('HenrikDev has no details for this match yet. Try again later.');
       const r = g.metadata.rounds_played || 1;
       // Premade groups: party ids shared by 2+ players get a number.
       const pc = {}; g.players.all_players.forEach(p => (pc[p.party_id] = (pc[p.party_id] || 0) + 1));

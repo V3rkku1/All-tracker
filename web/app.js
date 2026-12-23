@@ -2533,10 +2533,14 @@ async function dlLive() {
   dlStart ||= Date.now();
   const mins = t => Math.max(0, Math.round((Date.now() / 1e3 - t) / 60)) + ' min';
   if (!m) { // not in the watch tab's top 200: no live feed exists, so show your own numbers from the saved profile
+    // Test: match ID from Deadlock's console.log (-condebug), then players and heroes from deadlock-api's spectator stream.
+    const lg = isApp ? await api('/deadlock/log').catch(() => null) : null, lob = lg?.id ? await dlLobby(lg.id, id) : null;
+    const how = !isApp ? '' : !lg?.found ? 'Live players outside the top 200 (test): add -condebug to Deadlock launch options in Steam.' : !lg.id ? 'console.log found, no match ID in it yet.' : `Match ${lg.id} from console.log${lob?.length ? '' : ' · waiting for spectator stream'}`;
     const pd = cget(`prof:deadlock:${myId('deadlock')}`)?.data, ms = pd?.matches || [], td = ms.filter(x => x.t >= sessionStart()), w = td.filter(x => x.res === 'W').length;
     return setLive('deadlock', { tag: 'In game', title: pd?.rank && pd.rank !== '—' ? `Deadlock · main ${pd.rank}` : 'Deadlock', big: mins(dlStart / 1e3), sub: 'playing · players and heroes show only for top-200 watch-tab matches',
       note: pd ? [`Rank ${dlBadge(pd.badge)}`, td.length ? `Today ${w}W ${td.length - w}L · ${kd(sum(td, x => x.k), sum(td, x => x.d))} K/D` : 'No games today yet', ms.length && `Last ${Math.min(5, ms.length)}: ${ms.slice(0, 5).map(x => x.res).join(' ')}`,
-        ms[0] && `Last match: ${ms[0].title} ${ms[0].k}/${ms[0].d}/${ms[0].a} ${ms[0].res === 'W' ? 'win' : 'loss'}`].filter(Boolean).join(' · ') : 'Add your Steam ID in settings to see your rank and today\'s games here.' });
+        ms[0] && `Last match: ${ms[0].title} ${ms[0].k}/${ms[0].d}/${ms[0].a} ${ms[0].res === 'W' ? 'win' : 'loss'}`, how].filter(Boolean).join(' · ') : ['Add your Steam ID in settings to see your rank and today\'s games here.', how].filter(Boolean).join(' · '),
+      ...(lob?.length ? { players: lob } : {}) });
   }
   const me = m.players.find(p => p.account_id === id), hm = await heroMap();
   const names = Object.fromEntries((await fetchC(`dlnames:${m.match_id}`, () => get(`${DLA}/players/steam?account_ids=${m.players.map(p => p.account_id).join(',')}`), 3600, false).catch(() => [])).map(p => [p.account_id, p.personaname]));
@@ -2551,6 +2555,24 @@ async function dlLive() {
     players: m.players.filter(p => p.account_id !== id).map(p => ({ id: p.account_id, name: (names[p.account_id] || p.account_id) + ' · ' + (hm[p.hero_id] || '') + (p.team === me.team ? ' · ally' : '') + (party[p.account_id] ? ` · party ${party[p.account_id]}` : '') + (tips[p.hero_id]?.length && p.team !== me.team ? ` · buy ${tips[p.hero_id].join(', ')}` : '') })) });
 }
 
+// Players and heroes of any match by ID: deadlock-api spectates it and streams the player controllers (cached per match).
+let dlLob = { id: 0, p: null };
+const dlLobby = (mid, me) => {
+  if (dlLob.id !== mid) {
+    dlLob = { id: mid, p: new Promise(done => {
+      const rows = {}, e = new EventSource(`${DLA}/matches/demo/live/query?match_id=${mid}&query=${encodeURIComponent('SELECT entity_index, "m_steamID", "m_iTeamNum", "m_PlayerDataGlobal__m_nHeroID" AS hero FROM CCitadelPlayerController WHERE "m_steamID" > 0 LIMIT 12')}`);
+      e.onmessage = m => { const r = JSON.parse(m.data), sid = m.data.match(/"m_steamID":(\d+)/)?.[1]; if (sid) rows[r.entity_index] = { id: Number(BigInt(sid) - 76561197960265728n), team: r.m_iTeamNum, hero: r.hero }; };
+      const end = () => { e.close(); done(Object.values(rows)); };
+      e.addEventListener('end', end); e.addEventListener('error', end); setTimeout(end, 45000); // relay can take a while to start broadcasting
+    }).then(async ps => {
+      if (!ps.length) { dlLob.id = 0; return null; } // stream not up yet: retry next poll
+      const [hm, steam] = await Promise.all([heroMap(), get(`${DLA}/players/steam?account_ids=${ps.map(p => p.id).join(',')}`).catch(() => [])]);
+      const nm = Object.fromEntries(steam.map(p => [p.account_id, p.personaname])), myTeam = ps.find(p => p.id === me)?.team;
+      return ps.filter(p => p.id !== me).map(p => ({ id: p.id, name: `${nm[p.id] || p.id} · ${hm[p.hero] || ''}${p.team === myTeam ? ' · ally' : ''}` }));
+    }) };
+  }
+  return dlLob.p;
+};
 // Who queued together: account_id -> party number (groups of 2+), from each player's same-party mates on deadlock-api.
 // q narrows the mates: one match id (exact, lags until the match is ingested) or a time window (recent premades, for live).
 async function dlParties(ids, q) {

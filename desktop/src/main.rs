@@ -94,6 +94,27 @@ fn deadlock_running() -> bool {
     false
 }
 
+/// Deadlock's console.log (written with the -condebug launch option): the newest match ID on a line mentioning a match.
+/// shortcut: guesses the ID as an 8-11 digit number on a "match" line; tighten once the real log format is known.
+fn deadlock_log() -> serde_json::Value {
+    let log = cs2::game_dirs("steamapps/common/Deadlock/game/citadel").into_iter().map(|d| d.join("console.log")).find(|p| p.is_file());
+    let Some(log) = log else { return serde_json::json!({ "found": false }) };
+    let text = std::fs::read(&log).map(|b| String::from_utf8_lossy(&b[b.len().saturating_sub(512 * 1024)..]).into_owned()).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().filter(|l| l.to_ascii_lowercase().contains("match")).collect();
+    serde_json::json!({ "found": true, "id": lines.iter().rev().find_map(|l| match_id(l)) })
+}
+
+fn match_id(line: &str) -> Option<u64> {
+    line.split(|c: char| !c.is_ascii_digit()).find(|d| (8..=11).contains(&d.len())).and_then(|d| d.parse().ok())
+}
+
+#[test]
+fn finds_match_id() {
+    assert_eq!(match_id("[Client] Joining match 159729173 on server"), Some(159729173));
+    assert_eq!(match_id("match_id=159729173,"), Some(159729173));
+    assert_eq!(match_id("match 12:01:02"), None);
+}
+
 fn api(path: &str, body: &str) -> Resp {
     let done = |r: Result<(), String>| r.map_or_else(|e| text(e, 400), |_| text("ok", 200));
     match path {
@@ -101,6 +122,7 @@ fn api(path: &str, body: &str) -> Resp {
         "/api/replays" => json(replays::list()),
         "/api/replays/download" => done(replays::download(body).map_err(String::from)),
         "/api/media" => done(media::set(body == r#""pause""#)),
+        "/api/deadlock/log" => json(deadlock_log()),
         "/api/deadlock/running" => json(serde_json::json!(deadlock_running())),
         "/api/autostart" => done(toast::autostart(body).map_err(String::from)),
         "/api/discord" => done(discord::set(body).map_err(String::from)),

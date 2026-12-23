@@ -34,7 +34,8 @@ impl Client {
         let mut c = Client { lock, auth, puuid: String::new(), riot_id: String::new(), region: String::new(), shard: String::new(), version: String::new() };
         let s = c.get(local, "/chat/v1/session")?;
         c.puuid = s["puuid"].as_str()?.to_string();
-        if let (Some(n), Some(t)) = (s["game_name"].as_str(), s["game_tag"].as_str()) { c.riot_id = format!("{n}#{t}"); }
+        // Mid sign-in the client reports empty names: no Riot ID then, never a bare "#".
+        if let (Some(n), Some(t)) = (s["game_name"].as_str().filter(|n| !n.is_empty()), s["game_tag"].as_str().filter(|t| !t.is_empty())) { c.riot_id = format!("{n}#{t}"); }
         // Region from Valorant's launch args (-ares-deployment=eu); missing until Valorant itself starts.
         if let Some(s) = c.get(local, "/product-session/v1/external-sessions").and_then(|v| v.as_object()?.values().find(|s| s["productId"] == "valorant").cloned()) {
             c.version = s["version"].as_str().unwrap_or("").to_string();
@@ -255,7 +256,7 @@ fn web_session(region: &str) -> Result<(Client, String, String), &'static str> {
     let reg = geo["affinities"]["live"].as_str().unwrap_or(region).to_string();
     if !["eu", "na", "ap", "kr", "latam", "br"].contains(&reg.as_str()) { return Err("Pick your Valorant region in Settings"); }
     let v: Value = web.get("https://valorant-api.com/v1/version").call().ok().and_then(|mut r| r.body_mut().read_json().ok()).unwrap_or_default();
-    let riot_id = match (me["acct"]["game_name"].as_str(), me["acct"]["tag_line"].as_str()) { (Some(n), Some(t)) => format!("{n}#{t}"), _ => String::new() };
+    let riot_id = match (me["acct"]["game_name"].as_str(), me["acct"]["tag_line"].as_str()) { (Some(n), Some(t)) if !n.is_empty() && !t.is_empty() => format!("{n}#{t}"), _ => String::new() };
     let c = Client { lock: Default::default(), auth: String::new(), puuid: me["sub"].as_str().ok_or("Riot gave no account info: try again")?.into(), riot_id,
         shard: match reg.as_str() { "latam" | "br" => "na".into(), r => r.into() }, region: reg, version: v["data"]["riotClientVersion"].as_str().unwrap_or("").into() };
     Ok((c, access, ent))

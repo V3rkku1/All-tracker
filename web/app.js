@@ -112,8 +112,13 @@ async function valCheckGone() {
   if (r.some(([, v]) => v != null) && location.hash.startsWith('#/valorant')) route(true);
 }
 setTimeout(valCheckGone, 15000);
-const valAccs = () => [...new Map([...S.valAccs, S.valName].filter(n => n?.includes('#')).map(n => [n.toLowerCase(), n])).values()];
+const validId = n => /^[^#]+#[^#]+$/.test((n || '').trim()); // name#tag, both parts present
+const valAccs = () => [...new Map([...S.valAccs, S.valName].filter(validId).map(n => [n.toLowerCase(), n])).values()];
 if (APP.steam) { S.cs2Id ||= APP.steam; S.dlId ||= APP.steam; }
+// Clean up a bare "#" saved by older versions while the Riot Client was signing in.
+for (const k of Object.keys(localStorage)) if (/^at(Shop|Owned|Items|Night):#?$|^atHist:valorant:#$/.test(k)) localStorage.removeItem(k);
+if (!validId(S.valName) && S.valName) S.valName = valAccs()[0] || '';
+S.valAccs = S.valAccs.filter(validId); for (const k in S.valIds) if (!validId(S.valIds[k])) delete S.valIds[k];
 S.valAccs = valAccs(); saveS();
 const henCalls = []; let henCool = 0; // HenrikDev call times (last hour) and back-off end after a 429
 async function get(url, headers) {
@@ -1721,6 +1726,7 @@ const moneyFmt = (cfg, rates) => v => { if (!v) return ''; const local = v * cfg
 const shopHist = acc => JSON.parse(localStorage.getItem('atShop:' + acc.toLowerCase()) || '[]');
 // Saves the shop when its offers differ from the last one kept. Returns the history and today's [skin, price] offers.
 const saveShop = d => {
+  if (!validId(d.account)) return { hist: [], offers: [] };
   if (d.puuid && d.account) { const old = S.valIds[d.puuid]; if (old && !same(old, d.account)) valRename(old, d.account); if (S.valIds[d.puuid] !== d.account) { S.valIds[d.puuid] = d.account; saveS(); } }
   const offers = (d.skins?.SingleItemStoreOffers || []).map(o => [o.Rewards?.[0]?.ItemID || o.OfferID, o.Cost?.[VP]]), hist = shopHist(d.account), ids = offers.map(o => o[0]);
   if (ids.length && hist[0]?.s.join() !== ids.join()) {
@@ -1869,7 +1875,7 @@ async function shopPage(ctx, pick, sub = '') {
   if (!d.err) keepExtra(d);
   // Accounts: tracked ones plus any with a saved shop. Only the one signed in to the Riot Client has a live shop.
   if (!d.err) saveShop(d); // links the signed-in account's PUUID first, which renames it here if its Riot ID changed
-  const saved = Object.keys(localStorage).filter(k => k.startsWith('atShop:')).map(k => k.slice(7));
+  const saved = Object.keys(localStorage).filter(k => k.startsWith('atShop:')).map(k => k.slice(7)).filter(validId);
   const accs = [...new Map([...valAccs(), d.account].filter(Boolean).map(n => [n.toLowerCase(), n])).values()];
   saved.forEach(k => accs.some(n => n.toLowerCase() === k) || accs.push(k));
   // Names that no longer exist on Riot (renamed before the app knew the account): move them over, or offer a merge.
@@ -2439,6 +2445,7 @@ const shopSave = name => { const day = name + new Date().toISOString().slice(0, 
 // Riot Client closed: the app's own Riot sign-in does the daily shop save instead.
 if (isApp) { const webShop = () => !riotOn() && api('/riot/web').then(r => r.signed && shopSave('web')).catch(() => {}); setTimeout(webShop, 2e4); setInterval(webShop, 6e5); }
 window.valMe = (name, region, puuid) => {
+  if (!validId(name)) name = ''; // signing in: the client has no Riot ID yet
   if (puuid && name?.includes('#')) { const old = S.valIds[puuid]; if (old && !same(old, name)) { valRename(old, name); route(true); } if (S.valIds[puuid] !== name) { S.valIds[puuid] = name; saveS(); } }
   // Signed in to the Riot Client is enough: save today's shop (resets 00:00 UTC), retrying at most every 10 min.
   if (region && region !== S.valRegion) { S.valRegion = region; saveS(); } // the running game knows the real region

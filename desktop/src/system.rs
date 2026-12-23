@@ -40,7 +40,7 @@ fn copy_set(from: &Path, to: &Path) -> std::io::Result<()> {
 /// Riot IDs with a saved login.
 pub fn riot_accounts() -> Vec<String> {
     let Some(d) = local(r"AllTracker\riot") else { return vec![] };
-    let mut v: Vec<String> = fs::read_dir(d).into_iter().flatten().flatten().filter_map(|e| unhex(e.file_name().to_str()?)).collect();
+    let mut v: Vec<String> = fs::read_dir(d).into_iter().flatten().flatten().filter_map(|e| unhex(e.file_name().to_str()?)).filter(|id| id.split_once('#').is_some_and(|(n, t)| !n.is_empty() && !t.is_empty())).collect();
     v.sort_by_key(|s| s.to_lowercase());
     v
 }

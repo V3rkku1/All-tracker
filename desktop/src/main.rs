@@ -28,6 +28,7 @@ const OPEN: &str = "\0open:";
 const CLOSE: &str = "\0close";
 const LOGIN: &str = "\0riotlogin"; // open Riot's sign-in page (shop without the Riot Client)
 const LOGIN_DONE: &str = "\0riotdone";
+const READY: &str = "\0ready"; // page painted: show the window (no white flash on start)
 const SHOW: &str = "\0show"; // tray click, or the app started again while hidden in the tray
 const QUIT: &str = "\0quit";
 const SITE_BAR: f64 = 44.0;
@@ -222,7 +223,7 @@ fn main() {
     let tray = std::env::args().any(|a| a == "--tray");
     let window = WindowBuilder::new()
         .with_title("All Tracker")
-        .with_visible(!tray)
+        .with_visible(false) // shown on READY, or never when started in the tray
         .with_theme(Some(tao::window::Theme::Dark))
         .with_inner_size(tao::dpi::LogicalSize::new(1240.0, 800.0))
         .with_min_inner_size(tao::dpi::LogicalSize::new(900.0, 600.0))
@@ -238,6 +239,12 @@ fn main() {
         wry::NewWindowResponse::Deny
     };
     let builder = WebViewBuilder::new().with_url(format!("http://{ADDR}/")).with_background_color((0, 0, 0, 255)).with_initialization_script(if tray { "window.trayed=true" } else { "" }).with_new_window_req_handler(open.clone());
+    let builder = {
+        let rp = event_loop.create_proxy();
+        let fallback = event_loop.create_proxy();
+        std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(3)); let _ = fallback.send_event(READY.into()); }); // page never loads: show anyway
+        builder.with_on_page_load_handler(move |e, _| if let wry::PageLoadEvent::Finished = e { let _ = rp.send_event(READY.into()); })
+    };
     #[cfg(windows)]
     let builder = {
         use tao::platform::windows::{IconExtWindows, WindowExtWindows};
@@ -285,6 +292,7 @@ fn main() {
             .with_icon(tray_icon::Icon::from_resource(1, None).expect("icon.ico resource")).build().ok()
     };
 
+    let mut shown = false;
     event_loop.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         match event {
@@ -318,7 +326,9 @@ fn main() {
                 }
                 let _ = webview.evaluate_script("window.siteBar&&siteBar(null)");
             }
+            Event::UserEvent(e) if e == READY => if !tray && !shown { shown = true; window.set_visible(true); window.set_focus(); },
             Event::UserEvent(e) if e == SHOW => {
+                shown = true;
                 let _ = webview.evaluate_script("window.trayed=false");
                 window.set_visible(true);
                 window.set_minimized(false);

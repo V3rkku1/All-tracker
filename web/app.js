@@ -2532,7 +2532,12 @@ async function dlLive() {
   if (!dlWasIn) return (dlStart = 0, setLive('deadlock'));
   dlStart ||= Date.now();
   const mins = t => Math.max(0, Math.round((Date.now() / 1e3 - t) / 60)) + ' min';
-  if (!m) return setLive('deadlock', { tag: 'In game', title: 'Deadlock', big: mins(dlStart / 1e3), sub: 'playing · your match shows in stats when it ends', note: 'Heroes, players and counter-item alerts work only for the top 200 matches in the in-game watch tab: deadlock-api has no live data for other matches.' });
+  if (!m) { // not in the watch tab's top 200: no live feed exists, so show your own numbers from the saved profile
+    const pd = cget(`prof:deadlock:${myId('deadlock')}`)?.data, ms = pd?.matches || [], td = ms.filter(x => x.t >= sessionStart()), w = td.filter(x => x.res === 'W').length;
+    return setLive('deadlock', { tag: 'In game', title: pd?.rank && pd.rank !== '—' ? `Deadlock · main ${pd.rank}` : 'Deadlock', big: mins(dlStart / 1e3), sub: 'playing · players and heroes show only for top-200 watch-tab matches',
+      note: pd ? [`Rank ${dlBadge(pd.badge)}`, td.length ? `Today ${w}W ${td.length - w}L · ${kd(sum(td, x => x.k), sum(td, x => x.d))} K/D` : 'No games today yet', ms.length && `Last ${Math.min(5, ms.length)}: ${ms.slice(0, 5).map(x => x.res).join(' ')}`,
+        ms[0] && `Last match: ${ms[0].title} ${ms[0].k}/${ms[0].d}/${ms[0].a} ${ms[0].res === 'W' ? 'win' : 'loss'}`].filter(Boolean).join(' · ') : 'Add your Steam ID in settings to see your rank and today\'s games here.' });
+  }
   const me = m.players.find(p => p.account_id === id), hm = await heroMap();
   const names = Object.fromEntries((await fetchC(`dlnames:${m.match_id}`, () => get(`${DLA}/players/steam?account_ids=${m.players.map(p => p.account_id).join(',')}`), 3600, false).catch(() => [])).map(p => [p.account_id, p.personaname]));
   // Live: the match isn't ingested yet, so mark players who partied together 2+ times in the last 30 days.

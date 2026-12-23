@@ -84,10 +84,11 @@ fn deadlock_running() -> bool {
         use std::os::windows::process::CommandExt;
         // CREATE_NO_WINDOW: no console flash from tasklist
         let out = |cmd: &str, args: &[&str]| std::process::Command::new(cmd).args(args).creation_flags(0x0800_0000).output().map(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase()).unwrap_or_default();
-        // Steam's RunningAppID (1422450 = Deadlock) also covers a renamed exe; tasklist covers Steam not updating it.
+        // Steam's RunningAppID (1422450 = Deadlock) also covers a renamed exe; tasklist covers Steam not updating it or a non-Steam launch.
         let app = out("reg", &["query", r"HKCU\Software\Valve\Steam", "/v", "RunningAppID"]);
         let steam = app.split_whitespace().last().and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok()) == Some(1_422_450);
-        return steam || out("tasklist", &["/FI", "IMAGENAME eq deadlock.exe", "/NH"]).contains("deadlock.exe");
+        // Deadlock's exe is game\bin\win64\project8.exe (its Valve codename), not deadlock.exe.
+        return steam || out("tasklist", &["/FI", "IMAGENAME eq project8.exe", "/NH"]).contains("project8.exe");
     }
     #[cfg(not(windows))]
     false

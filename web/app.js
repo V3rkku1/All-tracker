@@ -1680,7 +1680,7 @@ function luPractise(ls, done) {
 const TOOLS = { lineups: ['Lineups', () => lineupTool()], crosshair: ['Crosshair studio', () => crosshairTool()], sens: ['Sensitivity converter', () => sensTool()], music: ['Music auto-pause', () => musicTool()], res: ['Stretched res', () => resTool()], phone: ['Phone view', () => phoneTool()] };
 // Stretched res: per game resolution, applied by display.rs while that game is the window in front.
 const RES_PRE = [[1280, 960, '4:3'], [1440, 1080, '4:3'], [1024, 768, '4:3'], [1280, 1024, '5:4'], [1680, 1050, '16:10'], [1600, 900, '16:9'], [1920, 1080, '16:9']];
-const RES_GAMES = { CS2: 'cs2.exe', Valorant: 'VALORANT-Win64-Shipping.exe', Deadlock: 'deadlock.exe' };
+const RES_GAMES = { CS2: 'cs2.exe', Valorant: 'VALORANT-Win64-Shipping.exe', Deadlock: 'project8.exe' };
 const resSync = () => isApp && api('/res/auto', { on: S.res.on, games: S.res.games.filter(g => g.on) }).catch(() => {});
 if (isApp) resSync();
 let resModes = null;
@@ -2268,7 +2268,7 @@ const liveAt = {}, liveGame = () => Object.keys(live).sort((a, b) => (liveAt[b] 
 const LIVE_HOW = {
   cs2: ['Start a CS2 match', 'Score, round, money, HP and your K/D/A, straight from the game. Needs the PC app running before CS2 starts (it installs a game-state config).'],
   valorant: ['Start Valorant', 'Map, mode and round score, plus every player\'s rank, peak, recent K/D, party and smurf hints from agent select on. Needs the PC app and the Riot Client.'],
-  deadlock: ['Start Deadlock', 'Shows while you play (PC app), with every player and hero when your match is in the top 200 of the watch tab. Checked every 30 seconds. Needs your Steam ID in settings.'],
+  deadlock: ['Start Deadlock', 'Shows while you play (PC app), with every player and hero when your match is in the top 200 of the watch tab. Checked every 30 seconds. Players need your Steam ID in settings.'],
 };
 function livePage() { livePaint(); }
 function livePaint() {
@@ -2523,9 +2523,8 @@ const agentTip = map => {
 // Deadlock live: the PC app sees the game running; deadlock-api adds heroes and players only for the top-200 matches (in-game watch tab).
 let dlWasIn = false, dlStart = 0, dlForce = false;
 async function dlLive() {
-  if (!S.dlId) return;
-  const id = +id3(S.dlId);
-  const [ms, running] = await Promise.all([get(`${DLA}/matches/active?account_ids=${id}`).catch(() => []), isApp ? api('/deadlock/running').catch(() => false) : false]);
+  const id = +id3(S.dlId); // no Steam ID: still shows "In game", without players
+  const [ms, running] = await Promise.all([id ? get(`${DLA}/matches/active?account_ids=${id}`).catch(() => []) : [], isApp ? api('/deadlock/running').catch(() => false) : false]);
   const m = ms.find(m => m.players.some(p => p.account_id === id));
   if (dlWasIn && !running && !m) { dlForce = true; setTimeout(() => refreshAll(true, true), 60000); } // game closed: pull its last match from Steam
   dlWasIn = running || !!m;

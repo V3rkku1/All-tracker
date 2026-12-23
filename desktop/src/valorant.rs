@@ -174,7 +174,7 @@ pub fn account(region: &str) -> Result<Value, &'static str> {
     let pd = format!("https://pd.{}.a.pvp.net", c.shard);
     let contracts = r.call(&format!("{pd}/contracts/v1/contracts/{}", c.puuid), None).ok_or("Riot did not answer: try again")?;
     let loadout = r.call(&format!("{pd}/personalization/v2/players/{}/playerloadout", c.puuid), None).unwrap_or_default();
-    Ok(json!({ "account": c.riot_id, "contracts": contracts, "loadout": loadout }))
+    Ok(json!({ "account": c.riot_id, "puuid": c.puuid, "contracts": contracts, "loadout": loadout }))
 }
 
 pub fn shop(region: &str) -> Result<Value, &'static str> {
@@ -194,7 +194,7 @@ pub fn shop(region: &str) -> Result<Value, &'static str> {
             .unwrap_or_default()
     };
     let items: serde_json::Map<String, Value> = ACC_T.iter().map(|(t, n)| (n.to_string(), ids(t).into())).collect();
-    Ok(json!({ "account": c.riot_id, "skins": s["SkinsPanelLayout"], "night": s["BonusStore"], "bundles": s["FeaturedBundle"]["Bundles"], "wallet": wallet, "prices": prices, "owned": ids(SKIN_T), "items": items }))
+    Ok(json!({ "account": c.riot_id, "puuid": c.puuid, "skins": s["SkinsPanelLayout"], "night": s["BonusStore"], "bundles": s["FeaturedBundle"]["Bundles"], "wallet": wallet, "prices": prices, "owned": ids(SKIN_T), "items": items }))
 }
 
 // ---------- Shop without the Riot Client (opt-in, Settings). Riot's own sign-in page runs in an incognito view in the

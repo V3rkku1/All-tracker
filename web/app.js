@@ -80,12 +80,24 @@ function valRename(from, to) {
   const sw = n => (same(n, from) ? to : n), mv = (a, b) => { const v = localStorage.getItem(a); if (v == null) return; if (localStorage.getItem(b) == null) localStorage.setItem(b, v); localStorage.removeItem(a); };
   const ho = HK('valorant', from), hn = HK('valorant', to);
   try { localStorage.setItem(hn, JSON.stringify({ ...JSON.parse(localStorage.getItem(ho) || '{}'), ...JSON.parse(localStorage.getItem(hn) || '{}') })); localStorage.removeItem(ho); } catch {}
-  mv('atShop:' + from.toLowerCase(), 'atShop:' + to.toLowerCase());
+  for (const k of ['atShop:', 'atOwned:', 'atItems:', 'atNight:']) mv(k + from.toLowerCase(), k + to.toLowerCase());
+  for (const o of [S.vpPrice, S.riotNick]) if (o?.[from.toLowerCase()]) { o[to.toLowerCase()] ??= o[from.toLowerCase()]; delete o[from.toLowerCase()]; }
   if (seen['valorant:' + from.toLowerCase()]) { seen['valorant:' + to.toLowerCase()] ??= seen['valorant:' + from.toLowerCase()]; delete seen['valorant:' + from.toLowerCase()]; localStorage.setItem('atSeen', JSON.stringify(seen)); }
   S.valAccs = S.valAccs.map(sw); S.valName = sw(S.valName);
   for (const k in S.valIds) if (same(S.valIds[k], from)) S.valIds[k] = to;
   saveS(); if (isApp) api('/riot/rename', [from, to]).then(() => riotLoad?.(), () => {});
   toast(`Riot ID changed: ${from} is now ${to}`);
+}
+// After a Riot ID change: the account's current name#tag, '' if the old name is gone but can't be linked, undefined if it still exists.
+// PUUID from earlier sightings, else the one player in a saved match who isn't in its others-list.
+async function valNewName(nt, gone) {
+  const h = { Authorization: key('valorant') }, [n, t] = nt.split('#').map(encodeURIComponent);
+  if (!gone) try { await get(`${HEN}/v1/account/${n}/${t}`, h); return; } catch (e) { if (e.message !== 'Not found') return; }
+  let pu = Object.keys(S.valIds).find(k => same(S.valIds[k], nt));
+  const x = !pu && hist('valorant', nt).find(m => m.pl?.length);
+  if (x) pu = await get(`${HEN}/v2/match/${x.id}`, h).then(r => r.data.players.all_players.find(p => !x.pl.some(([q]) => q === p.puuid))?.puuid).catch(() => null);
+  const cur = pu && await get(`${HEN}/v1/by-puuid/account/${pu}`, h).then(r => r.data).catch(() => null);
+  return cur?.name && !same(`${cur.name}#${cur.tag}`, nt) ? `${cur.name}#${cur.tag}` : '';
 }
 const valAccs = () => [...new Map([...S.valAccs, S.valName].filter(n => n?.includes('#')).map(n => [n.toLowerCase(), n])).values()];
 if (APP.steam) { S.cs2Id ||= APP.steam; S.dlId ||= APP.steam; }
@@ -279,15 +291,11 @@ const P = {
       const [n, t] = nt.split('#').map(encodeURIComponent), h = { Authorization: key('valorant') };
       const pu = Object.keys(S.valIds).find(k => same(S.valIds[k], nt)), mine = valAccs().some(a => same(a, nt));
       const acc = await get(`${HEN}/v1/account/${n}/${t}`, h).then(r => r.data).catch(async e => {
-        // Renamed since we last saw it: find the new name by PUUID, move the account over, load that.
-        // No PUUID stored yet (renamed before this version): it's the one player in a saved match who isn't in its others-list.
-        if (e.message !== 'Not found') throw e; // only a missing name means renamed, not a timeout or rate limit
-        const x = !pu && mine && hist('valorant', nt).find(m => m.pl?.length);
-        const id = pu || (x && await get(`${HEN}/v2/match/${x.id}`, h).then(r => r.data.players.all_players.find(p => !x.pl.some(([q]) => q === p.puuid))?.puuid).catch(() => null));
-        const cur = id && mine && await get(`${HEN}/v1/by-puuid/account/${id}`, h).then(r => r.data).catch(() => null);
-        if (!cur?.name || same(`${cur.name}#${cur.tag}`, nt)) throw e;
-        valRename(nt, `${cur.name}#${cur.tag}`); setTimeout(() => route(true));
-        throw new Error(`Riot ID changed to ${cur.name}#${cur.tag}: reloading`);
+        // Renamed since we last saw it: move the account over to its new name and load that.
+        const to = mine && e.message === 'Not found' && await valNewName(nt, true);
+        if (!to) throw e;
+        valRename(nt, to); setTimeout(() => route(true));
+        throw new Error(`Riot ID changed to ${to}: reloading`);
       });
       if (mine && acc.puuid && S.valIds[acc.puuid] !== nt) { const old = S.valIds[acc.puuid]; S.valIds[acc.puuid] = nt; saveS(); if (old && !same(old, nt) && valAccs().some(a => same(a, old))) valRename(old, nt); }
       const reg = acc.region || S.valRegion;
@@ -1674,6 +1682,7 @@ const moneyFmt = (cfg, rates) => v => { if (!v) return ''; const local = v * cfg
 const shopHist = acc => JSON.parse(localStorage.getItem('atShop:' + acc.toLowerCase()) || '[]');
 // Saves the shop when its offers differ from the last one kept. Returns the history and today's [skin, price] offers.
 const saveShop = d => {
+  if (d.puuid && d.account) { const old = S.valIds[d.puuid]; if (old && !same(old, d.account)) valRename(old, d.account); if (S.valIds[d.puuid] !== d.account) { S.valIds[d.puuid] = d.account; saveS(); } }
   const offers = (d.skins?.SingleItemStoreOffers || []).map(o => [o.Rewards?.[0]?.ItemID || o.OfferID, o.Cost?.[VP]]), hist = shopHist(d.account), ids = offers.map(o => o[0]);
   if (ids.length && hist[0]?.s.join() !== ids.join()) {
     hist.unshift({ t: Date.now(), s: ids, p: offers.map(o => o[1]) }); localStorage.setItem('atShop:' + d.account.toLowerCase(), JSON.stringify(hist.slice(0, 365)));
@@ -1820,9 +1829,15 @@ async function shopPage(ctx, pick, sub = '') {
   if (!ctx.alive()) return;
   if (!d.err) keepExtra(d);
   // Accounts: tracked ones plus any with a saved shop. Only the one signed in to the Riot Client has a live shop.
+  if (!d.err) saveShop(d); // links the signed-in account's PUUID first, which renames it here if its Riot ID changed
   const saved = Object.keys(localStorage).filter(k => k.startsWith('atShop:')).map(k => k.slice(7));
   const accs = [...new Map([...valAccs(), d.account].filter(Boolean).map(n => [n.toLowerCase(), n])).values()];
   saved.forEach(k => accs.some(n => n.toLowerCase() === k) || accs.push(k));
+  // Names that no longer exist on Riot (renamed before the app knew the account): move them over, or offer a merge.
+  const gone = (await Promise.all(accs.filter(n => !same(n, d.account) && key('valorant')).map(n => fetchC('vgone:' + n.toLowerCase(), () => valNewName(n).then(v => v ?? null), 86400).then(v => [n, v]).catch(() => [n, null])))).filter(([, v]) => v != null);
+  for (const [n, to] of gone) if (to) { valRename(n, to); return route(true); }
+  if (!ctx.alive()) return;
+  const mergeTip = gone.length && d.account ? `<div class="panel pad hint" style="margin-bottom:12px">${gone.map(([n]) => `<b>${esc(n)}</b> no longer exists on Riot. Was it renamed to <b>${esc(d.account)}</b>? <button class="btn" data-act="val-merge" data-from="${esc(n)}" data-to="${esc(d.account)}">Merge into ${esc(d.account.split('#')[0])}</button>`).join('<br>')}</div>` : '';
   const acc = pick || d.account || S.valName, live = !d.err && acc.toLowerCase() === d.account?.toLowerCase();
   const cfg = vpCfg(acc), rates = await fx(); vpFmt = moneyFmt(cfg, rates);
   if (!ctx.alive()) return;
@@ -1837,13 +1852,13 @@ async function shopPage(ctx, pick, sub = '') {
   const tabs = accs.length > 1 ? `<div class="seg accs">${accs.map(n => `<button class="${n.toLowerCase() === acc.toLowerCase() ? 'on' : ''}" data-href="#/shop/${encodeURIComponent(n)}${sub && '/' + sub}" title="${esc(n)}">${esc(n.split('#')[0])}${n.toLowerCase() === d.account?.toLowerCase() ? ' · live' : ''}</button>`).join('')}</div>` : '';
   const base = '#/shop/' + encodeURIComponent(acc);
   const views = `<div class="seg" style="margin-bottom:16px">${[['', 'Shop'], ['collection', 'Collection'], ['loadout', 'Loadout'], ['pass', 'Battle pass'], ['prices', 'Price list'], ['stats', 'Stats']].map(([v, t]) => `<button class="${v === sub ? 'on' : ''}" data-href="${base}${v && '/' + v}">${t}</button>`).join('')}</div>`;
-  if (sub === 'loadout' || sub === 'pass') { view().innerHTML = `<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}<div id="vacc"><div class="panel pad"><div class="skel" style="width:30%"></div></div></div>`; return valAccView(ctx, sub, acc, d, m); }
-  if (sub) return (view().innerHTML = `<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}` + { collection: collectionView, prices: priceView, stats: statsView }[sub](acc, m));
+  if (sub === 'loadout' || sub === 'pass') { view().innerHTML = `${mergeTip}<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}<div id="vacc"><div class="panel pad"><div class="skel" style="width:30%"></div></div></div>`; return valAccView(ctx, sub, acc, d, m); }
+  if (sub) return (view().innerHTML = `${mergeTip}<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}` + { collection: collectionView, prices: priceView, stats: statsView }[sub](acc, m));
   if (!live) {
     const hist = shopHist(acc), last = hist[0];
     const why = d.err ? esc(d.err) : `Live shop shows for the account signed in to the Riot Client (${esc(d.account)}). Sign in to ${esc(acc)} there to check it now.`
       + (riotSaved.some(n => n.toLowerCase() === acc.toLowerCase()) ? ` <button class="btn pri" data-act="riot-switch" data-n="${esc(acc)}">Switch Riot Client to ${esc(acc.split('#')[0])}</button>` : '');
-    return (view().innerHTML = `<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}<div class="panel pad hint" style="margin-bottom:12px">${why} <button class="btn" data-href="#/shop/${encodeURIComponent(acc)}">Try again</button></div>` + (last ? `
+    return (view().innerHTML = `${mergeTip}<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}<div class="panel pad hint" style="margin-bottom:12px">${why} <button class="btn" data-href="#/shop/${encodeURIComponent(acc)}">Try again</button></div>` + (last ? `
       <div class="sec" style="margin-top:0"><span class="label">Last saved · ${esc(acc)}</span><span class="dim">${date(last.t)}</span></div>
       <div class="shop">${last.s.map((id, i) => skinCard(m, id, last.p?.[i])).join('')}</div>${nightHtml(acc, m)}${wishPanel(m, hist)}${histTable(m, hist)}` : `<div class="panel empty">No saved shop for ${esc(acc)} yet.</div>${nightHtml(acc, m)}${wishPanel(m, hist)}`));
   }
@@ -1853,7 +1868,7 @@ async function shopPage(ctx, pick, sub = '') {
   // Price line extra: how much VP is missing when the wallet can't cover it.
   const need = p => vp != null && p > vp ? ` · <span class="l">need ${(p - vp).toLocaleString()} more</span>` : '';
   const wallet = d.wallet ? `<div class="wallet">${[[VP, 'VP'], ['e59aa87c-4cbf-517a-5983-6e81511be9b7', 'Radianite'], ['85ca954a-41f2-ce94-9b45-8ca3dd39a00d', 'Kingdom Credits']].map(([k, l]) => `<span><b class="mono">${(d.wallet[k] ?? 0).toLocaleString()}</b> ${l}${k === VP && d.wallet[k] ? ` <span class="dim">≈ ${esc(vpFmt(d.wallet[k]))}</span>` : ''}</span>`).join('')}${priceBtn}</div>` : `<div class="wallet">${priceBtn}</div>`;
-  view().innerHTML = `<div class="shop-top">${tabs}${wallet}</div>${priceForm}${views}
+  view().innerHTML = `${mergeTip}<div class="shop-top">${tabs}${wallet}</div>${priceForm}${views}
     <div class="sec" style="margin-top:0"><span class="label">Today · ${esc(d.account)}</span><span class="dim">${shopLeft(d.skins?.SingleItemOffersRemainingDurationInSeconds)}</span></div>
     <div class="shop">${offers.map(([id, p]) => skinCard(m, id, p, (seen(id) > 1 ? ` · seen ${seen(id)}×` : '') + need(p))).join('') || '<span class="dim">No offers.</span>'}</div>
     <div id="bundles"></div>
@@ -2613,6 +2628,7 @@ document.addEventListener('click', async e => {
       case 'valacc-add': return addValAcc($('#valAdd').value);
       case 'riot-web-in': if (confirm(RW_WARN)) window.ipc?.postMessage('riotlogin'); return;
       case 'riot-web-out': return api('/riot/weblogout').then(() => toast('Signed out: the saved Riot sign-in is deleted'), e => toast(e.message, { bad: true })).then(riotWebPaint);
+      case 'val-merge': if (confirm(`Merge ${b.dataset.from} into ${b.dataset.to}? Its saved shops, matches and settings move over.`)) { valRename(b.dataset.from, b.dataset.to); route(true); } return;
       case 'valacc-del': S.valAccs = valAccs().filter(n => n !== b.dataset.n); if (S.valName === b.dataset.n) S.valName = S.valAccs[0] || ''; saveS(); return route(true);
       case 'gtab': sessionStorage.setItem('atTab:' + b.dataset.g, b.dataset.t); return route(true);
       case 'goal-del': S.goals.splice(+b.dataset.i, 1); saveS(); return route(true);

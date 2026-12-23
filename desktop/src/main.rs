@@ -106,6 +106,7 @@ fn api(path: &str, body: &str) -> Resp {
         "/api/riot/switch" => done(system::riot_switch(body).map_err(String::from)),
         "/api/riot/web" => json(serde_json::json!({ "signed": valorant::web_signed_in() })),
         "/api/riot/weblogout" => done(valorant::web_logout().map_err(String::from)),
+        "/api/riot/rename" => done(system::riot_rename(body).map_err(String::from)),
         "/api/riot/forget" => done(system::riot_forget(body).map_err(String::from)),
         "/api/phone" => phone::set(body).map_or_else(|e| text(e, 400), json),
         "/api/valaccount" => valorant::account(&serde_json::from_str::<String>(body).unwrap_or_default()).map_or_else(|e| text(e, 400), json),

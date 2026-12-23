@@ -81,6 +81,16 @@ pub fn riot_switch(body: &str) -> Result<(), &'static str> {
     spawn(Command::new(riot_exe()?))
 }
 
+/// Riot ID changed: move the saved login to the new name (a fresher save under the new name wins).
+pub fn riot_rename(body: &str) -> Result<(), &'static str> {
+    let (from, to): (String, String) = serde_json::from_str(body).map_err(|_| "bad account")?;
+    let d = local(r"AllTracker\riot").ok_or("no LOCALAPPDATA")?;
+    let (old, new) = (d.join(hex(&from)), d.join(hex(&to)));
+    if !old.is_dir() { return Ok(()) }
+    if new.is_dir() { remove(&old); return Ok(()) }
+    fs::rename(&old, &new).map_err(|_| "Could not rename the saved login")
+}
+
 /// Deletes a saved login.
 pub fn riot_forget(body: &str) -> Result<(), &'static str> {
     let id: String = serde_json::from_str(body).map_err(|_| "bad account")?;

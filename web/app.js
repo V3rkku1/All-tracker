@@ -48,7 +48,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, res: { on: false, games: [{ name: 'CS2', exe: 'cs2.exe', w: 1280, h: 960, hz: 0, stretch: true, on: true }, { name: 'Valorant', exe: 'VALORANT-Win64-Shipping.exe', w: 1280, h: 960, hz: 0, stretch: true, on: false }] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, luLive: true, vComp: true, vStrength: true, vDuo: true, vInstalock: true, vParty: true, dlCounter: true, accentHex: '#0a84ff', zoom: 1, glow: true, motion: true, home: '#/', hideNav: [], layouts: {}, hideTiles: {}, friends: [], goals: [] };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, res: { on: false, games: [{ name: 'CS2', exe: 'cs2.exe', w: 1280, h: 960, hz: 0, stretch: true, on: true }, { name: 'Valorant', exe: 'VALORANT-Win64-Shipping.exe', w: 1280, h: 960, hz: 0, stretch: true, on: false }] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, luLive: true, vComp: true, vStrength: true, vDuo: true, vInstalock: true, vParty: true, valIds: {}, dlCounter: true, accentHex: '#0a84ff', zoom: 1, glow: true, motion: true, home: '#/', hideNav: [], layouts: {}, hideTiles: {}, friends: [], goals: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite', custom: 'Custom…' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
@@ -74,6 +74,19 @@ const key = g => { const [own, mine, b] = g === 'cs2' ? [S.ownLeet, S.leetifyKey
 // Valorant accounts: the active one (S.valName) plus every other one added or seen in the Riot Client.
 // Adds an alt by Riot ID without making it the active account.
 const addValAcc = n => { n = (n || '').trim(); if (!n) return; if (!/^[^#]{3,16}#[^#]{2,5}$/.test(n)) return toast('Use name#tag, like Player#EUW', { bad: true }); S.valAccs = [...valAccs(), n]; saveS(); toast('Added ' + n); route(true); };
+// Riot ID changed (same PUUID, new name#tag): carry the account, its saved matches, shop history and saved Riot login over to the new name.
+function valRename(from, to) {
+  if (same(from, to)) return;
+  const sw = n => (same(n, from) ? to : n), mv = (a, b) => { const v = localStorage.getItem(a); if (v == null) return; if (localStorage.getItem(b) == null) localStorage.setItem(b, v); localStorage.removeItem(a); };
+  const ho = HK('valorant', from), hn = HK('valorant', to);
+  try { localStorage.setItem(hn, JSON.stringify({ ...JSON.parse(localStorage.getItem(ho) || '{}'), ...JSON.parse(localStorage.getItem(hn) || '{}') })); localStorage.removeItem(ho); } catch {}
+  mv('atShop:' + from.toLowerCase(), 'atShop:' + to.toLowerCase());
+  if (seen['valorant:' + from.toLowerCase()]) { seen['valorant:' + to.toLowerCase()] ??= seen['valorant:' + from.toLowerCase()]; delete seen['valorant:' + from.toLowerCase()]; localStorage.setItem('atSeen', JSON.stringify(seen)); }
+  S.valAccs = S.valAccs.map(sw); S.valName = sw(S.valName);
+  for (const k in S.valIds) if (same(S.valIds[k], from)) S.valIds[k] = to;
+  saveS(); if (isApp) api('/riot/rename', [from, to]).then(() => riotLoad?.(), () => {});
+  toast(`Riot ID changed: ${from} is now ${to}`);
+}
 const valAccs = () => [...new Map([...S.valAccs, S.valName].filter(n => n?.includes('#')).map(n => [n.toLowerCase(), n])).values()];
 if (APP.steam) { S.cs2Id ||= APP.steam; S.dlId ||= APP.steam; }
 S.valAccs = valAccs(); saveS();
@@ -264,7 +277,18 @@ const P = {
   valorant: {
     async profile(nt) {
       const [n, t] = nt.split('#').map(encodeURIComponent), h = { Authorization: key('valorant') };
-      const acc = await get(`${HEN}/v1/account/${n}/${t}`, h).then(r => r.data);
+      const pu = Object.keys(S.valIds).find(k => same(S.valIds[k], nt)), mine = valAccs().some(a => same(a, nt));
+      const acc = await get(`${HEN}/v1/account/${n}/${t}`, h).then(r => r.data).catch(async e => {
+        // Renamed since we last saw it: find the new name by PUUID, move the account over, load that.
+        // No PUUID stored yet (renamed before this version): it's the one player in a saved match who isn't in its others-list.
+        const x = !pu && mine && hist('valorant', nt).find(m => m.pl?.length);
+        const id = pu || (x && await get(`${HEN}/v2/match/${x.id}`, h).then(r => r.data.players.all_players.find(p => !x.pl.some(([q]) => q === p.puuid))?.puuid).catch(() => null));
+        const cur = id && mine && await get(`${HEN}/v1/by-puuid/account/${id}`, h).then(r => r.data).catch(() => null);
+        if (!cur?.name || same(`${cur.name}#${cur.tag}`, nt)) throw e;
+        valRename(nt, `${cur.name}#${cur.tag}`); setTimeout(() => route(true));
+        throw new Error(`Riot ID changed to ${cur.name}#${cur.tag}: reloading`);
+      });
+      if (mine && acc.puuid && S.valIds[acc.puuid] !== nt) { const old = S.valIds[acc.puuid]; S.valIds[acc.puuid] = nt; saveS(); if (old && !same(old, nt) && valAccs().some(a => same(a, old))) valRename(old, nt); }
       const reg = acc.region || S.valRegion;
       const [mmr, ms, hist] = await Promise.all([get(`${HEN}/v2/mmr/${reg}/${n}/${t}`, h).catch(() => ({})), get(`${HEN}/v3/matches/${reg}/${n}/${t}?size=10&mode=competitive`, h), get(`${HEN}/v1/mmr-history/${reg}/${n}/${t}`, h).catch(() => ({}))]);
       // Deathmatch-style modes have one "round", which wrecks ACS/ADR/win rate: keep round-based matches, topping up from all modes if competitive is thin.
@@ -2354,7 +2378,8 @@ const findKey = (o, k) => o && typeof o === 'object' ? (k in o ? o[k] : Object.v
 // PC app: the account signed in to the Riot Client (sent every poll) is added and made active once per sign-in.
 let riotSeen = '', riotSeenAt = 0;
 let shopDone = '', shopTry = 0;
-window.valMe = (name, region) => {
+window.valMe = (name, region, puuid) => {
+  if (puuid && name?.includes('#')) { const old = S.valIds[puuid]; if (old && !same(old, name)) { valRename(old, name); route(true); } if (S.valIds[puuid] !== name) { S.valIds[puuid] = name; saveS(); } }
   // Signed in to the Riot Client is enough: save today's shop (resets 00:00 UTC), retrying at most every 10 min.
   if (region && region !== S.valRegion) { S.valRegion = region; saveS(); } // the running game knows the real region
   const day = name + new Date().toISOString().slice(0, 10);

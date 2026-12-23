@@ -319,7 +319,7 @@ pub fn watch(send: impl Fn(String) + Send + 'static) {
             // In the menus: your party (2+ players), refreshed every poll as people join and leave.
             if let (Some(c), "MENUS") = (&client, state.as_str()) { lob = party(&local, c).unwrap_or(Value::Null); }
             // Signed-in account, every poll: the page acts once per account and may not be loaded on the first send.
-            if let Some(c) = client.as_ref().filter(|c| !c.riot_id.is_empty()) { send(format!("window.valMe&&valMe({},{})", json!(c.riot_id), json!(c.region))); }
+            if let Some(c) = client.as_ref().filter(|c| !c.riot_id.is_empty()) { send(format!("window.valMe&&valMe({},{},{})", json!(c.riot_id), json!(c.region), json!(c.puuid))); }
             let now = format!("{},{}", pres.map_or("null".into(), |v| v.to_string()), lob);
             if now != last {
                 send(format!("window.valLive&&valLive({now})"));

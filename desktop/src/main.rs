@@ -17,6 +17,7 @@ mod phone;
 mod replays;
 mod steam;
 mod system;
+mod toast;
 mod update;
 mod valorant;
 
@@ -100,6 +101,7 @@ fn api(path: &str, body: &str) -> Resp {
         "/api/replays/download" => done(replays::download(body).map_err(String::from)),
         "/api/media" => done(media::set(body == r#""pause""#)),
         "/api/deadlock/running" => json(serde_json::json!(deadlock_running())),
+        "/api/autostart" => done(toast::autostart(body).map_err(String::from)),
         "/api/discord" => done(discord::set(body).map_err(String::from)),
         "/api/riot/accounts" => json(serde_json::json!(system::riot_accounts())),
         "/api/riot/save" => system::riot_save().map_or_else(|e| text(e, 400), |id| json(serde_json::json!(id))),
@@ -169,6 +171,7 @@ fn main() {
                     let has = |k: &'static str, v: Option<&str>| req.headers().iter().any(|h| h.field.equiv(k) && v.is_none_or(|v| h.value.as_str() == v));
                     if !(has("X-AT", None) && has("Host", Some(ADDR))) { text("forbidden", 403) }
                     else if path == "/api/show" { let _ = proxy.send_event(SHOW.into()); text("ok", 200) }
+                    else if path == "/api/notify" { let p = std::sync::Mutex::new(proxy.clone()); toast::show(&body, move || drop(p.lock().unwrap().send_event(SHOW.into()))).map_or_else(|e| text(e, 400), |_| text("ok", 200)) }
                     else { api(&path, &body) }
                 } else if *req.method() == Method::Post {
                     // CS2 GSI. Token check drops fake posts; re-serializing means only data, never script, reaches the webview.
@@ -192,8 +195,11 @@ fn main() {
         }
     });
 
+    // Started with Windows (Run key): stay hidden in the tray until opened.
+    let tray = std::env::args().any(|a| a == "--tray");
     let window = WindowBuilder::new()
         .with_title("All Tracker")
+        .with_visible(!tray)
         .with_theme(Some(tao::window::Theme::Dark))
         .with_inner_size(tao::dpi::LogicalSize::new(1240.0, 800.0))
         .with_min_inner_size(tao::dpi::LogicalSize::new(900.0, 600.0))
@@ -208,7 +214,7 @@ fn main() {
         }
         wry::NewWindowResponse::Deny
     };
-    let builder = WebViewBuilder::new().with_url(format!("http://{ADDR}/")).with_background_color((0, 0, 0, 255)).with_new_window_req_handler(open.clone());
+    let builder = WebViewBuilder::new().with_url(format!("http://{ADDR}/")).with_background_color((0, 0, 0, 255)).with_initialization_script(if tray { "window.trayed=true" } else { "" }).with_new_window_req_handler(open.clone());
     #[cfg(windows)]
     let builder = {
         use tao::platform::windows::{IconExtWindows, WindowExtWindows};

@@ -48,7 +48,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, res: { on: false, games: [{ name: 'CS2', exe: 'cs2.exe', w: 1280, h: 960, hz: 0, stretch: true, on: true }, { name: 'Valorant', exe: 'VALORANT-Win64-Shipping.exe', w: 1280, h: 960, hz: 0, stretch: true, on: false }] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, luLive: true, vComp: true, vStrength: true, vDuo: true, vInstalock: true, vParty: true, valIds: {}, dlCounter: true, accentHex: '#0a84ff', zoom: 1, glow: true, motion: true, home: '#/', hideNav: [], layouts: {}, hideTiles: {}, friends: [], goals: [] };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, res: { on: false, games: [{ name: 'CS2', exe: 'cs2.exe', w: 1280, h: 960, hz: 0, stretch: true, on: true }, { name: 'Valorant', exe: 'VALORANT-Win64-Shipping.exe', w: 1280, h: 960, hz: 0, stretch: true, on: false }] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, luLive: true, vComp: true, vStrength: true, vDuo: true, vInstalock: true, vParty: true, valIds: {}, dlCounter: true, autostart: true, notify: true, accentHex: '#0a84ff', zoom: 1, glow: true, motion: true, home: '#/', hideNav: [], layouts: {}, hideTiles: {}, friends: [], goals: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite', custom: 'Custom…' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
@@ -70,6 +70,7 @@ export const api = (path, body) => fetch('/api' + path, { method: body ? 'POST' 
   .then(async r => { if (!r.ok) throw new Error(await r.text()); return (r.headers.get('content-type') || '').includes('json') ? r.json() : r.text(); });
 // PC app: built-in API keys unless "use my own key" is on, and the Steam account signed in on this PC fills empty IDs.
 const APP = isApp ? await api('/app').catch(() => ({})) : {};
+if (isApp) api('/autostart', S.autostart).catch(() => {}); // Run key follows the setting (also points it at a moved exe)
 const key = g => { const [own, mine, b] = g === 'cs2' ? [S.ownLeet, S.leetifyKey] : [S.ownHen, S.henrikKey]; return (own || !APP.keys?.[g] ? mine : '') || APP.keys?.[g] || ''; };
 // Valorant accounts: the active one (S.valName) plus every other one added or seen in the Riot Client.
 // Adds an alt by Riot ID without making it the active account.
@@ -2048,6 +2049,8 @@ function settingsPage(ctx) {
     ${isApp ? `<div class="set"><div><h3>App</h3><p>Updates come from GitHub releases.</p></div><div class="fields">
       <div class="field"><span>Version</span><span class="mono" id="ver">…</span></div>
       <label class="field"><span>Check on start</span><input type="checkbox" class="switch" data-k="autoUpdate" ${S.autoUpdate ? 'checked' : ''}></label>
+      <label class="field"><span>Start with Windows<br><small class="dim">hidden in the tray</small></span><input type="checkbox" class="switch" data-k="autostart" ${S.autostart ? 'checked' : ''}></label>
+      <label class="field"><span>Notify when a match is found<br><small class="dim">Windows notification: live stats ready</small></span><input type="checkbox" class="switch" data-k="notify" ${S.notify ? 'checked' : ''}></label>
       <div id="upd" class="upd"></div></div></div>
     <div class="set"><div><h3>Phone live view</h3><p>Shows the Live card on your phone, for when you have no second monitor. The phone must be on the same Wi-Fi. Windows may ask to allow All Tracker on private networks: allow it.</p></div><div class="fields">
       ${phoneFields()}${S.phone && isApp ? `<div class="row-flex"><a class="btn" href="#/tools/phone">${icon('sliders')} Customize phone look</a></div>` : ''}</div></div>
@@ -2063,6 +2066,7 @@ function settingsPage(ctx) {
     S[k] = e.target.type === 'checkbox' ? e.target.checked : ['refresh', 'resetHour', 'zoom'].includes(k) ? +e.target.value : e.target.value.trim();
     if (k === 'accent') { saveS(); return route(true); } // show or hide the colour picker
     if (k === 'ownLeet' || k === 'ownHen') { saveS(); return route(true); }
+    if (k === 'autostart') { saveS(); return api('/autostart', S.autostart).catch(err => toast(err.message, { bad: true })); }
     if (k === 'discord' || k === 'discordId') { saveS(); return discordSync(); }
     if (k === 'phone') { saveS(); phoneLast = null; return phoneSync().then(() => route(true)); }
     if (k === 'valName' && e.type === 'change') { S.valAccs = valAccs(); saveS(); return route(true); } // finished typing: keep it in the account list
@@ -2240,6 +2244,7 @@ function discordSync(force) {
 function setLive(g, data, ttl) {
   if (data && !live[g]) liveStart[g] = Date.now();
   if (data && !live[g] && !data.menu && S.autoLive && location.hash !== '#/live') go('#/live'); // match just started: Live is ready when you alt-tab
+  if (data && !live[g] && !data.menu && S.notify && isApp && !document.hasFocus()) api('/notify', [`${GAMES[g].name} match found`, `Live stats ready · ${data.title}`]).catch(() => {}); // Windows toast; click opens the app
   data ? (live[g] = data, liveAt[g] = Date.now()) : delete live[g];
   clearTimeout(liveT[g]);
   if (data && ttl) liveT[g] = setTimeout(() => setLive(g), ttl);

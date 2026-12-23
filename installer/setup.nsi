@@ -65,4 +65,6 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${NAME}.lnk"
   Delete "$DESKTOP\${NAME}.lnk"
   DeleteRegKey HKCU "${UNKEY}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "AllTracker"
+  DeleteRegKey HKCU "Software\Classes\AppUserModelId\AllTracker"
 SectionEnd

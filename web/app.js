@@ -2249,8 +2249,9 @@ function discordSync(force) {
 }
 function setLive(g, data, ttl) {
   if (data && !live[g]) liveStart[g] = Date.now();
-  if (data && !live[g] && !data.menu && S.autoLive && location.hash !== '#/live') go('#/live'); // match just started: Live is ready when you alt-tab
-  if (data && !live[g] && !data.menu && S.notify && isApp && !document.hasFocus()) api('/notify', [`${GAMES[g].name} match found`, `Live stats ready · ${data.title}`]).catch(() => {}); // Windows toast; click opens the app
+  const started = data && !data.menu && (!live[g] || live[g].menu); // from nothing or from menus/party lobby
+  if (started && S.autoLive && location.hash !== '#/live') go('#/live'); // match just started: Live is ready when you alt-tab
+  if (started && S.notify && isApp && !document.hasFocus()) api('/notify', [`${GAMES[g].name} match found`, `Live stats ready · ${data.title}`]).catch(() => {}); // Windows toast; click opens the app
   data ? (live[g] = data, liveAt[g] = Date.now()) : delete live[g];
   clearTimeout(liveT[g]);
   if (data && ttl) liveT[g] = setTimeout(() => setLive(g), ttl);
@@ -2542,7 +2543,7 @@ async function dlLive() {
     return setLive('deadlock', { tag: 'In game', title: pd?.rank && pd.rank !== '—' ? `Deadlock · main ${pd.rank}` : 'Deadlock', big: mins(dlStart / 1e3), sub: 'playing · players and heroes show only for top-200 watch-tab matches',
       note: pd ? [`Rank ${dlBadge(pd.badge)}`, td.length ? `Today ${w}W ${td.length - w}L · ${kd(sum(td, x => x.k), sum(td, x => x.d))} K/D` : 'No games today yet', ms.length && `Last ${Math.min(5, ms.length)}: ${ms.slice(0, 5).map(x => x.res).join(' ')}`,
         ms[0] && `Last match: ${ms[0].title} ${ms[0].k}/${ms[0].d}/${ms[0].a} ${ms[0].res === 'W' ? 'win' : 'loss'}`, how].filter(Boolean).join(' · ') : ['Add your Steam ID in settings to see your rank and today\'s games here.', how].filter(Boolean).join(' · '),
-      ...(lob?.length ? { players: lob } : {}) });
+      ...(lob?.length ? { players: lob } : { menu: true }) }); // menu: can't tell menus from a match, so no "match found" toast or jump to Live
   }
   const me = m.players.find(p => p.account_id === id), hm = await heroMap();
   const names = Object.fromEntries((await fetchC(`dlnames:${m.match_id}`, () => get(`${DLA}/players/steam?account_ids=${m.players.map(p => p.account_id).filter(Boolean).join(',')}`), 3600, false).catch(() => [])).map(p => [p.account_id, p.personaname]));

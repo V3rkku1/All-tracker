@@ -199,7 +199,8 @@ function paintErr(e) {
 const LEET = 'https://api-public.cs-prod.leetify.com', HEN = 'https://api.henrikdev.xyz/valorant', DLA = 'https://api.deadlock-api.com/v1';
 export const GAMES = { cs2: { name: 'CS2', c: 'var(--cs2)', ic: 'target' }, valorant: { name: 'Valorant', c: 'var(--valorant)', ic: 'val' }, deadlock: { name: 'Deadlock', c: 'var(--deadlock)', ic: 'hex' } };
 const kfmt = v => v == null ? '—' : (v / 1000).toFixed(1) + 'k';
-const id3 = v => { v = String(v).trim(); return /^\d{17}$/.test(v) ? String(BigInt(v) - 76561197960265728n) : v; };
+// Steam64, account ID, or a pasted steamcommunity.com/profiles/<Steam64> or [U:1:<id>] link.
+const id3 = v => { v = String(v).trim(); const s64 = v.match(/7656119\d{10}/)?.[0]; return s64 ? String(BigInt(s64) - 76561197960265728n) : v.match(/^\[?U:1:(\d+)\]?$/)?.[1] || v; };
 const steam64 = v => /^\d{17}$/.test(v) ? v : String(BigInt(v) + 76561197960265728n);
 const TRACKERS = {
   cs2: { leetify: ['Leetify', id => `https://leetify.com/app/profile/${id}`], csstats: ['csstats.gg', id => `https://csstats.gg/player/${id}`], trackergg: ['tracker.gg', id => `https://tracker.gg/cs2/profile/steam/${id}/overview`],
@@ -401,8 +402,12 @@ const P = {
     async profile(raw) {
       const id = id3(raw);
       // Stored history lags for accounts not friends with deadlock-api's bot: after a game, refetch from Steam once (1 per hour per IP).
-      const force = dlForce && Date.now() - (+localStorage.atDlForce || 0) > 36e5 ? (localStorage.atDlForce = Date.now(), dlForce = false, true) : false;
-      const [hist, prof, rank, hm] = await Promise.all([(force ? get(`${DLA}/players/${id}/match-history?force_refetch=true`).catch(() => get(`${DLA}/players/${id}/match-history`)) : get(`${DLA}/players/${id}/match-history`)), get(`${DLA}/players/steam?account_ids=${id}`).catch(() => []), get(`${DLA}/players/${id}/rank`).catch(() => null), heroMap()]);
+      if (!/^\d+$/.test(id)) throw new Error('Deadlock: Steam ID not recognised. Use your Steam64 ID (7656119…), account ID, or steamcommunity.com/profiles/… link in settings.');
+      const canForce = () => Date.now() - (+localStorage.atDlForce || 0) > 36e5, refetch = () => (localStorage.atDlForce = Date.now(), dlForce = false, get(`${DLA}/players/${id}/match-history?force_refetch=true`));
+      const histGet = () => (dlForce && canForce() ? refetch().catch(() => get(`${DLA}/players/${id}/match-history`)) : get(`${DLA}/players/${id}/match-history`))
+        .then(h => h.length || !canForce() ? h : refetch().catch(() => h)); // nothing stored yet: ask deadlock-api to pull it from Steam
+      const [hist, prof, rank, hm] = await Promise.all([histGet(), get(`${DLA}/players/steam?account_ids=${id}`).catch(() => []), get(`${DLA}/players/${id}/rank`).catch(() => null), heroMap()]);
+      if (!hist.length) throw new Error(`Deadlock: no matches found for account ${id}${prof[0]?.personaname ? ` (${prof[0].personaname})` : ''}. deadlock-api only has matches it has collected, and pulling from Steam is limited to once an hour. Check the Steam ID, then try again after your next match.`);
       const p = prof[0] || {}, m = hist.slice(0, 30);
       const matches = m.map(x => ({ id: x.match_id, t: x.start_time * 1000, res: x.player_team === x.match_result ? 'W' : 'L', title: hm[x.hero_id] || 'Hero ' + x.hero_id, sub: `${Math.round(x.match_duration_s / 60)} min`,
         k: x.player_kills, d: x.player_deaths, a: x.player_assists, score: (x.net_worth / 1000).toFixed(1) + 'k', stat: f(x.net_worth / (x.match_duration_s / 60)), spm: x.net_worth / (x.match_duration_s / 60), hero: x.hero_id,

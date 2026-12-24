@@ -565,6 +565,7 @@ function matchFilter(g, ms) {
 // Settings search: a section whose title or text matches shows whole; otherwise only its matching rows.
 document.addEventListener('input', e => {
   if (e.target.id !== 'setQ') return;
+  $('.set-wrap')?.classList.toggle('searching', !!e.target.value.trim());
   const q = e.target.value.trim().toLowerCase(), has = el => el.textContent.toLowerCase().includes(q) || [...el.querySelectorAll('input[placeholder],option')].some(i => (i.placeholder || i.textContent).toLowerCase().includes(q));
   view().querySelectorAll('.set').forEach(st => {
     const head = has(st.firstElementChild), rows = [...st.querySelectorAll('.fields > .field, .fields > label.field, .fields > div.field')];
@@ -2054,6 +2055,11 @@ const histTable = (m, hist) => `<div class="sec"><span class="label">Shop histor
   <div class="hint" style="margin-top:10px">Saved automatically while the app runs and you are signed in to the Riot Client (Valorant itself can stay closed), and each time you open this page.</div>`;
 
 // ---------- settings
+const SET_CATS = [['acc', 'Accounts', 'person'], ['look', 'Appearance', 'sliders'], ['play', 'Play & sessions', 'pulse'], ['share', 'Phone & Discord', 'share'], ['app', 'App & data', 'gear']];
+// Settings: one category at a time (remembered for this run); a search shows matches from every category.
+const setCat = k => { sessionStorage.setItem('atSet', k); const w = $('.set-wrap'); if (!w) return;
+  w.querySelectorAll('[data-setcat]').forEach(b => b.classList.toggle('on', b.dataset.setcat === k)); w.querySelectorAll('.set').forEach(st => st.classList.toggle('off-cat', st.dataset.cat !== k)); };
+document.addEventListener('click', e => { const b = e.target.closest('[data-setcat]'); if (!b) return; const q = $('#setQ'); if (q?.value) { q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); } setCat(b.dataset.setcat); });
 function settingsPage(ctx) {
   head('Settings', [['All Tracker'], ['Settings']]);
   const sel = (k, opts) => `<select class="in" data-k="${k}">${Object.entries(opts).map(([v, l]) => `<option value="${v}" ${String(S[k]) === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
@@ -2063,12 +2069,14 @@ function settingsPage(ctx) {
   const keyField = (g, own, k, label, ph) => !APP.keys?.[g] ? `<label class="field"><span>${label}</span>${inp(k, ph, 'password')}</label>`
     : `<label class="field"><span>Use my own key</span><input type="checkbox" class="switch" data-k="${own}" ${S[own] ? 'checked' : ''}></label>`
       + (S[own] ? `<label class="field"><span>${label}</span>${inp(k, ph, 'password')}</label>` : `<div class="field"><span>${label}</span><span class="hint">Built in</span></div>`);
-  view().innerHTML = `<input class="in set-q" id="setQ" type="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off" style="width:100%;max-width:420px;margin-bottom:18px">
-    <div class="set"><div><h3>CS2</h3><p>Stats from Leetify. Get a free key at leetify.com/app/developer.</p></div><div class="fields">
+  const cat = sessionStorage.getItem('atSet') || 'acc';
+  view().innerHTML = `<div class="set-wrap" data-cat="${cat}"><nav class="set-nav"><input class="in" id="setQ" type="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off">
+    ${SET_CATS.map(([k, t, ic]) => `<button class="${k === cat ? 'on' : ''}" data-setcat="${k}">${icon(ic)}${t}</button>`).join('')}</nav><div class="set-body">
+    <div class="set" data-cat="acc"><div><h3>CS2</h3><p>Stats from Leetify. Get a free key at leetify.com/app/developer.</p></div><div class="fields">
       <label class="field"><span>Steam64 ID</span>${inp('cs2Id', isApp ? 'found from Steam' : '7656119…')}</label>
       ${keyField('cs2', 'ownLeet', 'leetifyKey', 'Leetify API key', 'key')}
       <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="test" data-g="cs2">Test connection</button><span id="t-cs2"></span></div></div></div></div>
-    <div class="set"><div><h3>Valorant</h3><p>Stats from HenrikDev (free key via their Discord, docs.henrikdev.xyz). Live round score works in the PC app.</p></div><div class="fields">
+    <div class="set" data-cat="acc"><div><h3>Valorant</h3><p>Stats from HenrikDev (free key via their Discord, docs.henrikdev.xyz). Live round score works in the PC app.</p></div><div class="fields">
       <label class="field"><span>Riot ID</span>${inp('valName', isApp ? 'found when the Riot Client is open' : 'name#tag')}</label>
       <div class="field"><span>Accounts</span><div class="row-flex">${valAccs().map(n => `<button class="btn${n === S.valName ? ' pri' : ''}" data-act="valacc-del" data-n="${esc(n)}" title="Stop tracking ${esc(n)}">${esc(n)} ×</button>`).join('') || '<span class="hint">Accounts you sign in to in the Riot Client are added automatically.</span>'}</div></div>
       <div class="field"><span>Add alt</span><div class="row-flex"><input class="in grow" id="valAdd" placeholder="name#tag" autocomplete="off" spellcheck="false"><button class="btn" data-act="valacc-add">Add</button></div></div>
@@ -2076,13 +2084,13 @@ function settingsPage(ctx) {
       <label class="field"><span>Region</span>${sel('valRegion', { eu: 'Europe', na: 'North America', ap: 'Asia Pacific', kr: 'Korea', latam: 'LATAM', br: 'Brazil' })}</label>
       ${keyField('valorant', 'ownHen', 'henrikKey', 'HenrikDev API key', 'HDEV-…')}
       <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="test" data-g="valorant">Test connection</button><span id="t-valorant"></span></div></div></div></div>
-    <div class="set"><div><h3>Deadlock</h3><p>Stats from deadlock-api.com. No key needed.</p></div><div class="fields">
+    <div class="set" data-cat="acc"><div><h3>Deadlock</h3><p>Stats from deadlock-api.com. No key needed.</p></div><div class="fields">
       <label class="field"><span>Steam ID</span>${inp('dlId', 'Steam64 or account ID')}</label>
       <label class="field"><span>Counter-item alerts<br><small class="dim">beep when an enemy buys an item that beats your hero · only matches deadlock-api can watch (top 200)</small></span><input type="checkbox" class="switch" data-k="dlCounter" ${S.dlCounter ? 'checked' : ''}></label>
       <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="test" data-g="deadlock">Test connection</button><span id="t-deadlock"></span></div></div></div></div>
-    <div class="set"><div><h3>Trackers</h3><p>Where "open profile" buttons take you.</p></div><div class="fields">
+    <div class="set" data-cat="acc"><div><h3>Trackers</h3><p>Where "open profile" buttons take you.</p></div><div class="fields">
       <label class="field"><span>CS2</span>${sel('trackCs2', tr('cs2'))}</label><label class="field"><span>Valorant</span>${sel('trackVal', tr('valorant'))}</label><label class="field"><span>Deadlock</span>${sel('trackDl', tr('deadlock'))}</label></div></div>
-    <div class="set"><div><h3>General</h3><p>Look, refresh speed and when a session day starts.</p></div><div class="fields">
+    <div class="set" data-cat="look"><div><h3>Appearance</h3><p>Theme, colour, text size and the sidebar.</p></div><div class="fields">
       <label class="field"><span>Appearance</span>${sel('theme', { dark: 'Dark', light: 'Light', system: 'Match system' })}</label>
       <label class="field"><span>Accent colour</span><div class="row-flex">${sel('accent', ACCENTS)}${S.accent === 'custom' ? `<input type="color" data-k="accentHex" value="${esc(S.accentHex)}" aria-label="Custom accent colour">` : ''}</div></label>
       <label class="field"><span>Text size</span>${sel('zoom', { 0.9: 'Small', 1: 'Normal', 1.1: 'Large', 1.2: 'Larger' })}</label>
@@ -2093,29 +2101,32 @@ function settingsPage(ctx) {
       <label class="field"><span>Corners</span>${sel('corners', { round: 'Rounded', square: 'Square' })}</label>
       <label class="field"><span>Icon-only sidebar</span><input type="checkbox" class="switch" data-k="sideMini" ${S.sideMini ? 'checked' : ''}></label>
       <div class="field"><span>Page layouts</span><div class="row-flex"><span class="hint grow">Use the customise button on the overview or a game page.</span><button class="btn" data-act="lay-reset-all">Reset all layouts</button></div></div>
+    </div></div>
+    <div class="set" data-cat="play"><div><h3>Play & sessions</h3><p>Refresh speed, when a session day starts, and reminders while you play.</p></div><div class="fields">
       <label class="field"><span>Open Live when a match starts</span><input type="checkbox" class="switch" data-k="autoLive" ${S.autoLive ? 'checked' : ''}></label>
       <label class="field"><span>Auto refresh</span>${sel('refresh', { 30: 'Every 30 seconds', 60: 'Every minute', 120: 'Every 2 minutes', 300: 'Every 5 minutes' })}</label>
       <label class="field"><span>Daily play limit<br><small class="dim">a reminder 15 min before and at the limit</small></span>${sel('playLimit', { 0: 'Off', 60: '1 hour', 90: '1.5 hours', 120: '2 hours', 180: '3 hours', 240: '4 hours', 300: '5 hours', 360: '6 hours' })}</label>
-      <label class="field"><span>Session resets at</span>${sel('resetHour', Object.fromEntries([0, 3, 4, 5, 6, 8].map(h => [h, String(h).padStart(2, '0') + ':00'])))}</label></div></div>
-    <div class="set"><div><h3>Valorant live extras</h3><p>Shown in agent select and in game. No extra API calls: they reuse the rank and K/D lookups the live lobby already makes.</p><p class="mono" style="font-size:12px">HenrikDev calls: ${henCalls.filter(t => t > Date.now() - 6e4).length} last minute · ${henCalls.length} last hour${H.left <= 0 && Date.now() < H.reset ? ` · <b class="l">at the limit, next call in ${Math.ceil((H.reset - Date.now()) / 1e3)} s</b>` : ''}</p></div><div class="fields">
+      <label class="field"><span>Session resets at</span>${sel('resetHour', Object.fromEntries([0, 3, 4, 5, 6, 8].map(h => [h, String(h).padStart(2, '0') + ':00'])))}</label>
+      ${isApp ? `<label class="field"><span>Notify when a match is found<br><small class="dim">Windows notification: live stats ready</small></span><input type="checkbox" class="switch" data-k="notify" ${S.notify ? 'checked' : ''}></label>` : ''}
+      <label class="field"><span>Tilt guard<br><small class="dim">suggest a break after 3 losses in a row today</small></span><input type="checkbox" class="switch" data-k="tilt" ${S.tilt !== false ? 'checked' : ''}></label>
+      ${isApp ? `<label class="field"><span>Session summary<br><small class="dim">today's record when you close a game</small></span><input type="checkbox" class="switch" data-k="sessionSum" ${S.sessionSum !== false ? 'checked' : ''}></label>` : ''}</div></div>
+    <div class="set" data-cat="play"><div><h3>Valorant live extras</h3><p>Shown in agent select and in game. No extra API calls: they reuse the rank and K/D lookups the live lobby already makes.</p><p class="mono" style="font-size:12px">HenrikDev calls: ${henCalls.filter(t => t > Date.now() - 6e4).length} last minute · ${henCalls.length} last hour${H.left <= 0 && Date.now() < H.reset ? ` · <b class="l">at the limit, next call in ${Math.ceil((H.reset - Date.now()) / 1e3)} s</b>` : ''}</p></div><div class="fields">
       ${[['vComp', 'Team comp check', 'missing roles in agent select, and your best agent for one on this map'], ['vStrength', 'Team strength', 'average rank, K/D and smurfs per team'], ['vDuo', 'Duo detector', 'who queued together, rank gaps that look boosted'], ['vInstalock', 'Instalock check', 'how a teammate does on the agent they locked'], ['vParty', 'Party rank check', 'in the menus: can your party queue competitive']]
         .map(([k, t, h]) => `<label class="field"><span>${t}<br><small class="dim">${h}</small></span><input type="checkbox" class="switch" data-k="${k}" ${S[k] ? 'checked' : ''}></label>`).join('')}</div></div>
-    ${isApp ? `<div class="set"><div><h3>App</h3><p>Updates come from GitHub releases.</p></div><div class="fields">
+    ${isApp ? `<div class="set" data-cat="app"><div><h3>App</h3><p>Version, updates and starting with Windows. Updates come from GitHub releases.</p></div><div class="fields">
       <div class="field"><span>Version</span><span class="mono" id="ver">…</span></div>
       <label class="field"><span>Check on start</span><input type="checkbox" class="switch" data-k="autoUpdate" ${S.autoUpdate ? 'checked' : ''}></label>
       <label class="field"><span>Start with Windows<br><small class="dim">hidden in the tray</small></span><input type="checkbox" class="switch" data-k="autostart" ${S.autostart ? 'checked' : ''}></label>
-      <label class="field"><span>Notify when a match is found<br><small class="dim">Windows notification: live stats ready</small></span><input type="checkbox" class="switch" data-k="notify" ${S.notify ? 'checked' : ''}></label>
-      <label class="field"><span>Tilt guard<br><small class="dim">suggest a break after 3 losses in a row today</small></span><input type="checkbox" class="switch" data-k="tilt" ${S.tilt !== false ? 'checked' : ''}></label>
-      <label class="field"><span>Session summary<br><small class="dim">today's record when you close a game</small></span><input type="checkbox" class="switch" data-k="sessionSum" ${S.sessionSum !== false ? 'checked' : ''}></label>
       <div id="upd" class="upd"></div></div></div>
-    <div class="set"><div><h3>Phone live view</h3><p>Shows the Live card on your phone, for when you have no second monitor. The phone must be on the same Wi-Fi. Windows may ask to allow All Tracker on private networks: allow it.</p></div><div class="fields">
+    <div class="set" data-cat="share"><div><h3>Phone live view</h3><p>Shows the Live card on your phone, for when you have no second monitor. The phone must be on the same Wi-Fi. Windows may ask to allow All Tracker on private networks: allow it.</p></div><div class="fields">
       ${phoneFields()}${S.phone && isApp ? `<div class="row-flex"><a class="btn" href="#/tools/phone">${icon('sliders')} Customize phone look</a></div>` : ''}</div></div>
-    <div class="set"><div><h3>Discord status</h3><p>Shows the game, map, score and your rank on your Discord profile while you play.</p></div><div class="fields">
+    <div class="set" data-cat="share"><div><h3>Discord status</h3><p>Shows the game, map, score and your rank on your Discord profile while you play.</p></div><div class="fields">
       <label class="field"><span>Show on Discord</span><input type="checkbox" class="switch" data-k="discord" ${S.discord ? 'checked' : ''}></label>
       <label class="field"><span>Application ID</span>${inp('discordId', '123456789012345678')}</label>
       <div class="field"><span></span><span class="hint grow">Discord needs an app for the status name: open discord.com/developers/applications, press New Application, name it (e.g. "All Tracker", shown as "Playing All Tracker") and copy its Application ID here.</span><button class="btn" data-act="discord-test">Test</button></div></div></div>` : ''}
-    <div class="set"><div><h3>Data</h3><p>Back up or move your settings and crosshair library, or export your matches as a spreadsheet.</p></div><div class="fields"><div class="row-flex">
-      <button class="btn" data-act="export">${icon('download')} Export</button><button class="btn" data-act="import">${icon('upload')} Import</button><button class="btn" data-act="csv" title="Every saved match, one row each, for Excel or Google Sheets">${icon('download')} Matches (CSV)</button><button class="btn" data-act="clear-cache">Clear cache</button></div></div></div>`;
+    <div class="set" data-cat="app"><div><h3>Data</h3><p>Back up or move your settings and crosshair library, or export your matches as a spreadsheet.</p></div><div class="fields"><div class="row-flex">
+      <button class="btn" data-act="export">${icon('download')} Export</button><button class="btn" data-act="import">${icon('upload')} Import</button><button class="btn" data-act="csv" title="Every saved match, one row each, for Excel or Google Sheets">${icon('download')} Matches (CSV)</button><button class="btn" data-act="clear-cache">Clear cache</button></div></div></div></div></div>`;
+  setCat(cat);
   view().oninput = view().onchange = e => {
     const nv = e.target.dataset.nav; if (nv) { S.hideNav = e.target.checked ? S.hideNav.filter(h => h !== nv) : [...S.hideNav, nv]; return saveS(), nav(); }
     const k = e.target.dataset.k; if (!k) return;

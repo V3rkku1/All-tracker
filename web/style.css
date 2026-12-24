@@ -697,3 +697,10 @@ details.panel>summary{cursor:pointer;list-style:none}details.panel>summary::-web
 
 .tbl tr.kb{background:var(--hover);box-shadow:inset 3px 0 0 var(--accent)} /* row picked with j/k */
 dialog#keysDlg{background:var(--card);color:var(--txt);border:1px solid var(--edge2);border-radius:12px;padding:20px;width:min(480px,92vw)}dialog#keysDlg::backdrop{background:rgba(0,0,0,.5)}dialog#keysDlg h3{margin:0 0 10px}dialog#keysDlg td:first-child{white-space:nowrap}
+.set-wrap{display:grid;grid-template-columns:200px 1fr;gap:28px;align-items:start}
+.set-nav{position:sticky;top:96px;display:flex;flex-direction:column;gap:2px}.set-nav #setQ{margin-bottom:10px}
+.set-nav button{display:flex;align-items:center;gap:10px;padding:8px 10px;border:0;border-radius:8px;background:none;color:var(--mut);font:500 13.5px var(--sans);text-align:left;cursor:pointer}
+.set-nav button:hover{background:var(--hover);color:var(--txt)}.set-nav button.on{background:var(--fill);color:var(--txt)}
+.set-nav svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.set-wrap:not(.searching) .set.off-cat{display:none}.set-body .set{grid-template-columns:1fr;gap:10px;max-width:760px}.set-body .set h3{font-size:16px}.set-body .fields{max-width:none}.set-body .field{grid-template-columns:minmax(200px,40%) 1fr}.set-body .set p{margin:2px 0 0}.set-body>.set:first-child{margin-top:0}
+@media (max-width:1000px){.set-wrap{grid-template-columns:1fr}.set-nav{position:static;flex-direction:row;flex-wrap:wrap}.set-nav #setQ{width:100%}}

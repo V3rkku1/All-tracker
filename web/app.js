@@ -17,7 +17,7 @@ const ICONS = {
   sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
   share: '<path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>', compare: '<path d="M8 4v16M16 4v16M4 8h8M12 16h8"/>',
-  star: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>', back: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  star: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>', back: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   pulse: '<path d="M3 12h4l3-8 4 16 3-8h4"/>', grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
   target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>', val: '<path d="M4 5l8 14 3-5M14 5h6l-4 7"/>',
   hex: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 8v8"/>', person: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
@@ -1841,7 +1841,7 @@ const riotSwitch = id => {
 const riotInfo = n => fetchC('vinfo:' + n.toLowerCase(), async () => {
   const [a, t] = n.split('#').map(encodeURIComponent), h = { Authorization: key('valorant') }, acc = (await get(`${HEN}/v1/account/${a}/${t}`, h)).data || {};
   const mmr = await get(`${HEN}/v2/mmr/${acc.region || S.valRegion}/${a}/${t}`, h).catch(() => ({}));
-  return { img: acc.card?.small, lvl: acc.account_level, rank: mmr.data?.current_data?.currenttierpatched || 'Unranked', rr: mmr.data?.current_data?.ranking_in_tier };
+  return { img: acc.card?.small, wide: acc.card?.wide, lvl: acc.account_level, rank: mmr.data?.current_data?.currenttierpatched || 'Unranked', rr: mmr.data?.current_data?.ranking_in_tier };
 }, 21600).catch(() => ({}));
 const riotOn = () => riotSeen && Date.now() - riotSeenAt < 6e4 ? riotSeen : ''; // valMe comes every 5-15s while the Riot Client runs
 const riotName = n => S.riotNick?.[n.toLowerCase()] || n.split('#')[0];
@@ -1854,20 +1854,27 @@ async function riotPaint() {
   btn.hidden = !isApp || !(on || riotSaved.length);
   if (btn.hidden) return;
   const me = on && await riotInfo(on);
-  const sw = riotSwitching, swTo = sw && (sw.id ? riotName(sw.id) : 'new account');
-  btn.innerHTML = `${me?.img && !sw ? `<img src="${esc(me.img)}" alt="">` : `<span class="riot-av">${icon('person')}</span>`}<span class="riot-t"><b>${esc(sw ? swTo : on ? riotName(on) : 'Riot Client')}</b><small>${sw ? 'switching…' : on ? 'signed in' : 'not running'}</small></span>`;
+  const sw = riotSwitching, swTo = sw && (sw.id ? riotName(sw.id) : 'New account');
+  const av = (x, c = '') => x?.img ? `<img class="riot-av${c}" src="${esc(x.img)}" alt="">` : `<span class="riot-av${c}">${icon('person')}</span>`;
+  btn.innerHTML = `<span class="riot-avw">${av(sw ? null : me)}<i class="riot-st${sw ? ' sw' : on ? ' on' : ''}"></i></span><span class="riot-t"><b>${esc(sw ? swTo : on ? riotName(on) : 'Riot Client')}</b><small>${sw ? 'switching…' : on ? 'signed in' : 'not running'}</small></span>${icon('up')}`;
   btn.title = on ? `Riot Client: ${on}. Click to switch account.` : 'Switch Riot account';
   if (!pop.matches(':popover-open')) return; // cards fill when opened
   const list = [...riotSaved, ...(on && !riotSaved.some(n => same(n, on)) ? [on] : [])], info = await Promise.all(list.map(riotInfo));
-  pop.innerHTML = `<div class="riot-h"><b>Riot accounts</b><span class="hint">${sw ? `Switching to ${esc(swTo)}… waiting for the Riot Client to sign in.` : 'Switching closes Valorant and restarts the Riot Client.'}</span></div>
-    ${list.map((n, i) => { const x = info[i], cur = !sw && same(n, on), saved = riotSaved.some(s => same(s, n));
-      return `<div class="riot-card${cur ? ' on' : ''}">${x.img ? `<img src="${esc(x.img)}" alt="">` : `<span class="riot-av">${icon('person')}</span>`}
-        <div class="riot-i"><input class="riot-nick" data-nick="${esc(n)}" value="${esc(S.riotNick?.[n.toLowerCase()] || '')}" placeholder="${esc(n.split('#')[0])}" aria-label="Nickname for ${esc(n)}" title="Nickname: click to edit">
-          <small class="dim">${esc(n)}${x.lvl ? ` · level ${x.lvl}` : ''}</small><small>${rankImg(x.rank || '')}${esc(x.rank || '—')}${x.rr != null && x.rank !== 'Unranked' ? ` · ${x.rr} RR` : ''}</small></div>
-        <div class="riot-b">${cur ? (saved ? '<span class="tag">signed in</span>' : `<button class="btn pri" data-act="riot-save" title="Sign in with Stay signed in ticked first">Save login</button>`) : sw && same(n, sw.id) ? '<span class="tag">switching…</span>' : `<button class="btn pri" data-act="riot-switch" data-n="${esc(n)}"${sw ? ' disabled' : ''}>Switch</button>`}
-          ${saved ? `<button class="ib" data-act="riot-forget" data-n="${esc(n)}" title="Forget saved login" aria-label="Forget ${esc(n)}">${icon('x')}</button>` : ''}</div></div>`; }).join('') || '<div class="hint">Sign in to the Riot Client with "Stay signed in" ticked, then save the login here.</div>'}
-    <button class="btn" data-act="riot-add" style="margin-top:8px;width:100%"${sw ? ' disabled' : ''}>${icon('person')} Add account</button>
-    <div class="hint" style="margin-top:6px">Logins are saved on this PC only, no passwords. Re-save if Riot signs an account out.</div>`;
+  const top = sw ? sw.id : on, ti = list.findIndex(n => same(n, top)), x0 = info[ti] || {}, saved = n => riotSaved.some(s => same(s, n));
+  const nick = n => `<input class="riot-nick" data-nick="${esc(n)}" value="${esc(S.riotNick?.[n.toLowerCase()] || '')}" placeholder="${esc(n.split('#')[0])}" aria-label="Nickname for ${esc(n)}" title="Nickname: click to edit">`;
+  const rank = (x, rr) => x.rank ? `<span class="riot-rk">${rankImg(x.rank)}<span><b>${esc(x.rank)}</b>${rr && x.rr != null && x.rank !== 'Unranked' ? `<small>${x.rr} RR</small>` : ''}</span></span>` : '';
+  const forget = n => saved(n) ? `<button class="riot-x" data-act="riot-forget" data-n="${esc(n)}" title="Forget saved login" aria-label="Forget ${esc(n)}">${icon('x')}</button>` : '';
+  // Top card: the signed-in account, or where a switch is going.
+  const hero = !sw && !on ? '' : `<div class="riot-hero${x0.wide && !(sw && !sw.id) ? ' art' : ''}"${x0.wide ? ` style="--img:url('${esc(x0.wide)}')"` : ''}>
+      <span class="riot-pill${sw ? ' sw' : ''}">${sw ? '<i class="riot-spin"></i>Switching…' : '<i></i>Signed in'}</span>${sw ? '' : forget(on)}
+      <div class="riot-hero-m">${av(sw && !sw.id ? null : x0, ' lg')}<div class="riot-i">${sw && !sw.id ? '<b class="riot-nick">New account</b><small>Sign in to the Riot Client with "Stay signed in" ticked</small>' : `${nick(top)}<small>${esc(top)}${x0.lvl ? ` · level ${x0.lvl}` : ''}</small>`}</div>${sw && !sw.id ? '' : rank(x0, true)}</div>
+      ${!sw && !saved(on) ? '<button class="btn pri riot-save" data-act="riot-save" title="Sign in with Stay signed in ticked first">Save this login</button>' : ''}</div>`;
+  const rows = list.map((n, i) => [n, info[i]]).filter(([n]) => !same(n, top));
+  pop.innerHTML = `<div class="riot-h"><b>Riot accounts</b><small>${riotSaved.length} saved</small></div>${hero}
+    ${rows.length ? `<div class="riot-lbl">${top ? 'Switch to' : 'Saved logins'}</div><div class="riot-list">${rows.map(([n, x]) => `<div class="riot-row">${av(x)}<div class="riot-i">${nick(n)}<small>${esc(n)}${x.lvl ? ` · lvl ${x.lvl}` : ''}</small></div>${rank(x)}
+      <button class="btn riot-go" data-act="riot-switch" data-n="${esc(n)}"${sw ? ' disabled' : ''}>Switch</button>${forget(n)}</div>`).join('')}</div>` : !top ? '<div class="riot-empty">Sign in to the Riot Client with "Stay signed in" ticked, then save the login here.</div>' : ''}
+    <button class="riot-add" data-act="riot-add"${sw ? ' disabled' : ''}>${icon('plus')} Add account</button>
+    <div class="riot-foot">Saved on this PC only, never passwords · switching closes Valorant and restarts the Riot Client · re-save if Riot signs one out</div>`;
 }
 document.addEventListener('toggle', e => e.target.id === 'riotPop' && e.newState === 'open' && riotPaint(), true);
 document.addEventListener('change', e => { if (e.target.dataset?.act === 'rank-goal') { S.rankGoal = e.target.value; saveS(); route(true); } });

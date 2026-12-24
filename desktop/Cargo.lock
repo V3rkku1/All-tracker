@@ -21,6 +21,7 @@ dependencies = [
  "tiny_http",
  "tray-icon",
  "ureq",
+ "webview2-com",
  "windows",
  "winresource",
  "wry",

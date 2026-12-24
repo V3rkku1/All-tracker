@@ -190,7 +190,7 @@ async function swr(ctx, k, fn, ttl, paint, persist = true) {
 let lastSync = 0;
 const markSync = t => { lastSync = t; syncText(); };
 const syncText = () => { $('#sync').textContent = lastSync ? 'synced ' + ago(lastSync) : ''; $('#refreshBtn').hidden = $('#editBtn').hidden = !/^#\/(cs2|valorant|deadlock|p\/.*)?$|^$/.test(location.hash); if ($('#editBtn').hidden && editMode) { editMode = false; $('#editBtn').classList.remove('on'); } };
-setInterval(syncText, 5000);
+setInterval(() => !document.hidden && !window.trayed && syncText(), 5000); // display only: skip while nobody can see it
 function paintErr(e) {
   const key = /API key/.test(e.message), net = /fetch|network|timed? ?out|abort/i.test(e.message);
   view().innerHTML = `<div class="panel empty"><div class="err">${esc(net ? 'No connection to the stats service: check your internet' : e.message)}</div>
@@ -870,11 +870,16 @@ async function dlBuilds(id, ms) {
 // ---------- match history: the APIs only return recent matches, so every match of yours we see is kept locally (per game, newest first).
 const HK = (g, acc = S.valName) => 'atHist:' + g + (g === 'valorant' && acc ? ':' + acc.toLowerCase() : ''); // one history per Valorant account
 if (S.valName && localStorage.getItem('atHist:valorant')) { localStorage.setItem(HK('valorant'), localStorage.getItem('atHist:valorant')); localStorage.removeItem('atHist:valorant'); }
-const hist = (g, acc) => { try { return Object.values(JSON.parse(localStorage.getItem(HK(g, acc)) || '{}')).sort((a, b) => b.t - a.t); } catch { return []; } };
+// Parsed once per saved version: parsing the whole history on every draw got slower the longer the app was used.
+const histC = {};
+const hist = (g, acc) => { const k = HK(g, acc), raw = localStorage.getItem(k) || '{}', c = histC[k]; if (c?.raw === raw) return c.ms.slice();
+  try { const ms = Object.values(JSON.parse(raw)).sort((a, b) => b.t - a.t); histC[k] = { raw, ms }; return ms.slice(); } catch { return []; } };
 function saveHist(g, ms, acc) {
   const h = Object.fromEntries(hist(g, acc).map(m => [m.id, m])); let n = 0;
   for (const m of ms) if (m.k != null && JSON.stringify(h[m.id]) !== JSON.stringify(m)) { h[m.id] = m; n++; } // new, or richer data than saved
   if (!n) return;
+  // Round/weapon details only for the newest 300: older matches keep the stats, teammates (met before) and score.
+  Object.values(h).sort((a, b) => b.t - a.t).slice(300).forEach(m => { delete m.deep; delete m.wep; delete m.card; });
   lsSet(HK(g, acc), JSON.stringify(h), 'match history');
 }
 const STAT = { cs2: ['Rating', m => m.raw * 100, 2], valorant: ['ACS', m => m.acs, 0], deadlock: ['Souls/min', m => m.spm, 0] };
@@ -2448,7 +2453,7 @@ function enemyBuy(rs, round, won) {
 const CS_PH = { freezetime: 'Buy time', live: 'Round', bomb: 'Bomb planted', defuse: 'Defusing', over: 'Round over', warmup: 'Warmup', paused: 'Paused', timeout_ct: 'CT timeout', timeout_t: 'T timeout' };
 // Countdowns render as <b data-end=ms>; one timer updates them (the phone page runs the same loop, with the PC's clock).
 const clockTxt = ms => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
-setInterval(() => document.querySelectorAll('[data-end]').forEach(e => (e.textContent = clockTxt(e.dataset.end - Date.now()))), 250);
+setInterval(() => !document.hidden && !window.trayed && document.querySelectorAll('[data-end]').forEach(e => (e.textContent = clockTxt(e.dataset.end - Date.now()))), 250);
 function csLive({ team, st, hp, wins, round, own, clock, spec }) {
   // Sides swap after round 12 (MR12), then every 3 rounds in overtime.
   const swaps = r => [12, 24, ...Array.from({ length: 10 }, (_, i) => 27 + 3 * i)].filter(p => r <= p && p < round).length, side = r => swaps(r) % 2 ? (team === 'CT' ? 'T' : 'CT') : team;

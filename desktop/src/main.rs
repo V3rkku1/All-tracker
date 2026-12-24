@@ -9,6 +9,19 @@ use tao::window::WindowBuilder;
 use tiny_http::{Header, Method, Response};
 use wry::WebViewBuilder;
 
+/// Hidden in the tray: let WebView2 drop caches and page out memory. No-op on runtimes older than the API.
+#[cfg(windows)]
+fn mem_low(w: &wry::WebView, low: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use windows::core::Interface;
+    use wry::WebViewExtWindows;
+    if let Ok(v) = w.webview().cast::<ICoreWebView2_19>() {
+        let _ = unsafe { v.SetMemoryUsageTargetLevel(if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL }) };
+    }
+}
+#[cfg(not(windows))]
+fn mem_low(_: &wry::WebView, _: bool) {}
+
 mod cs2;
 mod discord;
 mod display;
@@ -372,6 +385,7 @@ fn main() {
             Event::UserEvent(e) if e == SHOW => {
                 shown = true;
                 let _ = webview.evaluate_script("window.trayed=false");
+                mem_low(&webview, false);
                 window.set_visible(true);
                 window.set_minimized(false);
                 window.set_focus();
@@ -388,6 +402,7 @@ fn main() {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } if cfg!(windows) => {
                 window.set_visible(false);
                 let _ = webview.evaluate_script("window.trayed=true"); // WebView2 still reports visible: tell the page to stop background refreshes
+                mem_low(&webview, true);
             }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *flow = ControlFlow::Exit,
             _ => {}

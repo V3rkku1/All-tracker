@@ -57,7 +57,7 @@ const theme = () => {
   r.dataset.theme = S.theme === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : S.theme;
   r.style.setProperty('--blue', S.accent === 'custom' ? S.accentHex : ACCENT_HEX[S.accent] || ''); // empty = theme default blue
   window.ipc?.postMessage(r.dataset.theme); // desktop app: title bar follows theme
-  r.classList.toggle('compact', S.density === 'compact'); r.classList.toggle('mini', !!S.sideMini || innerWidth < 1000); r.classList.toggle('square', S.corners === 'square'); r.classList.toggle('noglow', !S.glow); r.classList.toggle('still', !S.motion); r.style.zoom = S.zoom; // small window: icon sidebar
+  r.classList.toggle('compact', S.density === 'compact'); r.classList.toggle('mini', !!S.sideMini || innerWidth < 1000); r.classList.toggle('square', S.corners === 'square'); r.classList.toggle('still', !S.motion); r.style.zoom = S.zoom; // small window: icon sidebar
 };
 // 0.5.2: live extras became default on (no extra API calls); saved settings hold the old off values, so switch them on once.
 if (!S.vxOn) { Object.assign(S, { vComp: true, vStrength: true, vDuo: true, vInstalock: true, vParty: true, vxOn: 1 }); localStorage.setItem('at2', JSON.stringify(S)); }
@@ -2058,7 +2058,6 @@ function settingsPage(ctx) {
       <label class="field"><span>Appearance</span>${sel('theme', { dark: 'Dark', light: 'Light', system: 'Match system' })}</label>
       <label class="field"><span>Accent colour</span><div class="row-flex">${sel('accent', ACCENTS)}${S.accent === 'custom' ? `<input type="color" data-k="accentHex" value="${esc(S.accentHex)}" aria-label="Custom accent colour">` : ''}</div></label>
       <label class="field"><span>Text size</span>${sel('zoom', { 0.9: 'Small', 1: 'Normal', 1.1: 'Large', 1.2: 'Larger' })}</label>
-      <label class="field"><span>Background glow</span><input type="checkbox" class="switch" data-k="glow" ${S.glow ? 'checked' : ''}></label>
       <label class="field"><span>Animations</span><input type="checkbox" class="switch" data-k="motion" ${S.motion ? 'checked' : ''}></label>
       <label class="field"><span>Start page</span>${sel('home', Object.fromEntries([['#/', 'Overview'], ['#/live', 'Live'], ...flatNav.filter(n => n[1] !== '#/').map(n => [n[1], n[0]])]))}</label>
       <div class="field"><span>Sidebar</span><div class="row-flex">${flatNav.filter(n => !['#/', '#/settings'].includes(n[1])).map(([t, h]) => `<label class="tag"><input type="checkbox" data-nav="${h}" ${S.hideNav.includes(h) ? '' : 'checked'}> ${esc(t)}</label>`).join('')}</div></div>

@@ -696,3 +696,4 @@ details.panel>summary{cursor:pointer;list-style:none}details.panel>summary::-web
 .accs img.rk{width:16px;height:16px;margin-right:6px;vertical-align:-3px}
 
 .tbl tr.kb{background:var(--hover);box-shadow:inset 3px 0 0 var(--accent)} /* row picked with j/k */
+dialog#keysDlg{background:var(--card);color:var(--txt);border:1px solid var(--edge2);border-radius:12px;padding:20px;width:min(480px,92vw)}dialog#keysDlg::backdrop{background:rgba(0,0,0,.5)}dialog#keysDlg h3{margin:0 0 10px}dialog#keysDlg td:first-child{white-space:nowrap}

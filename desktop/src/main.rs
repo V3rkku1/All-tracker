@@ -32,10 +32,12 @@ const READY: &str = "\0ready"; // page painted: show the window (no white flash 
 const SHOW: &str = "\0show"; // tray click, or the app started again while hidden in the tray
 const QUIT: &str = "\0quit";
 const OVERLAY: &str = "\0overlay:"; // + "1" open / "0" close the mini live window
+const OVLOCK: &str = "\0ovlock:"; // + "1" locked: no frame, see-through, clicks go to the game / "0" movable
 // Mini live window: the main page posts its Live card here, the always-on-top window polls it. One copy of the app, no second poller.
 static OVERLAY_HTML: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 const OVERLAY_PAGE: &str = r#"<!DOCTYPE html><html data-theme="dark"><head><meta charset="utf-8"><title>All Tracker · Live</title><link rel="stylesheet" href="/style.css">
-<style>body{display:block;padding:8px;min-height:0}.live-card{margin:0}</style></head><body><div id="v"><div class="hint">Not in a match</div></div><script>
+<style>html,body{background:#000}body{display:block;padding:8px;min-height:0}.live-card{margin:0}
+.lock,.lock body{background:transparent}.lock .live-card,.lock .board>*{background:rgba(0,0,0,.62)!important;border-color:transparent!important}.lock .hint{display:none}</style></head><body><div id="v"><div class="hint">Not in a match</div></div><script>
 let last = null; setInterval(() => fetch('/api/overlay/html', { headers: { 'X-AT': '1' } }).then(r => r.text()).then(h => { if (h !== last) v.innerHTML = (last = h) || '<div class="hint">Not in a match</div>'; }).catch(() => {}), 1000);
 </script></body></html>"#;
 const SITE_BAR: f64 = 44.0;
@@ -204,6 +206,7 @@ fn main() {
                     if !(has("X-AT", None) && has("Host", Some(ADDR))) { text("forbidden", 403) }
                     else if path == "/api/show" { let _ = proxy.send_event(SHOW.into()); text("ok", 200) }
                     else if path == "/api/overlay" { let _ = proxy.send_event(format!("{OVERLAY}{}", if body == "true" { 1 } else { 0 })); text("ok", 200) }
+                    else if path == "/api/overlay/lock" { let _ = proxy.send_event(format!("{OVLOCK}{}", if body == "true" { 1 } else { 0 })); text("ok", 200) }
                     else if path == "/api/overlay/post" { *OVERLAY_HTML.lock().unwrap_or_else(|e| e.into_inner()) = serde_json::from_str(&body).unwrap_or_default(); text("ok", 200) }
                     else if path == "/api/overlay/html" { text(OVERLAY_HTML.lock().unwrap_or_else(|e| e.into_inner()).clone(), 200) }
                     else if path == "/api/notify" { let p = std::sync::Mutex::new(proxy.clone()); toast::show(&body, move || drop(p.lock().unwrap().send_event(SHOW.into()))).map_or_else(|e| text(e, 400), |_| text("ok", 200)) }
@@ -313,9 +316,9 @@ fn main() {
                 overlay = None; // reopen = fresh window; "0" just closes
                 if e.ends_with('1') {
                     let w = WindowBuilder::new().with_title("All Tracker · Live").with_always_on_top(true).with_theme(Some(tao::window::Theme::Dark))
-                        .with_inner_size(tao::dpi::LogicalSize::new(420.0, 300.0)).with_min_inner_size(tao::dpi::LogicalSize::new(260.0, 140.0)).build(target);
+                        .with_inner_size(tao::dpi::LogicalSize::new(420.0, 300.0)).with_min_inner_size(tao::dpi::LogicalSize::new(260.0, 140.0)).with_transparent(true).build(target);
                     if let Ok(w) = w {
-                        let b = WebViewBuilder::new().with_url(format!("http://{ADDR}/overlay")).with_background_color((0, 0, 0, 255));
+                        let b = WebViewBuilder::new().with_url(format!("http://{ADDR}/overlay")).with_transparent(true); // the page paints black until locked
                         #[cfg(not(target_os = "linux"))]
                         let v = b.build(&w);
                         #[cfg(target_os = "linux")]
@@ -325,6 +328,12 @@ fn main() {
                 }
                 let _ = webview.evaluate_script(&format!("window.ovState&&ovState({})", overlay.is_some()));
             }
+            Event::UserEvent(e) if e.starts_with(OVLOCK) => if let Some((w, v)) = &overlay {
+                let on = e.ends_with('1');
+                w.set_decorations(!on);
+                let _ = w.set_ignore_cursor_events(on); // locked: clicks pass to the game, the window never takes focus
+                let _ = v.evaluate_script(&format!("document.documentElement.classList.toggle('lock',{on})"));
+            },
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } if overlay.as_ref().is_some_and(|o| o.0.id() == window_id) => {
                 overlay = None;
                 let _ = webview.evaluate_script("window.ovState&&ovState(false)");

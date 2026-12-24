@@ -694,3 +694,5 @@ dialog.lu-dlg{background:var(--card);color:var(--txt);border:.5px solid var(--se
 .bar i{min-width:4px}
 details.panel>summary{cursor:pointer;list-style:none}details.panel>summary::-webkit-details-marker{display:none}details.panel:not([open])>summary{margin-bottom:0!important}details.panel>summary b::before{content:'▸ ';color:var(--mut)}details.panel[open]>summary b::before{content:'▾ '}
 .accs img.rk{width:16px;height:16px;margin-right:6px;vertical-align:-3px}
+
+.tbl tr.kb{background:var(--hover);box-shadow:inset 3px 0 0 var(--accent)} /* row picked with j/k */

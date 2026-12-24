@@ -31,6 +31,13 @@ const LOGIN_DONE: &str = "\0riotdone";
 const READY: &str = "\0ready"; // page painted: show the window (no white flash on start)
 const SHOW: &str = "\0show"; // tray click, or the app started again while hidden in the tray
 const QUIT: &str = "\0quit";
+const OVERLAY: &str = "\0overlay:"; // + "1" open / "0" close the mini live window
+// Mini live window: the main page posts its Live card here, the always-on-top window polls it. One copy of the app, no second poller.
+static OVERLAY_HTML: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+const OVERLAY_PAGE: &str = r#"<!DOCTYPE html><html data-theme="dark"><head><meta charset="utf-8"><title>All Tracker · Live</title><link rel="stylesheet" href="/style.css">
+<style>body{display:block;padding:8px;min-height:0}.live-card{margin:0}</style></head><body><div id="v"><div class="hint">Not in a match</div></div><script>
+let last = null; setInterval(() => fetch('/api/overlay/html', { headers: { 'X-AT': '1' } }).then(r => r.text()).then(h => { if (h !== last) v.innerHTML = (last = h) || '<div class="hint">Not in a match</div>'; }).catch(() => {}), 1000);
+</script></body></html>"#;
 const SITE_BAR: f64 = 44.0;
 
 // Web UI baked into the exe: (path, content type, text).
@@ -196,6 +203,9 @@ fn main() {
                     let has = |k: &'static str, v: Option<&str>| req.headers().iter().any(|h| h.field.equiv(k) && v.is_none_or(|v| h.value.as_str() == v));
                     if !(has("X-AT", None) && has("Host", Some(ADDR))) { text("forbidden", 403) }
                     else if path == "/api/show" { let _ = proxy.send_event(SHOW.into()); text("ok", 200) }
+                    else if path == "/api/overlay" { let _ = proxy.send_event(format!("{OVERLAY}{}", if body == "true" { 1 } else { 0 })); text("ok", 200) }
+                    else if path == "/api/overlay/post" { *OVERLAY_HTML.lock().unwrap_or_else(|e| e.into_inner()) = serde_json::from_str(&body).unwrap_or_default(); text("ok", 200) }
+                    else if path == "/api/overlay/html" { text(OVERLAY_HTML.lock().unwrap_or_else(|e| e.into_inner()).clone(), 200) }
                     else if path == "/api/notify" { let p = std::sync::Mutex::new(proxy.clone()); toast::show(&body, move || drop(p.lock().unwrap().send_event(SHOW.into()))).map_or_else(|e| text(e, 400), |_| text("ok", 200)) }
                     else { api(&path, &body) }
                 } else if *req.method() == Method::Post {
@@ -209,6 +219,7 @@ fn main() {
                     text("", 200)
                 } else {
                     let path = if path == "/" { "/index.html" } else { &path };
+                    if path == "/overlay" { return drop(req.respond(Response::from_string(OVERLAY_PAGE).with_header(Header::from_bytes("Content-Type", "text/html; charset=utf-8").unwrap()))); }
                     match FILES.iter().find(|f| f.0 == path) {
                         Some((_, ty, data)) => Response::from_string(*data)
                             .with_header(Header::from_bytes("Content-Type", format!("{ty}; charset=utf-8")).unwrap()),
@@ -294,9 +305,30 @@ fn main() {
     };
 
     let mut shown = false;
-    event_loop.run(move |event, _, flow| {
+    let mut overlay: Option<(tao::window::Window, wry::WebView)> = None;
+    event_loop.run(move |event, target, flow| {
         *flow = ControlFlow::Wait;
         match event {
+            Event::UserEvent(e) if e.starts_with(OVERLAY) => {
+                overlay = None; // reopen = fresh window; "0" just closes
+                if e.ends_with('1') {
+                    let w = WindowBuilder::new().with_title("All Tracker · Live").with_always_on_top(true).with_theme(Some(tao::window::Theme::Dark))
+                        .with_inner_size(tao::dpi::LogicalSize::new(420.0, 300.0)).with_min_inner_size(tao::dpi::LogicalSize::new(260.0, 140.0)).build(target);
+                    if let Ok(w) = w {
+                        let b = WebViewBuilder::new().with_url(format!("http://{ADDR}/overlay")).with_background_color((0, 0, 0, 255));
+                        #[cfg(not(target_os = "linux"))]
+                        let v = b.build(&w);
+                        #[cfg(target_os = "linux")]
+                        let v = { use tao::platform::unix::WindowExtUnix; use wry::WebViewBuilderExtUnix; b.build_gtk(w.default_vbox().unwrap()) };
+                        overlay = v.ok().map(|v| (w, v));
+                    }
+                }
+                let _ = webview.evaluate_script(&format!("window.ovState&&ovState({})", overlay.is_some()));
+            }
+            Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } if overlay.as_ref().is_some_and(|o| o.0.id() == window_id) => {
+                overlay = None;
+                let _ = webview.evaluate_script("window.ovState&&ovState(false)");
+            }
             Event::UserEvent(e) if e.starts_with(OPEN) => {
                 let url = &e[OPEN.len()..];
                 match &site {

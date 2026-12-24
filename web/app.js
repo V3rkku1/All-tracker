@@ -703,7 +703,7 @@ function gamePage(ctx, g, rawId, me) {
       ['builds', 'Usual builds', g === 'deadlock' && d.matches.length ? ph('dlb', 'Usual builds') : ''],
       ['records', 'All-time records', me ? records(g, all) : ''],
       ['activity', 'Activity', me ? activity(all) : ''],
-      ['mappool', 'Map picks & bans', g === 'cs2' ? mapPool(all) : ''],
+      ['mappool', 'Map picks & bans', g !== 'deadlock' ? mapPool(all) : ''],
       ['maps', g === 'deadlock' ? 'Heroes' : 'Maps', breakdown(g, all)],
       ['arsenal', 'Agents', g === 'valorant' ? arsenal(all) : ''],
       ['weapons', 'Weapons', g === 'valorant' ? weaponPanel(all) : ''],
@@ -745,11 +745,12 @@ function matchPage(ctx, g, rawId) {
         ${d.replay && isApp ? `<button class="btn" data-act="dl-match" data-id="${esc(d.replay.id)}">${icon('download')} Download replay</button>` : ''}
         <button class="btn" data-act="share-match" title="Copy a match card image">${icon('share')} Share</button>
         ${d.link ? `<a class="btn" href="${esc(d.link.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(d.link.name)}</a>` : ''}</div>
+      ${roundsView(d.rounds)}
       ${d.teams.map(t => `<div class="sec"><span class="label">${esc(t.name)} <span class="${t.won ? 'w' : 'l'}" style="margin-left:8px">${t.won ? 'WIN' : 'LOSS'}</span></span><span class="mono" style="font-size:18px">${esc(t.score ?? '')}</span></div>
         <div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Player</th>${d.cols.map(c => `<th class="r">${esc(c)}</th>`).join('')}<th></th></tr></thead><tbody>
         ${t.players.map(p => { const isMe = p.id.toLowerCase() === mine || p.id === mine3; return `<tr class="${p.id === '0' ? '' : 'click'}${isMe ? ' me' : ''}"${p.id === '0' ? '' : ` data-href="#/p/${g}/${encodeURIComponent(p.id)}" title="Look up ${esc(p.name)}"`}${p.puuid ? ` data-puuid="${esc(p.puuid)}"` : ''}${p.sid64 ? ` data-sid64="${esc(p.sid64)}"` : ''}>
           <td class="main">${p.icon ? `<img class="pav" src="${esc(p.icon)}" alt="">` : g === 'valorant' ? '' : `<span class="pav" data-sid="${esc(p.id)}" data-k="av"></span>`}${p.party ? `<span class="party p${p.party % 4}" title="Party ${p.party}">${p.party}</span>` : ''}${esc(p.name)}<span data-sid="${esc(p.id)}" data-k="vac"></span>${p.sub ? ` <span class="dim">· ${esc(p.sub)}</span>` : ''}${isMe ? ' <span class="tag">you</span>' : ''}</td>${p.cols.map((c, i) => `<td class="r mono" data-c="${esc(d.cols[i])}">${c?.h ?? esc(c)}</td>`).join('')}<td class="r dim">${icon('search').replace('<svg', '<svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:1.6"')}</td></tr>`; }).join('')}
-        </tbody></table></div>`).join('')}${roundsView(d.rounds)}${soulsView(d.souls)}${buildView(d.build)}`;
+        </tbody></table></div>`).join('')}${soulsView(d.souls)}${buildView(d.build)}`;
     steamFill(g); if (g === 'valorant') valRanks(d.region); if (g === 'cs2') leetRanks(); if (d.build?.known && !d.build.brawl) dlTiming(d.build.hero); // Brawl buy times don't compare to normal games
     lastMatch = { g, d: matchCard(d, mine, mine3) };
   });
@@ -1122,7 +1123,7 @@ const GTABS = [['overview', 'Overview', ['stats', 'recent', 'perf', 'rankplan', 
 // CS2 Premier veto help: best maps to pick and worst to ban by win rate (Premier matches, else all), 3+ games each.
 function mapPool(ms) {
   const prem = ms.filter(m => m.rank > 0), use = prem.length >= 10 ? prem : ms, by = {};
-  for (const m of use) { if (!m.title) continue; const x = (by[m.title] ??= { m: m.title, n: 0, w: 0 }); x.n++; x.w += m.res === 'W'; }
+  for (const m of use) { const k = m.title?.split(' · ')[0]; if (!k) continue; const x = (by[k] ??= { m: k, n: 0, w: 0 }); x.n++; x.w += m.res === 'W'; } // Valorant titles are 'map · agent'
   const rows = Object.values(by).filter(x => x.n >= 3).sort((a, b) => b.w / b.n - a.w / a.n || b.n - a.n);
   if (rows.length < 2) return '';
   const pct = x => Math.round(x.w / x.n * 100) + '%', cap = t => t[0].toUpperCase() + t.slice(1), half = Math.min(2, Math.floor(rows.length / 2));
@@ -1317,7 +1318,7 @@ function overview(ctx) {
       d.matches.slice(0, 5).forEach(m => recent.push({ ...m, g }));
       cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/${g}"><div class="top"><span class="label" style="color:${GAMES[g].c}">${GAMES[g].name}</span>${live[g] ? '<span class="live-h">live</span>' : `<span class="dim mono" style="font-size:11px">${l20[0] ? ago(l20[0].t) : ''}</span>`}</div>
         <div><div class="rank">${g === 'valorant' ? rankImg(d.rank) : ''}${esc(d.rank)}</div><div class="mono dim" style="font-size:12px">${esc(d.name)}</div></div>
-        <div class="nums"><div><span class="k">K/D</span><b>${l20.length ? kd(sum(l20, m => m.k), sum(l20, m => m.d)) : '—'}</b></div><div><span class="k">Win</span><b>${l20.length ? f(l20.filter(m => m.res === 'W').length / l20.length * 100) + '%' : '—'}</b></div><div><span class="k" title="your last match">Last ${statLabel[g]}</span><b>${esc(l20[0]?.stat ?? '—')}</b></div></div>
+        <div class="nums"><div><span class="k">K/D</span><b>${l20.length ? kd(sum(l20, m => m.k), sum(l20, m => m.d)) : '—'}</b></div><div><span class="k">Win</span><b>${l20.length ? f(l20.filter(m => m.res === 'W').length / l20.length * 100) + '%' : '—'}</b></div><div><span class="k" title="your last match">Last ${statLabel[g]}</span><b>${esc(l20[0]?.stat ?? '—')}</b></div>${isApp ? `<div><span class="k" title="counted while the app runs">Today</span><b>${hm(playGet()[playDay(Date.now())]?.[g] || 0)}</b></div>` : ''}</div>
         ${g === 'valorant' && valAccs().length > 1 ? `<div class="accrow">${valAccs().filter(n => n !== S.valName).map(n => `<span data-vacc="${esc(n)}" title="${esc(n)}">${esc(accLabel(n))} <b>…</b></span>`).join('')}</div>` : ''}
         ${formStrip(d.matches)}</a>`);
       const rr = g === 'valorant' && d.rr ? sum(d.rr.filter(x => x.t >= since), x => x.d) : null;
@@ -2076,6 +2077,8 @@ function settingsPage(ctx) {
       <label class="field"><span>Check on start</span><input type="checkbox" class="switch" data-k="autoUpdate" ${S.autoUpdate ? 'checked' : ''}></label>
       <label class="field"><span>Start with Windows<br><small class="dim">hidden in the tray</small></span><input type="checkbox" class="switch" data-k="autostart" ${S.autostart ? 'checked' : ''}></label>
       <label class="field"><span>Notify when a match is found<br><small class="dim">Windows notification: live stats ready</small></span><input type="checkbox" class="switch" data-k="notify" ${S.notify ? 'checked' : ''}></label>
+      <label class="field"><span>Tilt guard<br><small class="dim">suggest a break after 3 losses in a row today</small></span><input type="checkbox" class="switch" data-k="tilt" ${S.tilt !== false ? 'checked' : ''}></label>
+      <label class="field"><span>Session summary<br><small class="dim">today's record when you close a game</small></span><input type="checkbox" class="switch" data-k="sessionSum" ${S.sessionSum !== false ? 'checked' : ''}></label>
       <div id="upd" class="upd"></div></div></div>
     <div class="set"><div><h3>Phone live view</h3><p>Shows the Live card on your phone, for when you have no second monitor. The phone must be on the same Wi-Fi. Windows may ask to allow All Tracker on private networks: allow it.</p></div><div class="fields">
       ${phoneFields()}${S.phone && isApp ? `<div class="row-flex"><a class="btn" href="#/tools/phone">${icon('sliders')} Customize phone look</a></div>` : ''}</div></div>
@@ -2083,8 +2086,8 @@ function settingsPage(ctx) {
       <label class="field"><span>Show on Discord</span><input type="checkbox" class="switch" data-k="discord" ${S.discord ? 'checked' : ''}></label>
       <label class="field"><span>Application ID</span>${inp('discordId', '123456789012345678')}</label>
       <div class="field"><span></span><span class="hint grow">Discord needs an app for the status name: open discord.com/developers/applications, press New Application, name it (e.g. "All Tracker", shown as "Playing All Tracker") and copy its Application ID here.</span><button class="btn" data-act="discord-test">Test</button></div></div></div>` : ''}
-    <div class="set"><div><h3>Data</h3><p>Back up or move your settings and crosshair library.</p></div><div class="fields"><div class="row-flex">
-      <button class="btn" data-act="export">${icon('download')} Export</button><button class="btn" data-act="import">${icon('upload')} Import</button><button class="btn" data-act="clear-cache">Clear cache</button></div></div></div>`;
+    <div class="set"><div><h3>Data</h3><p>Back up or move your settings and crosshair library, or export your matches as a spreadsheet.</p></div><div class="fields"><div class="row-flex">
+      <button class="btn" data-act="export">${icon('download')} Export</button><button class="btn" data-act="import">${icon('upload')} Import</button><button class="btn" data-act="csv" title="Every saved match, one row each, for Excel or Google Sheets">${icon('download')} Matches (CSV)</button><button class="btn" data-act="clear-cache">Clear cache</button></div></div></div>`;
   view().oninput = view().onchange = e => {
     const nv = e.target.dataset.nav; if (nv) { S.hideNav = e.target.checked ? S.hideNav.filter(h => h !== nv) : [...S.hideNav, nv]; return saveS(), nav(); }
     const k = e.target.dataset.k; if (!k) return;
@@ -2293,23 +2296,39 @@ const LIVE_HOW = {
   deadlock: ['Start Deadlock', 'Shows while you play (PC app), with every player and hero when your match is in the top 200 of the watch tab. Checked every 30 seconds. Players need your Steam ID in settings.'],
 };
 function livePage() { livePaint(); }
+// Mini live window (PC app): always on top, shows the Live card. The app posts the card; the window polls it (main.rs).
+let ovOn = false, ovLast = null;
+const ovBtn = () => isApp ? `<button class="btn" data-act="overlay" title="Small always-on-top window with the Live card, for one monitor">${icon('ext')} ${ovOn ? 'Close mini window' : 'Mini live window'}</button>` : '';
+window.ovState = on => { ovOn = on; ovLast = null; if (location.hash === '#/live') livePaint(); };
+if (isApp) setInterval(() => { if (!ovOn) return; const g = liveGame(), d = g && live[g], h = d ? `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}` : '';
+  if (h !== ovLast) api('/overlay/post', ovLast = h).catch(() => {}); }, 1000);
 function livePaint() {
   const el = view(), g = liveGame(), d = g && live[g];
   head(g ? 'Live · ' + GAMES[g].name : 'Live', [['All Tracker'], ['Live']], g ? GAMES[g].c : 'var(--green)');
-  el.innerHTML = d ? `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}${luStrip(g, d.lmap, d.lag)}
+  el.innerHTML = d ? `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${isApp ? `<div class="row-flex" style="margin:10px 0 0">${ovBtn()}</div>` : ''}${d.cs ? csLive(d.cs) : ''}${luStrip(g, d.lmap, d.lag)}
       <div class="charts bd" style="--g:${d.menu ? 1 : 2};margin-top:22px">${d.menu ? '' : liveRecord(g, d.title)}${liveSession(g)}</div>${playPanel()}`
     : `<div class="sec" style="margin-top:0"><span class="label">Not in a match</span><span class="dim" style="font-size:12px">live data appears here by itself when a match starts</span></div>
-      <div class="ov">${Object.keys(GAMES).map(x => liveIdle(x)).join('')}</div>${isApp ? `<div class="row-flex" style="margin-top:14px"><a class="btn" href="#/tools/phone">${icon('share')} ${S.phone ? 'Phone view is on' : 'Show live data on your phone'}</a><span class="hint">No second monitor? Scan a QR code and follow the match on your phone.</span></div>` : ''}${playPanel()}`;
+      <div class="ov">${Object.keys(GAMES).map(x => liveIdle(x)).join('')}</div>${isApp ? `<div class="row-flex" style="margin-top:14px"><a class="btn" href="#/tools/phone">${icon('share')} ${S.phone ? 'Phone view is on' : 'Show live data on your phone'}</a>${ovBtn()}<span class="hint">No second monitor? Scan a QR code and follow the match on your phone.</span></div>` : ''}${playPanel()}`;
   if (g === 'valorant') valRanks(live.valorant.vreg, el);
 }
 // Play time: every minute the PC app adds the time since the last tick to each game that's running.
 // Days start at the session reset hour. Kept 400 days in localStorage.
 const playDay = t => new Date(t - S.resetHour * 36e5).toLocaleDateString('sv'); // YYYY-MM-DD
 const playGet = () => JSON.parse(localStorage.getItem('atPlay') || '{}');
-let playLast = Date.now();
+let playLast = Date.now(), playOn = {};
+// Game closed: once its last match has had time to show up, sum up today's games.
+function sessionToast(g) {
+  const d = ready(g) && cget(`prof:${g}:${myId(g)}`)?.data, s = (d?.matches || []).filter(m => m.t >= sessionStart());
+  if (!s.length || S.sessionSum === false) return;
+  const W = s.filter(m => m.res === 'W').length, L = s.filter(m => m.res === 'L').length, best = [...s].sort((a, b) => (b.k - b.d) - (a.k - a.d))[0];
+  const rr = g === 'valorant' && d.rr ? sum(d.rr.filter(x => x.t >= sessionStart()), x => x.d) : null;
+  toast(`${GAMES[g].name} today: ${W}W ${L}L · ${kd(sum(s, m => m.k), sum(s, m => m.d))} K/D${rr != null ? ` · ${rr >= 0 ? '+' : ''}${rr} RR` : ''} · best ${best.title} ${best.k}/${best.d}/${best.a}`, { ms: 20000, action: { label: 'Open', fn: () => go('#/' + g) } });
+}
 function playTick() {
   const now = Date.now(), dt = Math.min(now - playLast, 12e4) / 1e3; playLast = now; // cap: sleep/hibernate gaps don't count
   const on = { cs2: now - gsiAt < 3e4, valorant: valOn, deadlock: dlWasIn }, P = playGet(), day = (P[playDay(now)] ??= {});
+  for (const g in on) if (playOn[g] && !on[g]) setTimeout(() => refreshAll().then(() => sessionToast(g)), 9e4); // refresh first: pulls the match just played
+  playOn = on;
   if (!Object.values(on).some(Boolean)) return;
   for (const g in on) if (on[g]) day[g] = Math.round((day[g] || 0) + dt);
   const keep = Object.keys(P).sort().slice(-400); lsSet('atPlay', JSON.stringify(Object.fromEntries(keep.map(k => [k, P[k]]))));
@@ -2653,7 +2672,9 @@ function checkNew(g, d) {
   const m = d.matches[0]; if (!m) return;
   if (g === 'valorant') g += ':' + S.valName.toLowerCase(); // per account, so switching doesn't announce old matches
   if (seen[g] && seen[g] !== m.id) toast(`New ${GAMES[g.split(':')[0]].name} match: ${m.res === 'W' ? 'win' : m.res === 'L' ? 'loss' : 'draw'} · ${m.title} · ${m.k ?? '-'}/${m.d ?? '-'}/${m.a ?? '-'}`, { ms: 6000 });
-  seen[g] = m.id; localStorage.setItem('atSeen', JSON.stringify(seen));
+  // Tilt guard: 3+ losses in a row this session, said once per new loss.
+  if (seen[g] && seen[g] !== m.id && m.res === 'L' && S.tilt !== false) { const ss = d.matches.filter(x => x.t >= sessionStart()), i = ss.findIndex(x => x.res !== 'L'), n = i < 0 ? ss.length : i; if (n >= 3) toast(`${n} losses in a row today. A 10-minute break usually helps more than one more game.`, { bad: true, ms: 15000 }); }
+  seen[g] = m.id; lsSet('atSeen', JSON.stringify(seen));
 }
 async function refreshAll(quiet = true, all = !quiet) {
   const cnt = () => sum(Object.keys(GAMES), g => hist(g).length), n0 = quiet ? 0 : cnt();
@@ -2675,8 +2696,8 @@ const startLoop = () => { clearInterval(loop); loop = setInterval(() => !documen
 
 // ---------- navigation
 // [title, href, game, icon, tile color]
-const NAV = [['', [['Overview', '#/', '', 'grid', 'var(--blue)']]], ['Games', [['CS2', '#/cs2', 'cs2', 'target'], ['Valorant', '#/valorant', 'valorant', 'val'], ['Deadlock', '#/deadlock', 'deadlock', 'hex']]],
-  ['Library', [['Players', '#/players', '', 'person', 'var(--green)'], ['Replays', '#/replays', '', 'film', 'var(--indigo)'], ['Tools', '#/tools', '', 'wrench', 'var(--teal)'], ['Achievements', '#/achievements', '', 'star', 'var(--orange)'], ['Valorant shop', '#/shop', '', 'val', 'var(--valorant)']]], ['', [['Settings', '#/settings', '', 'gear', 'var(--gray)']]]];
+const NAV = [['', [['Overview', '#/', '', 'grid', 'var(--blue)']]], ['Games', [['CS2', '#/cs2', 'cs2', 'target'], ['Valorant', '#/valorant', 'valorant', 'val'], ['Valorant shop', '#/shop', '', 'val', 'var(--valorant)'], ['Deadlock', '#/deadlock', 'deadlock', 'hex']]],
+  ['Library', [['Players', '#/players', '', 'person', 'var(--green)'], ['Replays', '#/replays', '', 'film', 'var(--indigo)'], ['Tools', '#/tools', '', 'wrench', 'var(--teal)'], ['Achievements', '#/achievements', '', 'star', 'var(--orange)']]], ['', [['Settings', '#/settings', '', 'gear', 'var(--gray)']]]];
 const flatNav = NAV.flatMap(s => s[1]);
 function nav() {
   const h = location.hash || '#/';
@@ -2718,6 +2739,7 @@ function palRender() {
   const q = $('#palIn').value.trim(), ql = q.toLowerCase();
   const items = [...flatNav.map(([t, h]) => ({ t: 'Go to ' + t, h, k: 'page' })), { t: 'Lineups: save and practise CS2 / Valorant lineups', h: '#/tools/lineups', k: 'tool' }, { t: 'Crosshair studio', h: '#/tools/crosshair', k: 'tool' }, { t: 'Sensitivity converter', h: '#/tools/sens', k: 'tool' }, { t: 'Music auto-pause', h: '#/tools/music', k: 'tool' }, { t: 'Stretched resolution switcher', h: '#/tools/res', k: 'tool' }, { t: 'Phone view: live data on your phone (QR)', h: '#/tools/phone', k: 'tool' },
     { t: 'Refresh all data', fn: () => refreshAll(false), k: 'action' },
+    ...(isApp ? [{ t: ovOn ? 'Close mini live window' : 'Open mini live window (always on top)', fn: () => api('/overlay', !ovOn), k: 'action' }] : []),
     ...riotSaved.filter(n => !same(n, riotOn())).map(n => ({ t: 'Riot Client: switch to ' + (S.riotNick?.[n.toLowerCase()] ? `${S.riotNick[n.toLowerCase()]} (${n})` : n), fn: () => riotSwitch(n), k: 'account' })),
     ...valAccs().filter(n => n !== S.valName).map(n => ({ t: 'Switch Valorant account: ' + n, fn: () => { S.valName = n; saveS(); toast('Valorant: ' + n); location.hash.startsWith('#/valorant') ? route(true) : go('#/valorant'); }, k: 'account' })), ...(isApp ? [{ t: 'Check for updates', fn: () => (go('#/settings'), setTimeout(() => updateCheck(false), 50)), k: 'action' }] : []),
     ...(JSON.parse(localStorage.getItem('atXhLib') || '[]')).map(x => ({ t: 'Copy crosshair: ' + x.name, fn: () => copy(x.code, 'Crosshair code copied'), k: x.game }))].filter(i => i.t.toLowerCase().includes(ql));
@@ -2747,6 +2769,12 @@ document.addEventListener('keydown', e => {
   if (e.key === '/') { e.preventDefault(); palOpen(); }
   else if (/^[1-9]$/.test(e.key) && flatNav[+e.key - 1]) go(flatNav[+e.key - 1][1]);
   else if (e.key.toLowerCase() === 'r') refreshAll(false);
+  else if (/^[jk]$/i.test(e.key) || (e.key === 'Enter' && $('tr.kb'))) { // j/k: move through clickable rows (matches), Enter opens
+    const rows = [...document.querySelectorAll('#view tr.click')], i = rows.findIndex(r => r.classList.contains('kb'));
+    if (e.key === 'Enter') return rows[i]?.click();
+    const n = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key.toLowerCase() === 'j' ? 1 : -1)))]; if (!n) return;
+    rows[i]?.classList.remove('kb'); n.classList.add('kb'); n.scrollIntoView({ block: 'nearest' });
+  }
 });
 document.addEventListener('click', async e => {
   const href = e.target.closest('[data-href]');
@@ -2821,6 +2849,15 @@ document.addEventListener('click', async e => {
         const blob = new Blob([JSON.stringify({ settings: S, crosshairs: JSON.parse(localStorage.getItem('atXhLib') || '[]'), history: Object.fromEntries(Object.keys(GAMES).map(g => [g, hist(g)])), valHistory: Object.fromEntries(valAccs().map(a => [a, hist('valorant', a)])), // every Valorant account, not only the active one
           shops: Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('atShop:')).map(k => [k.slice(7), shopHist(k.slice(7))])), wishlist: wish(), play: playGet() }, null, 2)], { type: 'application/json' });
         const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'all-tracker-backup.json' }); a.click(); return;
+      }
+      case 'overlay': return api('/overlay', !ovOn).catch(e => toast(e.message, { bad: true }));
+      case 'csv': {
+        // One row per saved match, every game and Valorant account. Quotes doubled, every field quoted (titles hold commas).
+        const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`, rows = [['game', 'account', 'date', 'result', 'title', 'mode', 'kills', 'deaths', 'assists', 'score', 'stat', 'match id']];
+        const add = (g, acc, ms) => ms.forEach(m => rows.push([GAMES[g].name, acc, new Date(m.t).toISOString(), m.res, m.title, m.sub, m.k, m.d, m.a, m.score, m.stat, m.id]));
+        add('cs2', S.cs2Id, hist('cs2')); valAccs().forEach(a => add('valorant', a, hist('valorant', a))); add('deadlock', S.dlId, hist('deadlock'));
+        if (rows.length < 2) return toast('No saved matches yet');
+        const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' })), download: 'all-tracker-matches.csv' }); a.click(); return; // BOM: Excel reads UTF-8 names
       }
       case 'import': {
         const i = Object.assign(document.createElement('input'), { type: 'file', accept: '.json' });

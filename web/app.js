@@ -2539,7 +2539,7 @@ async function dlLive() {
   const mins = t => Math.max(0, Math.round((Date.now() / 1e3 - t) / 60)) + ' min';
   if (!m) { // not in the watch tab's top 200: no live feed exists, so show your own numbers from the saved profile
     // Test: match ID from Deadlock's console.log (-condebug), then players and heroes from deadlock-api's spectator stream.
-    const lg = isApp ? await api('/deadlock/log').catch(() => null) : null, lob = lg?.id ? await dlLobby(lg.id, id) : null;
+    const lg = isApp ? await api('/deadlock/log').catch(() => null) : null, lob = lg?.id ? (dlLobby(lg.id, id), dlLob.v) : null; // don't wait: the stream can take minutes, the card shows meanwhile
     const how = !isApp ? '' : !lg?.found ? 'Live players outside the top 200 (test): add -condebug to Deadlock launch options in Steam.' : !lg.id ? 'console.log found, no match ID in it yet.' : `Match ${lg.id} from console.log${lob?.length ? '' : ' · waiting for spectator stream'}`;
     const pd = cget(`prof:deadlock:${myId('deadlock')}`)?.data, ms = pd?.matches || [], td = ms.filter(x => x.t >= sessionStart()), w = td.filter(x => x.res === 'W').length;
     return setLive('deadlock', { tag: 'In game', title: pd?.rank && pd.rank !== '—' ? `Deadlock · main ${pd.rank}` : 'Deadlock', big: mins(dlStart / 1e3), sub: 'playing · players and heroes show only for top-200 watch-tab matches',
@@ -2561,20 +2561,20 @@ async function dlLive() {
 }
 
 // Players and heroes of any match by ID: deadlock-api spectates it and streams the player controllers (cached per match).
-let dlLob = { id: 0, p: null };
+let dlLob = { id: 0, p: null, v: null };
 const dlLobby = (mid, me) => {
   if (dlLob.id !== mid) {
-    dlLob = { id: mid, p: new Promise(done => {
+    dlLob = { id: mid, v: null, p: new Promise(done => {
       const rows = {}, e = new EventSource(`${DLA}/matches/demo/live/query?match_id=${mid}&query=${encodeURIComponent('SELECT entity_index, "m_steamID", "m_iTeamNum", "m_PlayerDataGlobal__m_nHeroID" AS hero FROM CCitadelPlayerController WHERE "m_steamID" > 0 LIMIT 12')}`);
-      e.onmessage = m => { const r = JSON.parse(m.data), sid = m.data.match(/"m_steamID":(\d+)/)?.[1]; if (sid) rows[r.entity_index] = { id: Number(BigInt(sid) - 76561197960265728n), team: r.m_iTeamNum, hero: r.hero }; };
-      const end = () => { e.close(); done(Object.values(rows)); };
-      e.addEventListener('end', end); e.addEventListener('error', end); setTimeout(end, 45000); // relay can take a while to start broadcasting
+      e.onmessage = m => { const r = JSON.parse(m.data), sid = m.data.match(/"m_steamID":(\d+)/)?.[1]; if (sid) rows[r.entity_index] = { id: Number(BigInt(sid) - 76561197960265728n), team: r.m_iTeamNum, hero: r.hero }; if (Object.keys(rows).length >= 12) end(); };
+      const end = () => { clearTimeout(t); e.close(); done(Object.values(rows)); }, t = setTimeout(end, 120000); // relay spin-up is ~1 min outside the watch tab
+      e.addEventListener('end', end); e.addEventListener('error', () => e.readyState === EventSource.CLOSED && end()); // CONNECTING: EventSource retries by itself; CLOSED: HTTP error such as 429
     }).then(async ps => {
       if (!ps.length) { dlLob.id = 0; return null; } // stream not up yet: retry next poll
       const [hm, steam] = await Promise.all([heroMap(), get(`${DLA}/players/steam?account_ids=${ps.map(p => p.id).filter(Boolean).join(',')}`).catch(() => [])]);
       const nm = Object.fromEntries(steam.map(p => [p.account_id, p.personaname])), myTeam = ps.find(p => p.id === me)?.team;
       return ps.filter(p => p.id !== me).map(p => ({ id: p.id, name: `${nm[p.id] || p.id} · ${hm[p.hero] || ''}${p.team === myTeam ? ' · ally' : ''}` }));
-    }) };
+    }).then(v => (dlLob.id === mid && (dlLob.v = v), v)) };
   }
   return dlLob.p;
 };

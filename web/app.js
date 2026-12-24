@@ -1827,8 +1827,16 @@ const skinCard = (m, id, price, extra = '') => { const s = m[id] || { n: 'Unknow
 let riotSaved = [];
 const riotLoad = () => isApp ? api('/riot/accounts').then(v => ((riotSaved = v), riotPaint(), v)).catch(() => riotSaved) : Promise.resolve([]);
 // id null = add account: client restarts signed out, the next new sign-in is saved by valMe.
-let riotAdding = false;
-const riotSwitch = id => { riotAdding = id == null; toast(id == null ? 'Riot Client restarts signed out: sign in to the new account with "Stay signed in" ticked' : `Switching the Riot Client to ${id}… it restarts`); $('#riotPop').hidePopover?.(); return api('/riot/switch', id).then(() => { shopLast = null; setTimeout(() => location.hash.startsWith('#/shop') && route(true), 15000); }).catch(e => toast(e.message, { bad: true })); };
+let riotAdding = false, riotSwitching = null; // riotSwitching: { id (null = new account), t } until valMe sees a sign-in
+const riotSwitchEnd = msg => { riotSwitching = null; riotPaint(); msg && toast(msg, { bad: true }); };
+const riotSwitch = id => {
+  if (riotSwitching) return toast('Already switching, wait for the Riot Client to sign in');
+  riotAdding = id == null; riotSwitching = { id, t: Date.now() }; riotPaint();
+  toast(id == null ? 'Riot Client restarts signed out: sign in to the new account with "Stay signed in" ticked' : `Switching the Riot Client to ${id}… it restarts`);
+  const me = riotSwitching; // new accounts wait for the user to type a password, so only a saved login times out
+  if (id != null) setTimeout(() => riotSwitching === me && riotSwitchEnd(`The Riot Client did not sign in to ${id}. Open it to check, or re-save that login.`), 9e4);
+  return api('/riot/switch', id).catch(e => riotSwitchEnd(e.message));
+};
 // Account card data from HenrikDev: card picture, level, rank (cached 6h).
 const riotInfo = n => fetchC('vinfo:' + n.toLowerCase(), async () => {
   const [a, t] = n.split('#').map(encodeURIComponent), h = { Authorization: key('valorant') }, acc = (await get(`${HEN}/v1/account/${a}/${t}`, h)).data || {};
@@ -1846,18 +1854,19 @@ async function riotPaint() {
   btn.hidden = !isApp || !(on || riotSaved.length);
   if (btn.hidden) return;
   const me = on && await riotInfo(on);
-  btn.innerHTML = `${me?.img ? `<img src="${esc(me.img)}" alt="">` : `<span class="riot-av">${icon('person')}</span>`}<span class="riot-t"><b>${esc(on ? riotName(on) : 'Riot Client')}</b><small>${on ? 'signed in' : 'not running'}</small></span>`;
+  const sw = riotSwitching, swTo = sw && (sw.id ? riotName(sw.id) : 'new account');
+  btn.innerHTML = `${me?.img && !sw ? `<img src="${esc(me.img)}" alt="">` : `<span class="riot-av">${icon('person')}</span>`}<span class="riot-t"><b>${esc(sw ? swTo : on ? riotName(on) : 'Riot Client')}</b><small>${sw ? 'switching…' : on ? 'signed in' : 'not running'}</small></span>`;
   btn.title = on ? `Riot Client: ${on}. Click to switch account.` : 'Switch Riot account';
   if (!pop.matches(':popover-open')) return; // cards fill when opened
   const list = [...riotSaved, ...(on && !riotSaved.some(n => same(n, on)) ? [on] : [])], info = await Promise.all(list.map(riotInfo));
-  pop.innerHTML = `<div class="riot-h"><b>Riot accounts</b><span class="hint">Switching closes Valorant and restarts the Riot Client.</span></div>
-    ${list.map((n, i) => { const x = info[i], cur = same(n, on), saved = riotSaved.some(s => same(s, n));
+  pop.innerHTML = `<div class="riot-h"><b>Riot accounts</b><span class="hint">${sw ? `Switching to ${esc(swTo)}… waiting for the Riot Client to sign in.` : 'Switching closes Valorant and restarts the Riot Client.'}</span></div>
+    ${list.map((n, i) => { const x = info[i], cur = !sw && same(n, on), saved = riotSaved.some(s => same(s, n));
       return `<div class="riot-card${cur ? ' on' : ''}">${x.img ? `<img src="${esc(x.img)}" alt="">` : `<span class="riot-av">${icon('person')}</span>`}
         <div class="riot-i"><input class="riot-nick" data-nick="${esc(n)}" value="${esc(S.riotNick?.[n.toLowerCase()] || '')}" placeholder="${esc(n.split('#')[0])}" aria-label="Nickname for ${esc(n)}" title="Nickname: click to edit">
           <small class="dim">${esc(n)}${x.lvl ? ` · level ${x.lvl}` : ''}</small><small>${rankImg(x.rank || '')}${esc(x.rank || '—')}${x.rr != null && x.rank !== 'Unranked' ? ` · ${x.rr} RR` : ''}</small></div>
-        <div class="riot-b">${cur ? (saved ? '<span class="tag">signed in</span>' : `<button class="btn pri" data-act="riot-save" title="Sign in with Stay signed in ticked first">Save login</button>`) : `<button class="btn pri" data-act="riot-switch" data-n="${esc(n)}">Switch</button>`}
+        <div class="riot-b">${cur ? (saved ? '<span class="tag">signed in</span>' : `<button class="btn pri" data-act="riot-save" title="Sign in with Stay signed in ticked first">Save login</button>`) : sw && same(n, sw.id) ? '<span class="tag">switching…</span>' : `<button class="btn pri" data-act="riot-switch" data-n="${esc(n)}"${sw ? ' disabled' : ''}>Switch</button>`}
           ${saved ? `<button class="ib" data-act="riot-forget" data-n="${esc(n)}" title="Forget saved login" aria-label="Forget ${esc(n)}">${icon('x')}</button>` : ''}</div></div>`; }).join('') || '<div class="hint">Sign in to the Riot Client with "Stay signed in" ticked, then save the login here.</div>'}
-    <button class="btn" data-act="riot-add" style="margin-top:8px;width:100%">${icon('person')} Add account</button>
+    <button class="btn" data-act="riot-add" style="margin-top:8px;width:100%"${sw ? ' disabled' : ''}>${icon('person')} Add account</button>
     <div class="hint" style="margin-top:6px">Logins are saved on this PC only, no passwords. Re-save if Riot signs an account out.</div>`;
 }
 document.addEventListener('toggle', e => e.target.id === 'riotPop' && e.newState === 'open' && riotPaint(), true);
@@ -2490,7 +2499,11 @@ window.valMe = (name, region, puuid) => {
   if (name) shopSave(name);
   const was = riotOn(); riotSeenAt = Date.now();
   if (!name?.includes('#') || name === riotSeen) return void (was || riotPaint());
-  riotSeen = name; riotPaint();
+  const prev = riotSeen, wasSw = !!riotSwitching;
+  riotSeen = name; accLast = shopLast = null; // a new account's shop, loadout and pass, never the last one's
+  if (riotSwitching) { const to = riotSwitching.id; riotSwitchEnd(to && !same(to, name) ? `The Riot Client signed in to ${name}, not ${to}: switch again, or sign in to ${to} and save its login.` : ''); if (!to || same(to, name)) toast('Riot Client: signed in as ' + name); }
+  else riotPaint();
+  if ((prev || wasSw) && location.hash.startsWith('#/shop')) route(true); // not on app start: the page is loading that account already
   if (riotAdding && !riotSaved.some(n => same(n, name))) { riotAdding = false; setTimeout(() => api('/riot/save').then(id => { toast('Added ' + id); riotLoad(); }).catch(e => toast(e.message, { bad: true })), 5000); } // login files flush after sign-in
   if (name.toLowerCase() === S.valName.toLowerCase()) return;
   S.valAccs = [...valAccs(), name]; S.valName = name; if (region) S.valRegion = region; saveS();

@@ -66,6 +66,7 @@ pub fn http() -> ureq::Agent {
     ureq::Agent::config_builder()
         .tls_config(ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
         .timeout_connect(Some(std::time::Duration::from_secs(10)))
+        .timeout_recv_response(Some(std::time::Duration::from_secs(20))) // a stalled server (Riot store) must not hang a page; bodies (downloads) stay unlimited
         .build()
         .into()
 }

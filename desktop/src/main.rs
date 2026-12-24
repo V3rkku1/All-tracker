@@ -37,7 +37,7 @@ const OVLOCK: &str = "\0ovlock:"; // + "1" locked: no frame, see-through, clicks
 static OVERLAY_HTML: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 const OVERLAY_PAGE: &str = r#"<!DOCTYPE html><html data-theme="dark"><head><meta charset="utf-8"><title>All Tracker · Live</title><link rel="stylesheet" href="/style.css">
 <style>html,body{background:#000}body{display:block;padding:8px;min-height:0}.live-card{margin:0}
-.lock,.lock body{background:transparent}.lock .live-card,.lock .board>*{background:rgba(0,0,0,.62)!important;border-color:transparent!important}.lock .hint{display:none}</style></head><body><div id="v"><div class="hint">Not in a match</div></div><script>
+.lock,.lock body{background:transparent}.lock .live-card,.lock .board>*{background:rgba(0,0,0,.62)!important;border-color:transparent!important}.lock #v>.hint{display:none}</style></head><body><div id="v"><div class="hint">Not in a match</div></div><script>
 let last = null; setInterval(() => fetch('/api/overlay/html', { headers: { 'X-AT': '1' } }).then(r => r.text()).then(h => { if (h !== last) v.innerHTML = (last = h) || '<div class="hint">Not in a match</div>'; }).catch(() => {}), 1000);
 </script></body></html>"#;
 const SITE_BAR: f64 = 44.0;

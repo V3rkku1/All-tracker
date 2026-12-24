@@ -35,6 +35,7 @@ const sum = (a, fn) => a.reduce((s, x) => s + (fn(x) || 0), 0);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export function toast(msg, opt = {}) {
+  if (opt.bad && !navigator.onLine) return; // offline: the bar says it once, not one red toast per failed call
   const el = document.createElement('div');
   el.className = 'toast' + (opt.bad ? ' bad' : '');
   el.innerHTML = esc(msg) + (opt.action ? ` <button class="btn" style="margin-left:10px;height:26px">${esc(opt.action.label)}</button>` : '');
@@ -2337,11 +2338,18 @@ const LIVE_HOW = {
 function livePage() { livePaint(); }
 // Mini live window (PC app): always on top, shows the Live card. The app posts the card; the window polls it (main.rs).
 let ovOn = false, ovLast = null;
-const ovBtn = () => isApp ? `<button class="btn" data-act="overlay" title="Small always-on-top window with the Live card. Shows over games in borderless (windowed) fullscreen, not exclusive fullscreen.">${icon('ext')} ${ovOn ? 'Close mini window' : 'Mini live window'}</button>${ovOn ? `<button class="btn" data-act="ov-lock" title="${S.ovLock ? 'Give it a frame again to move or resize it' : 'No frame, see-through, clicks pass to the game'}">${S.ovLock ? 'Unlock to move' : 'Lock over game'}</button>` : ''}` : '';
+const ovBtn = () => isApp ? `<button class="btn" data-act="overlay" title="Small always-on-top window with the Live card. Shows over games in borderless (windowed) fullscreen, not exclusive fullscreen.">${icon('ext')} ${ovOn ? 'Close mini window' : 'Mini live window'}</button>${ovOn ? `<button class="btn" data-act="ov-lock" title="${S.ovLock ? 'Give it a frame again to move or resize it' : 'No frame, see-through, clicks pass to the game'}">${S.ovLock ? 'Unlock to move' : 'Lock over game'}</button>
+  <select class="in" data-ov="ovView" aria-label="Mini window shows" style="width:auto">${[['', 'Score only'], ['notes', 'Score + notes'], ['full', 'Whole Live card']].map(([v, t]) => `<option value="${v}" ${(S.ovView || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+  <label class="row-flex hint" style="gap:6px"><input type="checkbox" class="switch" data-ov="ovBoard" ${S.ovBoard ? 'checked' : ''}> CS2 round board</label>` : ''}` : '';
+document.addEventListener('change', e => { const k = e.target.dataset?.ov; if (!k) return; S[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; saveS(); ovLast = null; });
 // Locked = click-through, so it can only be unlocked from here (Live page or Ctrl K).
 const ovLock = on => { S.ovLock = on; saveS(); api('/overlay/lock', on).catch(() => {}); if (location.hash === '#/live') livePaint(); };
 window.ovState = on => { ovOn = on; ovLast = null; if (on && S.ovLock) api('/overlay/lock', true).catch(() => {}); if (location.hash === '#/live') livePaint(); };
-if (isApp) setInterval(() => { if (!ovOn) return; const g = liveGame(), d = g && live[g], h = d ? `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}` : '';
+// What the mini window shows: score only (default), score + notes, or the whole Live card; CS2's round board on its own switch.
+const ovHtml = (g, d) => (S.ovView === 'full' ? `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>`
+  : `<div class="live-card" data-g="${g}"><div class="live-h">Live · ${esc(d.tag)}</div><div class="live-b"><span class="big">${esc(d.title)}</span><span class="big">${esc(d.big)}</span><span class="mut">${esc(d.sub)}</span>${S.ovView === 'notes' && d.note ? `<span class="hint">${esc(d.note)}</span>` : ''}</div></div>`)
+  + (S.ovBoard && d.cs ? csLive(d.cs) : '');
+if (isApp) setInterval(() => { if (!ovOn) return; const g = liveGame(), d = g && live[g], h = d ? ovHtml(g, d) : '';
   if (h !== ovLast) api('/overlay/post', ovLast = h).catch(() => {}); }, 1000);
 function livePaint() {
   const el = view(), g = liveGame(), d = g && live[g];
@@ -2968,6 +2976,9 @@ startLoop();
 // Startup splash: leave once the first page is up, at least long enough to finish its intro.
 const warm = Object.keys(localStorage).some(k => k.startsWith('c:prof:')); // returning user: the first page paints from cache at once
 setTimeout(() => { const b = $('#boot'); b?.classList.add('out'); setTimeout(() => b?.remove(), 600); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : warm ? 300 : 1300);
+// Offline bar; back online: refresh everything once.
+const offPaint = () => ($('#offBar').hidden = navigator.onLine);
+addEventListener('offline', offPaint); addEventListener('online', () => { offPaint(); refreshAll(); }); offPaint();
 setInterval(dlLive, 30000); // also while hidden: the game is usually in front
 setTimeout(dlLive, 5000); // after the first page's calls
 if (isApp && S.autoUpdate) setTimeout(() => updateCheck(true), 3000);

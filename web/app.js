@@ -61,7 +61,7 @@ const theme = () => {
 };
 // 0.5.2: live extras became default on (no extra API calls); saved settings hold the old off values, so switch them on once.
 if (!S.vxOn) { Object.assign(S, { vComp: true, vStrength: true, vDuo: true, vInstalock: true, vParty: true, vxOn: 1 }); localStorage.setItem('at2', JSON.stringify(S)); }
-export const saveS = () => { localStorage.setItem('at2', JSON.stringify(S)); theme(); };
+export const saveS = () => { lsSet('at2', JSON.stringify(S), 'settings'); theme(); };
 theme(); matchMedia('(prefers-color-scheme: light)').onchange = theme; addEventListener('resize', () => document.documentElement.classList.toggle('mini', !!S.sideMini || innerWidth < 1000));
 
 // ---------- network + cache
@@ -171,6 +171,8 @@ function cset(k, data, persist) {
   catch { clearCache(); } // quota full: cache is disposable
 }
 function clearCache() { Object.keys(localStorage).filter(k => k.startsWith('c:')).forEach(k => localStorage.removeItem(k)); }
+// Saves that must not throw: storage full drops the disposable API cache and tries once more.
+function lsSet(k, v, what = 'data') { try { localStorage.setItem(k, v); } catch { clearCache(); try { localStorage.setItem(k, v); } catch { setTimeout(() => toast(`Storage full: ${what} not saved`, { bad: true })); } } } // hoisted: saveS runs at start-up
 function fetchC(k, fn, ttl, persist = true, force = false) {
   const c = cget(k);
   if (!force && c && Date.now() - c.t < ttl * 1e3) return Promise.resolve(c.data);
@@ -672,7 +674,7 @@ function gamePage(ctx, g, rawId, me) {
   const id = rawId && decodeURIComponent(rawId);
   head(me ? GAMES[g].name : 'Player', me ? [['Games'], [GAMES[g].name]] : [['Players', '#/players'], [GAMES[g].name]], GAMES[g].c);
   if (me && !ready(g)) return (view().innerHTML = setupNeeded(g));
-  if (!me && g !== 'deadlock' && !ready(g)) return (view().innerHTML = setupNeeded(g));
+  if (!me && g !== 'deadlock' && !key(g)) return (view().innerHTML = setupNeeded(g));
   view().innerHTML = `<div class="prof"><div class="av"></div><div><div class="skel" style="width:180px;height:18px"></div></div></div><div class="readouts">${'<div class="ro"><div class="skel" style="width:60%"></div></div>'.repeat(6)}</div>`;
   if (!me) remember(g, id);
   return swr(ctx, `prof:${g}:${id}`, () => P[g].profile(id), me ? S.refresh : 300, d => {
@@ -843,7 +845,7 @@ function saveHist(g, ms, acc) {
   const h = Object.fromEntries(hist(g, acc).map(m => [m.id, m])); let n = 0;
   for (const m of ms) if (m.k != null && JSON.stringify(h[m.id]) !== JSON.stringify(m)) { h[m.id] = m; n++; } // new, or richer data than saved
   if (!n) return;
-  try { localStorage.setItem(HK(g, acc), JSON.stringify(h)); } catch { clearCache(); try { localStorage.setItem(HK(g, acc), JSON.stringify(h)); } catch { toast('Storage full: match history not saved', { bad: true }); } }
+  lsSet(HK(g, acc), JSON.stringify(h), 'match history');
 }
 const STAT = { cs2: ['Rating', m => m.raw * 100, 2], valorant: ['ACS', m => m.acs, 0], deadlock: ['Souls/min', m => m.spm, 0] };
 function records(g, all) {
@@ -1427,7 +1429,7 @@ function achPage(ctx, f = 'all') {
 let reps = [], rf = { q: '', game: 'all', sort: 'modified', desc: true }, editing = null, dlPoll;
 // Starred replays are never auto-deleted. Keyed by game/dir/name.
 const repKey = r => `${r.game}/${r.dir}/${r.name}`, stars = new Set(JSON.parse(localStorage.getItem('atStars') || '[]'));
-const saveStars = () => localStorage.setItem('atStars', JSON.stringify([...stars]));
+const saveStars = () => lsSet('atStars', JSON.stringify([...stars]));
 const oldReps = () => S.repKeepDays ? reps.filter(r => !stars.has(repKey(r)) && r.modified * 1000 < Date.now() - S.repKeepDays * 864e5) : [];
 async function cleanReps(auto) {
   const old = oldReps(); if (!old.length) return auto || toast('Nothing to clean');
@@ -1761,7 +1763,7 @@ const saveShop = d => {
   if (d.puuid && d.account) { const old = S.valIds[d.puuid]; if (old && !same(old, d.account)) valRename(old, d.account); if (S.valIds[d.puuid] !== d.account) { S.valIds[d.puuid] = d.account; saveS(); } }
   const offers = (d.skins?.SingleItemStoreOffers || []).map(o => [o.Rewards?.[0]?.ItemID || o.OfferID, o.Cost?.[VP]]), hist = shopHist(d.account), ids = offers.map(o => o[0]);
   if (ids.length && hist[0]?.s.join() !== ids.join()) {
-    hist.unshift({ t: Date.now(), s: ids, p: offers.map(o => o[1]) }); localStorage.setItem('atShop:' + d.account.toLowerCase(), JSON.stringify(hist.slice(0, 365)));
+    hist.unshift({ t: Date.now(), s: ids, p: offers.map(o => o[1]) }); lsSet('atShop:' + d.account.toLowerCase(), JSON.stringify(hist.slice(0, 365)));
     // New shop: alert once for wishlisted skins in it.
     skinMap().then(m => { const hits = ids.filter(id => wish().some(w => w.id === m[id]?.s)).map(id => m[id].n); if (hits.length) toast(`★ Wishlist skin in your shop (${d.account}): ${hits.join(', ')}`, { ms: 30000, action: { label: 'Open shop', fn: () => go('#/shop') } }); });
   }
@@ -1770,12 +1772,12 @@ const saveShop = d => {
 // Kept from each live answer so alts and offline views work: prices (same for everyone), owned skins and night market per account.
 const lsJ = (k, d) => JSON.parse(localStorage.getItem(k) || 'null') ?? d;
 const keepExtra = d => { const a = d.account.toLowerCase(), n = d.night?.BonusStoreOffers;
-  if (d.prices && Object.keys(d.prices).length) localStorage.setItem('atPrices', JSON.stringify(d.prices));
-  if (d.owned?.length) localStorage.setItem('atOwned:' + a, JSON.stringify(d.owned));
-  if (d.items) localStorage.setItem('atItems:' + a, JSON.stringify(d.items));
+  if (d.prices && Object.keys(d.prices).length) lsSet('atPrices', JSON.stringify(d.prices));
+  if (d.owned?.length) lsSet('atOwned:' + a, JSON.stringify(d.owned));
+  if (d.items) lsSet('atItems:' + a, JSON.stringify(d.items));
   if (!n?.length) return;
   const old = lsJ('atNight:' + a), o = n.map(x => [x.Offer?.Rewards?.[0]?.ItemID, x.DiscountCosts?.[VP], x.Offer?.Cost?.[VP], x.DiscountPercent]);
-  localStorage.setItem('atNight:' + a, JSON.stringify({ end: Date.now() + d.night.BonusStoreRemainingDurationInSeconds * 1000, o }));
+  lsSet('atNight:' + a, JSON.stringify({ end: Date.now() + d.night.BonusStoreRemainingDurationInSeconds * 1000, o }));
   if (old?.o.map(x => x[0]).join() !== o.map(x => x[0]).join()) skinMap().then(m => { const hits = o.filter(x => wish().some(w => w.id === m[x[0]]?.s)).map(x => m[x[0]].n); if (hits.length) toast(`★ Wishlist skin in your night market (${d.account}): ${hits.join(', ')}`, { ms: 30000, action: { label: 'Open shop', fn: () => go('#/shop') } }); });
 };
 const shopLeft = s => s > 86400 ? `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h left` : s > 0 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m left` : '';
@@ -1821,7 +1823,7 @@ const statsView = (acc, m) => { const hist = shopHist(acc); if (!hist.length) re
     <div class="sec"><span class="label">Most repeated</span></div>${top.length ? `<div class="panel tbl-wrap"><table class="tbl"><tbody>${top.map(([id, n]) => `<tr><td class="main"><span class="link" data-act="skin" data-id="${m[id]?.s || ''}" role="button" tabindex="0" style="cursor:pointer">${esc(m[id]?.n || 'Unknown skin')}</span></td><td class="r">${n}×</td><td class="dim r">last ${date(last(id))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="panel pad hint">No skin has shown up twice yet.</div>'}`; };
 // Wishlist: skins (not levels) as [{ id: skin uuid, n: name }].
 const wish = () => JSON.parse(localStorage.getItem('atWish') || '[]');
-const toggleWish = (id, n) => { const w = wish(), on = w.some(x => x.id === id); localStorage.setItem('atWish', JSON.stringify(on ? w.filter(x => x.id !== id) : [...w, { id, n }])); return !on; };
+const toggleWish = (id, n) => { const w = wish(), on = w.some(x => x.id === id); lsSet('atWish', JSON.stringify(on ? w.filter(x => x.id !== id) : [...w, { id, n }])); return !on; };
 const skinCard = (m, id, price, extra = '') => { const s = m[id] || { n: 'Unknown skin' }, w = s.s && wish().some(x => x.id === s.s); return `<div class="skin${w ? ' wished' : ''}" style="--c:${s.c || 'var(--gray)'}"${s.s ? ` data-act="skin" data-id="${s.s}" role="button" tabindex="0" title="See upgrades and animations"` : ''}>${s.i ? `<img src="${esc(s.i)}" alt="" loading="lazy">` : ''}<b>${w ? '<i class="star">★</i> ' : ''}${esc(s.n)}</b><span class="mono">${price != null ? price.toLocaleString() + ' VP' : ''}${extra}</span>${price && vpFmt ? `<span class="cash mono">${esc(vpFmt(price))}</span>` : ''}</div>`; };
 // Riot Client login switcher: saved "Stay signed in" logins, swapped by the app (see system.rs).
 let riotSaved = [];
@@ -2311,7 +2313,7 @@ function playTick() {
   const on = { cs2: now - gsiAt < 3e4, valorant: valOn, deadlock: dlWasIn }, P = playGet(), day = (P[playDay(now)] ??= {});
   if (!Object.values(on).some(Boolean)) return;
   for (const g in on) if (on[g]) day[g] = Math.round((day[g] || 0) + dt);
-  const keep = Object.keys(P).sort().slice(-400); localStorage.setItem('atPlay', JSON.stringify(Object.fromEntries(keep.map(k => [k, P[k]]))));
+  const keep = Object.keys(P).sort().slice(-400); lsSet('atPlay', JSON.stringify(Object.fromEntries(keep.map(k => [k, P[k]]))));
   if (location.hash === '#/live') livePaint();
 }
 if (isApp) setInterval(playTick, 6e4);
@@ -2828,7 +2830,7 @@ document.addEventListener('click', async e => {
           // Shops: merge with what's here, newest first, one entry per timestamp.
           for (const [a, hs] of Object.entries(d.shops || {})) if (Array.isArray(hs)) { const all = [...shopHist(a), ...hs].filter((h, i, x) => h?.t && Array.isArray(h.s) && x.findIndex(y => y.t === h.t) === i).sort((x, y) => y.t - x.t); localStorage.setItem('atShop:' + a.toLowerCase(), JSON.stringify(all.slice(0, 365))); }
           if (Array.isArray(d.wishlist)) localStorage.setItem('atWish', JSON.stringify([...wish(), ...d.wishlist.filter(x => x?.id && !wish().some(w => w.id === x.id))]));
-          if (d.play && typeof d.play === 'object') { const P = playGet(); for (const [day, gs] of Object.entries(d.play)) for (const [g, v] of Object.entries(gs || {})) if (GAMES[g] && v > 0) (P[day] ??= {})[g] = Math.max(P[day][g] || 0, +v); localStorage.setItem('atPlay', JSON.stringify(P)); }
+          if (d.play && typeof d.play === 'object') { const P = playGet(); for (const [day, gs] of Object.entries(d.play)) for (const [g, v] of Object.entries(gs || {})) if (GAMES[g] && v > 0) (P[day] ??= {})[g] = Math.max(P[day][g] || 0, +v); lsSet('atPlay', JSON.stringify(P)); }
           toast('Imported'); route(); } catch { toast('Not a valid backup file', { bad: true }); } };
         return i.click();
       }

@@ -103,16 +103,30 @@ fn json(v: serde_json::Value) -> Resp {
 
 /// Whether Deadlock is running on this PC (deadlock-api only knows the top-200 matches of the watch tab).
 fn deadlock_running() -> bool {
+    // Asked every 30 s: read the registry and the process list in place instead of starting reg.exe and tasklist.exe.
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW: no console flash from tasklist
-        let out = |cmd: &str, args: &[&str]| std::process::Command::new(cmd).args(args).creation_flags(0x0800_0000).output().map(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase()).unwrap_or_default();
-        // Steam's RunningAppID (1422450 = Deadlock) also covers a renamed exe; tasklist covers Steam not updating it or a non-Steam launch.
-        let app = out("reg", &["query", r"HKCU\Software\Valve\Steam", "/v", "RunningAppID"]);
-        let steam = app.split_whitespace().last().and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok()) == Some(1_422_450);
+    unsafe {
+        use windows::core::w;
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+        use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+        // Steam's RunningAppID (1422450 = Deadlock) also covers a renamed exe; the process list covers Steam not updating it or a non-Steam launch.
+        let (mut app, mut n) = (0u32, 4u32);
+        if RegGetValueW(HKEY_CURRENT_USER, w!(r"Software\Valve\Steam"), w!("RunningAppID"), RRF_RT_REG_DWORD, None, Some(&mut app as *mut u32 as *mut _), Some(&mut n)).is_ok() && app == 1_422_450 {
+            return true;
+        }
         // Deadlock's exe is game\bin\win64\project8.exe (its Valve codename), not deadlock.exe.
-        return steam || out("tasklist", &["/FI", "IMAGENAME eq project8.exe", "/NH"]).contains("project8.exe");
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return false };
+        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut found = false;
+        let mut more = Process32FirstW(snap, &mut e).is_ok();
+        while more && !found {
+            let name = &e.szExeFile[..e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len())];
+            found = String::from_utf16_lossy(name).eq_ignore_ascii_case("project8.exe");
+            more = Process32NextW(snap, &mut e).is_ok();
+        }
+        let _ = CloseHandle(snap);
+        found
     }
     #[cfg(not(windows))]
     false

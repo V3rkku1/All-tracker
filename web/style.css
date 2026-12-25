@@ -783,3 +783,4 @@ dialog#skinDlg,dialog.lu-dlg{border-radius:16px}
 #main .tag{border-radius:6px}
 #main .bar{background:var(--fill2)}#main .bar i{background:var(--accent)}
 dialog#skinDlg,dialog.lu-dlg,dialog#keysDlg{border:1px solid var(--edge2);border-radius:20px}
+[data-lv]+[data-lv]>.sec:first-child{margin-top:32px}.compact [data-lv]+[data-lv]>.sec:first-child{margin-top:22px} /* Live page parts (livePaint) */

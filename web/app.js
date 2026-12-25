@@ -160,6 +160,10 @@ async function get(url, headers, again) {
   return r.json();
 }
 const mem = {}, inflight = {};
+// Full Valorant matches (every round and kill) only make the match page open at once: keep the newest 30 in memory, not
+// every match of every player looked up while the app sits in the tray. An older one is fetched again when opened.
+let vmIds = [];
+const vmKeep = id => { vmIds = vmIds.filter(x => x !== id).concat(id); while (vmIds.length > 30) delete mem['valmatch:' + vmIds.shift()]; };
 function cget(k) {
   if (mem[k]) return mem[k];
   try { const v = JSON.parse(localStorage.getItem('c:' + k)); if (v) return (mem[k] = v); } catch { /* corrupt entry: refetch */ }
@@ -358,7 +362,7 @@ const P = {
       }
       const me = nt.toLowerCase(), names = {}, rrBy = Object.fromEntries((hist.data || []).filter(x => x.match_id).map(x => [x.match_id, x.mmr_change_to_last_game]));
       const matches = (ms.data || []).map(g => {
-        cset('valmatch:' + g.metadata.matchid, g, false);
+        cset('valmatch:' + g.metadata.matchid, g, false); vmKeep(g.metadata.matchid);
         const p = g.players.all_players.find(p => `${p.name}#${p.tag}`.toLowerCase() === me) || { stats: {} }, team = g.teams?.[p.team?.toLowerCase()] || {}, r = g.metadata.rounds_played || 1;
         g.players.all_players.forEach(x => { if (x.puuid !== p.puuid && x.team === p.team) names[`${x.name}#${x.tag}`] = (names[`${x.name}#${x.tag}`] || 0) + 1; });
         return { id: g.metadata.matchid, t: g.metadata.game_start * 1000, res: team.has_won ? 'W' : team.has_won === false ? (team.rounds_won === team.rounds_lost ? 'T' : 'L') : 'T', title: `${g.metadata.map} · ${p.character}`,
@@ -2393,19 +2397,24 @@ const ovHtml = (g, d) => (S.ovView === 'full' ? `<div class="live-card" data-g="
   + (S.ovBoard && d.cs ? csLive(d.cs) : '');
 if (isApp) setInterval(() => { if (!ovOn) return; const g = liveGame(), d = g && live[g], h = d ? ovHtml(g, d) : '';
   if (h !== ovLast) api('/overlay/post', ovLast = h).catch(() => {}); }, 1000);
+// Repaints come with every game update (CS2: twice a second), so the page is kept in parts and only parts whose HTML
+// changed are replaced: the mini-window controls keep focus and filled-in Valorant ranks don't flash.
 function livePaint() {
   const el = view(), g = liveGame(), d = g && live[g];
   head(g ? 'Live · ' + GAMES[g].name : 'Live', [['All Tracker'], ['Live']], g ? GAMES[g].c : 'var(--green)');
-  el.innerHTML = d ? `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${isApp ? `<div class="row-flex" style="margin:10px 0 0">${ovBtn()}</div>` : ''}${d.cs ? csLive(d.cs) : ''}${luStrip(g, d.lmap, d.lag)}
-      <div class="charts bd" style="--g:${d.menu ? 1 : 2};margin-top:22px">${d.menu ? '' : liveRecord(g, d.title)}${liveSession(g)}</div>${playPanel()}`
-    : `<div class="sec" style="margin-top:0"><span class="label">Not in a match</span><span class="dim" style="font-size:12px">live data appears here by itself when a match starts</span></div>
-      <div class="ov">${Object.keys(GAMES).map(x => liveIdle(x)).join('')}</div>${isApp ? `<div class="row-flex" style="margin-top:14px"><a class="btn" href="#/tools/phone">${icon('share')} ${S.phone ? 'Phone view is on' : 'Show live data on your phone'}</a>${ovBtn()}<span class="hint">No second monitor? Scan a QR code and follow the match on your phone.</span></div>` : ''}${playPanel()}`;
-  if (g === 'valorant') valRanks(live.valorant.vreg, el);
+  const parts = d ? [`<div class="live-card" data-g="${g}">${liveHtml(d)}</div>`, isApp ? `<div class="row-flex" style="margin:10px 0 0">${ovBtn()}</div>` : '', d.cs ? csLive(d.cs) : '', luStrip(g, d.lmap, d.lag),
+      `<div class="charts bd" style="--g:${d.menu ? 1 : 2};margin-top:22px">${d.menu ? '' : liveRecord(g, d.title)}${liveSession(g)}</div>`, playPanel()]
+    : [`<div class="sec" style="margin-top:0"><span class="label">Not in a match</span><span class="dim" style="font-size:12px">live data appears here by itself when a match starts</span></div>
+      <div class="ov">${Object.keys(GAMES).map(x => liveIdle(x)).join('')}</div>${isApp ? `<div class="row-flex" style="margin-top:14px"><a class="btn" href="#/tools/phone">${icon('share')} ${S.phone ? 'Phone view is on' : 'Show live data on your phone'}</a>${ovBtn()}<span class="hint">No second monitor? Scan a QR code and follow the match on your phone.</span></div>` : ''}`, playPanel()];
+  let ps = el.querySelectorAll(':scope>[data-lv]');
+  if (ps.length !== parts.length) { el.innerHTML = parts.map(() => '<div data-lv></div>').join(''); ps = el.children; }
+  parts.forEach((h, i) => { if (ps[i].lv === h) return; ps[i].innerHTML = ps[i].lv = h; if (i === 0 && g === 'valorant') valRanks(live.valorant.vreg, ps[i]); });
 }
 // Play time: every minute the PC app adds the time since the last tick to each game that's running.
 // Days start at the session reset hour. Kept 400 days in localStorage.
 const playDay = t => new Date(t - S.resetHour * 36e5).toLocaleDateString('sv'); // YYYY-MM-DD
-const playGet = () => JSON.parse(localStorage.getItem('atPlay') || '{}');
+let playC = {};
+const playGet = () => { const raw = localStorage.getItem('atPlay') || '{}'; if (playC.raw !== raw) playC = { raw, v: JSON.parse(raw) }; return playC.v; }; // shared: copy before changing it
 let playLast = Date.now(), playOn = {}, playWarn = { day: '', n: 0 };
 // Game closed: once its last match has had time to show up, sum up today's games.
 function sessionToast(g) {
@@ -2417,7 +2426,7 @@ function sessionToast(g) {
 }
 function playTick() {
   const now = Date.now(), dt = Math.min(now - playLast, 12e4) / 1e3; playLast = now; // cap: sleep/hibernate gaps don't count
-  const on = { cs2: now - gsiAt < 3e4, valorant: valOn, deadlock: dlWasIn }, P = playGet(), day = (P[playDay(now)] ??= {});
+  const on = { cs2: now - gsiAt < 3e4, valorant: valOn, deadlock: dlWasIn }, P = structuredClone(playGet()), day = (P[playDay(now)] ??= {});
   for (const g in on) if (playOn[g] && !on[g]) setTimeout(() => refreshAll().then(() => sessionToast(g)), 9e4); // refresh first: pulls the match just played
   playOn = on;
   if (!Object.values(on).some(Boolean)) return;
@@ -2672,7 +2681,8 @@ const agentTip = map => {
 let dlWasIn = false, dlStart = 0, dlForce = false;
 async function dlLive() {
   const id = +id3(S.dlId); // no Steam ID: still shows "In game", without players
-  const [ms, running] = await Promise.all([id ? get(`${DLA}/matches/active?account_ids=${id}`).catch(() => []) : [], isApp ? api('/deadlock/running').catch(() => false) : false]);
+  // PC app: ask deadlock-api only while Deadlock runs here (or a match it found is still on), not every 30 s all day.
+  const running = isApp && await api('/deadlock/running').catch(() => false), ms = id && (!isApp || running || dlWasIn) ? await get(`${DLA}/matches/active?account_ids=${id}`).catch(() => []) : [];
   const m = ms.find(m => m.players.some(p => p.account_id === id));
   if (dlWasIn && !running && !m) { dlForce = true; setTimeout(() => refreshAll(true, true), 60000); } // game closed: pull its last match from Steam
   dlWasIn = running || !!m;
@@ -2802,8 +2812,11 @@ const startLoop = () => { clearInterval(loop); loop = setInterval(() => !documen
 const NAV = [['', [['Overview', '#/', '', 'grid', 'var(--blue)']]], ['Games', [['CS2', '#/cs2', 'cs2', 'target'], ['Valorant', '#/valorant', 'valorant', 'val'], ['Valorant shop', '#/shop', '', 'bag', 'var(--valorant)'], ['Deadlock', '#/deadlock', 'deadlock', 'hex']]],
   ['Library', [['Players', '#/players', '', 'person', 'var(--green)'], ['Replays', '#/replays', '', 'film', 'var(--indigo)'], ['Tools', '#/tools', '', 'wrench', 'var(--teal)'], ['Achievements', '#/achievements', '', 'star', 'var(--orange)']]], ['', [['Settings', '#/settings', '', 'gear', 'var(--gray)']]]];
 const flatNav = NAV.flatMap(s => s[1]);
+let navKey = '';
 function nav() {
-  const h = location.hash || '#/';
+  const h = location.hash || '#/', k = [h, liveGame(), Object.keys(live), S.hideNav].join('|');
+  if (k === navKey) return; // setLive calls this on every game update: rebuilding would flicker the hovered item
+  navKey = k;
   let n = 0;
   $('#nav').innerHTML = NAV.map(([sec, items]) => (sec ? `<div class="nav-sec">${sec}</div>` : '<div style="height:8px"></div>') + items.map(([t, href, g, ic, col]) => {
     n++; if (S.hideNav.includes(href)) return ''; // number keys keep their slot
@@ -2976,7 +2989,7 @@ document.addEventListener('click', async e => {
           // Shops: merge with what's here, newest first, one entry per timestamp.
           for (const [a, hs] of Object.entries(d.shops || {})) if (Array.isArray(hs)) { const all = [...shopHist(a), ...hs].filter((h, i, x) => h?.t && Array.isArray(h.s) && x.findIndex(y => y.t === h.t) === i).sort((x, y) => y.t - x.t); localStorage.setItem('atShop:' + a.toLowerCase(), JSON.stringify(all.slice(0, 365))); }
           if (Array.isArray(d.wishlist)) { localStorage.setItem('atWish', JSON.stringify([...wish(), ...d.wishlist.filter(x => x?.id && !wish().some(w => w.id === x.id))])); wishC = null; }
-          if (d.play && typeof d.play === 'object') { const P = playGet(); for (const [day, gs] of Object.entries(d.play)) for (const [g, v] of Object.entries(gs || {})) if (GAMES[g] && v > 0) (P[day] ??= {})[g] = Math.max(P[day][g] || 0, +v); lsSet('atPlay', JSON.stringify(P)); }
+          if (d.play && typeof d.play === 'object') { const P = structuredClone(playGet()); for (const [day, gs] of Object.entries(d.play)) for (const [g, v] of Object.entries(gs || {})) if (GAMES[g] && v > 0) (P[day] ??= {})[g] = Math.max(P[day][g] || 0, +v); lsSet('atPlay', JSON.stringify(P)); }
           toast('Imported'); route(); } catch { toast('Not a valid backup file', { bad: true }); } };
         return i.click();
       }

@@ -309,7 +309,7 @@ fn party(c: &Client, pres: &Value) -> Option<Value> {
     (members.len() > 1).then(|| json!({ "state": "MENUS", "region": c.region, "players": members }))
 }
 
-/// Polls every 5s while Valorant runs (15s otherwise) and calls `send` with `valLive(presence, lobby)` (null when not in Valorant) on change, and `valMe(riotId, region)`.
+/// Polls every 2s in a match, 5s elsewhere in Valorant (15s otherwise) and calls `send` with `valLive(presence, lobby)` (null when not in Valorant) on change, and `valMe(riotId, region)`.
 pub fn watch(send: impl Fn(String) + Send + 'static) {
     thread::spawn(move || {
         let local = local_agent();
@@ -340,7 +340,8 @@ pub fn watch(send: impl Fn(String) + Send + 'static) {
                 send(format!("window.valLive&&valLive({now})"));
                 last = now;
             }
-            thread::sleep(Duration::from_secs(if in_game { 5 } else { 15 }));
+            // In a match only one local call per poll (the lobby is fetched once): 2s keeps the score fresh. Agent select calls Riot: 5s.
+            thread::sleep(Duration::from_secs(if state == "INGAME" { 2 } else if in_game { 5 } else { 15 }));
         }
     });
 }

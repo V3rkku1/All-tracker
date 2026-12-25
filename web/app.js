@@ -1,6 +1,5 @@
 // All Tracker UI. Hash router + stale-while-revalidate cache; every page renders from cache first, then refreshes.
 // skipped: framework, virtual DOM, state lib. Pages are functions returning HTML; events use delegation via data-act.
-import { crosshairTool } from './crosshair.js';
 
 // ---------- helpers
 export const $ = (s, r = document) => r.querySelector(s);
@@ -1735,7 +1734,7 @@ function luPractise(ls, done) {
   dl.onclose = () => { dl.onclick = null; done(); };
   card(); dl.showModal();
 }
-const TOOLS = { lineups: ['Lineups', () => lineupTool()], crosshair: ['Crosshair studio', () => crosshairTool()], sens: ['Sensitivity converter', () => sensTool()], music: ['Music auto-pause', () => musicTool()], res: ['Stretched res', () => resTool()], phone: ['Phone view', () => phoneTool()] };
+const TOOLS = { lineups: ['Lineups', () => lineupTool()], crosshair: ['Crosshair studio', () => import('./crosshair.js').then(m => m.crosshairTool())], sens: ['Sensitivity converter', () => sensTool()], music: ['Music auto-pause', () => musicTool()], res: ['Stretched res', () => resTool()], phone: ['Phone view', () => phoneTool()] };
 // Stretched res: per game resolution, applied by display.rs while that game is the window in front.
 const RES_PRE = [[1280, 960, '4:3'], [1440, 1080, '4:3'], [1024, 768, '4:3'], [1280, 1024, '5:4'], [1680, 1050, '16:10'], [1600, 900, '16:9'], [1920, 1080, '16:9']];
 const RES_GAMES = { CS2: 'cs2.exe', Valorant: 'VALORANT-Win64-Shipping.exe', Deadlock: 'project8.exe' };
@@ -1780,9 +1779,10 @@ function resTool() {
     };
   } };
 }
-function toolsPage(ctx, tab = 'crosshair') {
+async function toolsPage(ctx, tab = 'crosshair') {
   head(TOOLS[tab][0], [['Library'], ['Tools']], 'var(--tools)');
-  const t = TOOLS[tab][1]();
+  const t = await TOOLS[tab][1](); // crosshair studio loads its modules on first open: none of them at startup
+  if (!ctx.alive()) return;
   view().innerHTML = `<div class="seg" style="margin-bottom:16px">${Object.entries(TOOLS).map(([k, [l]]) => `<button data-href="#/tools/${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div>${t.html}`;
   t.mount();
 }

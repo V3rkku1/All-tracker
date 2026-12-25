@@ -72,7 +72,6 @@ const FILES: &[(&str, &str, &str)] = files! {
     "/vendor/csgo-sharecode/crosshair.js" => "text/javascript",
     "/vendor/csgo-sharecode/crosshair-format.js" => "text/javascript",
     "/vendor/csgo-sharecode/legacy-crosshair.js" => "text/javascript",
-    "/vendor/csgo-sharecode/match.js" => "text/javascript",
 };
 
 /// A baked-in web file by path.

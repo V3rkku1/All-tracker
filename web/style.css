@@ -729,3 +729,57 @@ h1#title .tile{width:30px;height:30px;border-radius:8px;background:var(--accent)
 .gcard .top .label{color:var(--c)}
 .play-bars>div{background:color-mix(in srgb,var(--fill2) 45%,transparent)}
 dialog#skinDlg,dialog.lu-dlg{border-radius:16px}
+
+/* ===== Redesign "Aura": everything right of the sidebar, plus dialogs and toasts. The sidebar keeps its own look, so the
+   tokens live on #main, not :root. Each page gets a wash of its accent colour behind a frosted header; cards are soft and
+   rounded; buttons and tabs are pills, the picked tab filled with the page colour. ===== */
+#main,dialog,#toasts{--bg:#0b0b0d;--card:#141417;--card2:#1c1c20;--card3:#2a2a30;--fill:rgba(255,255,255,.09);--fill2:rgba(255,255,255,.05);--hover:rgba(255,255,255,.04);
+  --sep:rgba(255,255,255,.07);--edge:rgba(255,255,255,.08);--edge2:rgba(255,255,255,.16);--mut:rgba(235,235,245,.64);--dim:rgba(235,235,245,.38);--r:18px;
+  --tint:color-mix(in srgb,var(--accent) 16%,transparent);--surface:linear-gradient(rgba(255,255,255,.03),transparent 60%),color-mix(in srgb,var(--card) 86%,transparent);--lift:0 18px 40px -26px rgba(0,0,0,.9)}
+[data-theme=light] #main,[data-theme=light] dialog,[data-theme=light] #toasts{--bg:#f5f5f7;--card:#fff;--card2:#f1f1f4;--card3:#e8e8ed;--fill:rgba(0,0,0,.07);--fill2:rgba(0,0,0,.04);--hover:rgba(0,0,0,.035);
+  --sep:rgba(0,0,0,.08);--edge:rgba(0,0,0,.07);--edge2:rgba(0,0,0,.16);--mut:rgba(60,60,67,.7);--dim:rgba(60,60,67,.42);--tint:color-mix(in srgb,var(--accent) 12%,transparent);
+  --surface:color-mix(in srgb,var(--card) 92%,transparent);--lift:0 14px 34px -24px rgba(0,0,0,.3)}
+#main{background:radial-gradient(1000px 380px at 22% -150px,color-mix(in srgb,var(--accent) 26%,transparent),transparent 72%) no-repeat,radial-gradient(700px 460px at 105% -60px,color-mix(in srgb,var(--accent) 9%,transparent),transparent 70%) no-repeat,var(--bg)}
+[data-theme=light] #main{background:radial-gradient(1000px 380px at 22% -150px,color-mix(in srgb,var(--accent) 16%,transparent),transparent 72%) no-repeat,var(--bg)}
+/* Header: frosted over the wash, big title beside a filled icon tile */
+#main #top{background:color-mix(in srgb,var(--bg) 40%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.3);backdrop-filter:blur(18px) saturate(1.3);border-bottom:1px solid transparent;padding-top:20px;padding-bottom:16px}
+#main h1{font:700 30px/1.2 var(--sans);letter-spacing:-.025em}
+#main h1#title .tile{width:38px;height:38px;border-radius:12px;background:var(--accent);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}#main h1#title .tile svg{stroke:#fff;width:19px;height:19px}
+#main .crumb,#main .crumb a{font-size:12px;color:var(--dim)}
+/* Section titles and stat labels: uppercase and tracked, as GAMES / LIBRARY in the sidebar */
+#main .sec>.label{font:650 12px var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--mut)}
+#main .ro .k,#main .big .k,#main .gcard .nums .k{font:600 11px var(--sans);letter-spacing:.07em;text-transform:uppercase;color:var(--mut)}
+#main .ro .k::before,#main .big .k::before{content:"";display:inline-block;width:6px;height:6px;margin:0 7px 1px 0;border-radius:50%;background:var(--accent)}
+/* Surfaces. Card-art heroes (Valorant) keep their own background. */
+#main :is(.panel,.ro,.big,.gcard,.chip,.fields,.gtabs,.empty),#main .prof.hero:not(.art){background:var(--surface);border:1px solid var(--edge);border-radius:var(--r);box-shadow:var(--lift)}
+#main .prof.hero.art{border:1px solid var(--edge);border-radius:var(--r)}
+#main .chip{border-radius:12px}
+#main :is(.big,.ro,.gcard,.chip):hover{border-color:var(--edge2)}
+#main .gcard{background:linear-gradient(color-mix(in srgb,var(--c) 16%,transparent),transparent 55%),var(--surface)}
+#main .prof.hero:not(.art){background:linear-gradient(100deg,color-mix(in srgb,var(--accent) 24%,var(--card)),color-mix(in srgb,var(--card) 86%,transparent) 65%)}
+/* Tables: no header band, tracked column names, accent-tinted row hover */
+#main .tbl thead tr{background:none}
+#main .tbl th{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);border-bottom:1px solid var(--edge)}
+#main .tbl tbody tr:first-child td{box-shadow:none}
+#main .tbl tr.click:hover{background:var(--tint)}
+/* Buttons: pills with neutral text and an accent icon; primary fills with the page accent */
+#main .btn,dialog .btn{height:34px;padding:0 15px;border-radius:999px;background:var(--card2);color:var(--txt);box-shadow:inset 0 0 0 1px var(--edge);font-size:13px}
+#main .btn svg,dialog .btn svg{stroke:var(--accent)}
+#main .btn:hover,dialog .btn:hover{background:color-mix(in srgb,var(--txt) 7%,var(--card2));box-shadow:inset 0 0 0 1px var(--edge2)}
+#main .btn.pri,dialog .btn.pri{background:var(--accent);color:#fff;box-shadow:none}#main .btn.pri svg,dialog .btn.pri svg{stroke:#fff}
+#main .btn.pri:hover,dialog .btn.pri:hover{background:color-mix(in srgb,var(--accent) 85%,#fff)}
+#main .ib,dialog .ib{background:var(--card2);color:var(--mut);box-shadow:inset 0 0 0 1px var(--edge);border-radius:50%!important}
+#main .ib:hover,dialog .ib:hover{color:var(--txt);box-shadow:inset 0 0 0 1px var(--edge2)}#main .ib.on{color:var(--accent)}
+/* Tabs and segmented controls: pills, the picked one filled with the page colour */
+#main .seg,dialog .seg{background:var(--card);box-shadow:inset 0 0 0 1px var(--edge);border-radius:999px;padding:3px;gap:2px}
+#main .seg button,dialog .seg button{border-radius:999px;padding:6px 14px;color:var(--mut)}
+#main .seg button:not(.on):hover,dialog .seg button:not(.on):hover{opacity:1;color:var(--txt);background:var(--hover)}
+#main .gtabs{padding:4px;border-radius:999px}#main .gtabs button{border-radius:999px}#main .gtabs button:hover:not(.on){color:var(--txt);background:var(--hover)}
+#main :is(.seg,.gtabs) button.on,dialog .seg button.on{background:var(--accent);color:#fff;box-shadow:none}
+#main .set-nav button.on{background:var(--tint);color:var(--txt)}#main .set-nav button.on svg{stroke:var(--accent)}
+/* Inputs sit slightly below the card they're on */
+#main .in,dialog .in{background:color-mix(in srgb,var(--bg) 55%,var(--card));box-shadow:inset 0 0 0 1px var(--edge);border-radius:12px!important}
+#main .in:focus,dialog .in:focus{background:color-mix(in srgb,var(--bg) 55%,var(--card));box-shadow:inset 0 0 0 1px var(--accent),0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+#main .tag{border-radius:6px}
+#main .bar{background:var(--fill2)}#main .bar i{background:var(--accent)}
+dialog#skinDlg,dialog.lu-dlg,dialog#keysDlg{border:1px solid var(--edge2);border-radius:20px}

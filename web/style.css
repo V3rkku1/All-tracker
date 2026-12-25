@@ -119,8 +119,8 @@ select.in{padding-right:8px;cursor:pointer}
 .empty-t{font:600 17px var(--sans);color:var(--txt);letter-spacing:-.01em}
 .empty .btn{margin-top:16px}
 .err{color:var(--red);font-size:12.5px}
-.skel{background:linear-gradient(90deg,var(--fill2) 0,var(--fill) 50%,var(--fill2) 100%);background-size:200% 100%;animation:sk 1.2s infinite;border-radius:6px;height:14px}
-@keyframes sk{to{background-position:-200% 0}}
+.skel{background:var(--fill);animation:pulse 1.2s infinite;border-radius:6px;height:14px} /* opacity pulse runs on the GPU; a moving gradient repainted every frame */
+
 .link{color:var(--blue);cursor:pointer}
 .link:hover{opacity:.75}
 
@@ -522,7 +522,7 @@ html[data-theme=light] .ro,html[data-theme=light] .panel,html[data-theme=light] 
 .tbl thead tr{background:color-mix(in srgb,var(--fill2) 50%,transparent)}
 .blks>.blk:first-child>.chips:not(.blk-bar){margin-top:12px} /* first-section reset must not glue chips to tiles */
 /* Startup splash: logo pops in, rings ripple out in game colours, bar sweeps, then the app fades through. */
-#boot{position:fixed;inset:0;z-index:999;display:grid;place-content:center;justify-items:center;gap:18px;background:var(--bg);transition:opacity .5s var(--ease),transform .5s var(--ease)}
+#boot{position:fixed;inset:0;z-index:999;display:grid;place-content:center;justify-items:center;gap:18px;background:var(--bg);transition:opacity .3s var(--ease),transform .3s var(--ease)}
 #boot.out{opacity:0;transform:scale(1.06);pointer-events:none} /* no blur: a full-window blur per frame stuttered the first paint */
 #boot .brand-mark{position:relative;display:block;width:84px;height:84px;border-radius:24px;animation:bootPop .8s var(--ease) both}
 #boot>div{position:relative;width:84px;height:84px}

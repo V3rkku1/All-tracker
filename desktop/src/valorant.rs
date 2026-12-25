@@ -48,8 +48,8 @@ impl Client {
     fn get(&self, local: &ureq::Agent, path: &str) -> Option<Value> {
         local.get(format!("https://127.0.0.1:{}{path}", self.lock.0)).header("Authorization", &self.auth).call().ok()?.body_mut().read_json().ok()
     }
-    fn presence(&self, local: &ureq::Agent) -> Option<Value> {
-        let pres = self.get(local, "/chat/v4/presences")?;
+    /// Your Valorant presence from the poll's presence list.
+    fn presence(&self, pres: &Value) -> Option<Value> {
         let me = pres["presences"].as_array()?.iter().find(|p| p["puuid"] == self.puuid.as_str() && p["product"] == "valorant")?;
         let raw = base64::engine::general_purpose::STANDARD.decode(me["private"].as_str()?).ok()?;
         serde_json::from_slice(&raw).ok()
@@ -82,7 +82,7 @@ impl Riot<'_> {
 }
 
 /// Players in your agent select (your team only, Riot hides the enemy) or match (both teams).
-fn lobby(local: &ureq::Agent, web: &ureq::Agent, c: &Client, state: &str, mid: &mut String, names: &mut HashMap<String, String>) -> Option<Value> {
+fn lobby(local: &ureq::Agent, web: &ureq::Agent, c: &Client, pres: &Value, state: &str, mid: &mut String, names: &mut HashMap<String, String>) -> Option<Value> {
     if c.region.is_empty() { return None; }
     let t = c.get(local, "/entitlements/v1/token")?;
     let r = Riot { web, access: t["accessToken"].as_str()?.into(), ent: t["token"].as_str()?.into(), c };
@@ -99,7 +99,7 @@ fn lobby(local: &ureq::Agent, web: &ureq::Agent, c: &Client, state: &str, mid: &
         }
     }
     // Party per player from presences (the chat server shares them for players in your game) to mark premades.
-    let parties: HashMap<String, String> = c.get(local, "/chat/v4/presences").and_then(|v| v["presences"].as_array().cloned()).unwrap_or_default().iter()
+    let parties: HashMap<String, String> = pres["presences"].as_array().into_iter().flatten()
         .filter(|p| p["product"] == "valorant")
         .filter_map(|p| {
             let v: Value = serde_json::from_slice(&base64::engine::general_purpose::STANDARD.decode(p["private"].as_str()?).ok()?).ok()?;
@@ -295,8 +295,7 @@ fn cookie_merge() {
 }
 
 /// Your party in the menus, from the local chat presences (they carry party id, name and level): no Riot web calls.
-fn party(local: &ureq::Agent, c: &Client) -> Option<Value> {
-    let pres = c.get(local, "/chat/v4/presences")?;
+fn party(c: &Client, pres: &Value) -> Option<Value> {
     let ps: Vec<(&Value, Value)> = pres["presences"].as_array()?.iter().filter(|p| p["product"] == "valorant")
         .filter_map(|p| Some((p, serde_json::from_slice(&base64::engine::general_purpose::STANDARD.decode(p["private"].as_str()?).ok()?).ok()?))).collect();
     let pid = |v: &Value| v["partyId"].as_str().or(v["partyPresenceData"]["partyId"].as_str()).filter(|s| !s.is_empty()).map(String::from);
@@ -322,16 +321,18 @@ pub fn watch(send: impl Fn(String) + Send + 'static) {
             if client.as_ref().is_some_and(|c| Some(&c.lock) != lock.as_ref() || c.region.is_empty()) { client = None; }
             if client.is_none() { client = lock.and_then(|l| Client::new(&local, l)); }
             // No Valorant presence keeps the client: signed in to the Riot Client is enough for valMe and the shop.
-            let pres = client.as_ref().and_then(|c| c.presence(&local));
+            // One presence list per poll, shared by your presence, the lobby's parties and your menu party.
+            let all = client.as_ref().and_then(|c| c.get(&local, "/chat/v4/presences")).unwrap_or_default();
+            let pres = client.as_ref().and_then(|c| c.presence(&all));
             let in_game = pres.is_some();
             let state = pres.as_ref().and_then(|p| p["matchPresenceData"]["sessionLoopState"].as_str().or(p["sessionLoopState"].as_str())).unwrap_or("MENUS").to_string();
             if state != seen { mid.clear(); lob = Value::Null; seen = state.clone(); fails = 0; }
             // Give up after 3 failed tries per state (e.g. a mode without a lobby) instead of retrying all match.
             if let (Some(c), true) = (&client, fails < 3 && (state == "PREGAME" || (state == "INGAME" && lob.is_null()))) {
-                if let Some(l) = lobby(&local, &web, c, &state, &mut mid, &mut names) { lob = l; fails = 0; } else { mid.clear(); fails += 1; }
+                if let Some(l) = lobby(&local, &web, c, &all, &state, &mut mid, &mut names) { lob = l; fails = 0; } else { mid.clear(); fails += 1; }
             }
             // In the menus: your party (2+ players), refreshed every poll as people join and leave.
-            if let (Some(c), "MENUS") = (&client, state.as_str()) { lob = party(&local, c).unwrap_or(Value::Null); }
+            if let (Some(c), "MENUS") = (&client, state.as_str()) { lob = party(c, &all).unwrap_or(Value::Null); }
             // Signed-in account, every poll: the page acts once per account and may not be loaded on the first send.
             if let Some(c) = client.as_ref().filter(|c| !c.riot_id.is_empty()) { send(format!("window.valMe&&valMe({},{},{})", json!(c.riot_id), json!(c.region), json!(c.puuid))); }
             let now = format!("{},{}", pres.map_or("null".into(), |v| v.to_string()), lob);

@@ -1353,6 +1353,7 @@ function sessionStart() {
   if (d > new Date()) d.setDate(d.getDate() - 1);
   return d.getTime();
 }
+const ovErr = {}; // overview: why a game's card has no data (cleared when it loads)
 function overview(ctx) {
   head('Overview', [['All Tracker']]);
   let paint = () => {
@@ -1362,7 +1363,7 @@ function overview(ctx) {
     const sess = Object.keys(GAMES).map(g => {
       const d = ready(g) && cget(`prof:${g}:${myId(g)}`)?.data;
       if (!ready(g)) { cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/settings"><div class="top"><span class="label">${GAMES[g].name}</span><span class="tag">set up</span></div><div class="mut">Connect your account to see rank, K/D and matches here.</div><span class="btn" style="margin-top:auto;align-self:flex-start">${icon('gear')} Set up</span></a>`); return ''; }
-      if (!d) { cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/${g}"><div class="top"><span class="label">${GAMES[g].name}</span></div><div class="skel" style="width:50%;height:20px"></div><div class="skel"></div></a>`); return ''; }
+      if (!d) { cards.push(`<a class="gcard" style="--c:${GAMES[g].c}" href="#/${g}"><div class="top"><span class="label">${GAMES[g].name}</span>${ovErr[g] ? '<span class="tag">not loaded</span>' : ''}</div>${ovErr[g] ? `<div class="mut">${esc(ovErr[g])}</div>` : '<div class="skel" style="width:50%;height:20px"></div><div class="skel"></div>'}</a>`); return ''; } // failed: say so, no endless shimmer
       const l20 = d.matches.slice(0, 20), s = d.matches.filter(m => m.t >= since), W = s.filter(m => m.res === 'W').length, L = s.filter(m => m.res === 'L').length;
       sW += W; sL += L; sessM.push(...s);
       d.matches.slice(0, 5).forEach(m => recent.push({ ...m, g }));
@@ -1390,8 +1391,9 @@ function overview(ctx) {
   paint(); loadFriends(ctx, paint);
   const due = Object.keys(GAMES).filter(ready);
   Promise.allSettled(due.map(g => fetchC(`prof:${g}:${myId(g)}`, () => P[g].profile(myId(g)), S.refresh).then(d => (checkNew(g, d), d)))).then(r => {
+    r.forEach((x, i) => { delete ovErr[due[i]]; if (x.status === 'rejected') ovErr[due[i]] = /fetch|network|timed? ?out|abort/i.test(x.reason.message) ? 'No connection to the stats service' : x.reason.message.replace(GAMES[due[i]].name + ': ', ''); });
     paint(); markSync(Date.now());
-    r.forEach((x, i) => x.status === 'rejected' && ctx.alive() && toast((x.reason.message.startsWith(GAMES[due[i]].name) ? '' : GAMES[due[i]].name + ': ') + (/fetch|network|timed? ?out|abort/i.test(x.reason.message) ? 'no connection' : x.reason.message), { bad: true }));
+    due.forEach(g => ovErr[g] && ctx.alive() && toast(`${GAMES[g].name}: ${ovErr[g]}`, { bad: true }));
   });
 }
 
@@ -2151,7 +2153,7 @@ function settingsPage(ctx) {
     </div></div>
     <div class="set" data-cat="play"><div><h3>Play & sessions</h3><p>Refresh speed, when a session day starts, and reminders while you play.</p></div><div class="fields">
       <label class="field"><span>Open Live when a match starts</span><input type="checkbox" class="switch" data-k="autoLive" ${S.autoLive ? 'checked' : ''}></label>
-      <label class="field"><span>Auto refresh</span>${sel('refresh', { 30: 'Every 30 seconds', 60: 'Every minute', 120: 'Every 2 minutes', 300: 'Every 5 minutes' })}</label>
+      <label class="field"><span>Auto refresh${isApp ? '<br><small class="dim">while you play and 30 min after, else every 5 min</small>' : ''}</span>${sel('refresh', { 30: 'Every 30 seconds', 60: 'Every minute', 120: 'Every 2 minutes', 300: 'Every 5 minutes' })}</label>
       <label class="field"><span>Daily play limit<br><small class="dim">a reminder 15 min before and at the limit</small></span>${sel('playLimit', { 0: 'Off', 60: '1 hour', 90: '1.5 hours', 120: '2 hours', 180: '3 hours', 240: '4 hours', 300: '5 hours', 360: '6 hours' })}</label>
       <label class="field"><span>Session resets at</span>${sel('resetHour', Object.fromEntries([0, 3, 4, 5, 6, 8].map(h => [h, String(h).padStart(2, '0') + ':00'])))}</label>
       ${isApp ? `<label class="field"><span>Notify when a match is found<br><small class="dim">Windows notification: live stats ready</small></span><input type="checkbox" class="switch" data-k="notify" ${S.notify ? 'checked' : ''}></label>` : ''}
@@ -2186,7 +2188,7 @@ function settingsPage(ctx) {
     if (k === 'valName' && e.type === 'change') { S.valAccs = valAccs(); saveS(); return route(true); } // finished typing: keep it in the account list
     saveS();
   };
-  if (isApp) { api('/app').then(a => ($('#ver').textContent = 'v' + a.version)).catch(() => {}); updPaint(); phoneSync(); riotWebPaint(); }
+  if (isApp) { if (APP.version) $('#ver').textContent = 'v' + APP.version; updPaint(); phoneSync(); riotWebPaint(); }
 }
 // Shop without the Riot Client: off until you sign in to Riot once (valorant.rs keeps the sign-in encrypted for your Windows account).
 const RW_WARN = 'Sign in to Riot so the shop works without the Riot Client?\n\n' +
@@ -2434,13 +2436,14 @@ function sessionToast(g) {
   const rr = g === 'valorant' && d.rr ? sum(d.rr.filter(x => x.t >= sessionStart()), x => x.d) : null;
   toast(`${GAMES[g].name} today: ${W}W ${L}L · ${kd(sum(s, m => m.k), sum(s, m => m.d))} K/D${rr != null ? ` · ${rr >= 0 ? '+' : ''}${rr} RR` : ''} · best ${best.title} ${best.k}/${best.d}/${best.a}`, { ms: 20000, action: { label: 'Open', fn: () => go('#/' + g) } });
 }
+const playedAt = {}; // game -> last minute it was running (background refresh pace)
 function playTick() {
   const now = Date.now(), dt = Math.min(now - playLast, 12e4) / 1e3; playLast = now; // cap: sleep/hibernate gaps don't count
   const on = { cs2: now - gsiAt < 3e4, valorant: valOn, deadlock: dlWasIn }, P = structuredClone(playGet()), day = (P[playDay(now)] ??= {});
   for (const g in on) if (playOn[g] && !on[g]) setTimeout(() => refreshAll().then(() => sessionToast(g)), 9e4); // refresh first: pulls the match just played
   playOn = on;
   if (!Object.values(on).some(Boolean)) return;
-  for (const g in on) if (on[g]) day[g] = Math.round((day[g] || 0) + dt);
+  for (const g in on) if (on[g]) { day[g] = Math.round((day[g] || 0) + dt); playedAt[g] = now; }
   // Daily limit (minutes, 0 = off): a heads-up 15 min before, then at the limit. Once each per day.
   const lim = (+S.playLimit || 0) * 60, tot = sum(Object.values(day), x => x), dk = playDay(now), lvl = !lim ? 0 : tot >= lim ? 2 : tot >= lim - 900 ? 1 : 0;
   if (lvl && !(playWarn.day === dk && playWarn.n >= lvl)) {
@@ -2803,7 +2806,9 @@ async function refreshAll(quiet = true, all = !quiet) {
   const cnt = () => sum(Object.keys(GAMES), g => hist(g).length), n0 = quiet ? 0 : cnt();
   if (!quiet) shopLast = null;
   const b = $('#refreshBtn'); b.classList.add('spin');
-  const ks = Object.keys(GAMES).filter(g => ready(g) && (all || !live[g] || live[g].menu)).map(g => [g, `prof:${g}:${myId(g)}`]), snap = () => ks.map(([, k]) => JSON.stringify(cget(k)?.data)).join();
+  // New matches only come after playing: in the app, a game not run in the last 30 min refreshes at most every 5 min (match end has its own refresh).
+  const due = g => all || !isApp || Date.now() - (playedAt[g] || 0) < 18e5 || Date.now() - (cget(`prof:${g}:${myId(g)}`)?.t || 0) >= 3e5;
+  const ks = Object.keys(GAMES).filter(g => ready(g) && (all || !live[g] || live[g].menu) && due(g)).map(g => [g, `prof:${g}:${myId(g)}`]), snap = () => ks.map(([, k]) => JSON.stringify(cget(k)?.data)).join();
   const before = snap();
   await Promise.allSettled(ks.map(([g, k]) => fetchC(k, () => P[g].profile(myId(g)), 0).then(d => checkNew(g, d))));
   dlLive();
@@ -3045,12 +3050,14 @@ async function compare(g, id, from) {
 $('#refreshBtn').innerHTML = icon('refresh');
 $('#editBtn').innerHTML = icon('sliders');
 $('#sideFoot').textContent = isApp ? '' : 'web version';
-if (isApp) api('/app').then(a => { if (!$('#sideFoot').innerHTML.includes('update')) $('#sideFoot').textContent = 'v' + a.version; }).catch(() => {});
+if (isApp && APP.version && !$('#sideFoot').innerHTML.includes('update')) $('#sideFoot').textContent = 'v' + APP.version; // fetched once at start
 if (!location.hash && S.home !== '#/') go(S.home); else route();
 startLoop();
 // Startup splash: leave once the first page is up, at least long enough to finish its intro.
 const warm = Object.keys(localStorage).some(k => k.startsWith('c:prof:')); // returning user: the first page paints from cache at once
-setTimeout(() => { const b = $('#boot'); b?.classList.add('out'); setTimeout(() => b?.remove(), 600); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : warm ? 300 : 1300);
+// Returning user: the page is painted from cache before the window shows, so no splash at all. First run: a short intro while data loads.
+if (warm || matchMedia('(prefers-reduced-motion:reduce)').matches) $('#boot')?.remove();
+else setTimeout(() => { const b = $('#boot'); b?.classList.add('out'); setTimeout(() => b?.remove(), 350); }, 800);
 // Offline bar; back online: refresh everything once.
 const offPaint = () => ($('#offBar').hidden = navigator.onLine);
 addEventListener('offline', offPaint); addEventListener('online', () => { offPaint(); refreshAll(); }); offPaint();

@@ -146,7 +146,7 @@ async function get(url, headers, again) {
   if (hen) henHeaders(r);
   // Rate limited anyway (another app on the same key, or no headers): wait as told, then try once more.
   if (r.status === 429 && !again) {
-    const wait = Math.min((+r.headers.get('retry-after') || +r.headers.get('x-ratelimit-reset') || 60) * 1e3, 6e4);
+    const rs = +r.headers.get('retry-after') || +r.headers.get('x-ratelimit-reset') || 60, wait = Math.min(Math.max(rs > 1e9 ? rs * 1e3 - Date.now() : rs * 1e3, 1e3), 6e4); // reset: seconds left, or a unix time
     if (hen) { H.left = 0; H.reset = Date.now() + wait; } else await sleep(wait);
     return get(url, headers, true);
   }
@@ -189,15 +189,22 @@ async function swr(ctx, k, fn, ttl, paint, persist = true) {
   if (c) paint(c.data);
   if (c && Date.now() - c.t < ttl * 1e3) return markSync(c.t);
   try { const d = await fetchC(k, fn, ttl, persist, !!c); if (ctx.alive()) { paint(d); markSync(Date.now()); } }
-  catch (e) { if (!ctx.alive()) return; if (c) { toast('Refresh failed: ' + e.message, { bad: true }); markSync(c.t); } else paintErr(e); }
+  catch (e) { if (!ctx.alive()) return; if (c) { toast('Refresh failed: ' + errText(e), { bad: true }); markSync(c.t); } else paintErr(e); }
 }
 let lastSync = 0;
 const markSync = t => { lastSync = t; syncText(); };
 const syncText = () => { $('#sync').textContent = lastSync ? 'synced ' + ago(lastSync) : ''; $('#refreshBtn').hidden = $('#editBtn').hidden = !/^#\/(cs2|valorant|deadlock|p\/.*)?$|^$/.test(location.hash); if ($('#editBtn').hidden && editMode) { editMode = false; $('#editBtn').classList.remove('on'); } };
 setInterval(() => !document.hidden && !window.trayed && syncText(), 5000); // display only: skip while nobody can see it
+// A bare "Not found" from get(), said for what this page was looking up.
+const notFound = () => { const [, p, g, id] = location.hash.match(/^#\/(p\/)?(cs2|valorant|deadlock)(?:\/([^/]+))?/) || [], who = p && id ? decodeURIComponent(id) : S.valName;
+  return /\/match\//.test(location.hash) ? 'Match not found: the stats service has no details for it (yet).'
+    : g === 'valorant' ? `No Valorant player ${who}: check the name and tag. Riot IDs change when a player renames.`
+    : g === 'cs2' ? `Leetify has no profile for ${p ? 'this Steam account' : 'your Steam account'}: the player may not use Leetify, or the profile is private.`
+    : g === 'deadlock' ? `No Deadlock data for ${p ? 'this Steam ID' : 'your Steam ID'}.` : 'Not found'; };
+const errText = e => /fetch|network|timed? ?out|abort/i.test(e.message) ? 'No connection to the stats service: check your internet' : e.message === 'Not found' ? notFound() : e.message;
 function paintErr(e) {
-  const key = /API key/.test(e.message), net = /fetch|network|timed? ?out|abort/i.test(e.message);
-  view().innerHTML = `<div class="panel empty"><div class="err">${esc(net ? 'No connection to the stats service: check your internet' : e.message)}</div>
+  const key = /API key/.test(e.message);
+  view().innerHTML = `<div class="panel empty"><div class="err">${esc(errText(e))}</div>
     ${key ? '<div class="hint" style="margin-top:6px">In Settings, switch off "use my own key" to use the built-in key, or paste a new key.</div>' : ''}
     <div class="row-flex" style="justify-content:center;margin-top:10px"><button class="btn pri" data-act="retry">Try again</button>${key || /set up|ID/.test(e.message) ? '<a class="btn" href="#/settings">Open settings</a>' : ''}</div></div>`;
 }
@@ -1381,7 +1388,7 @@ function overview(ctx) {
   const due = Object.keys(GAMES).filter(ready);
   Promise.allSettled(due.map(g => fetchC(`prof:${g}:${myId(g)}`, () => P[g].profile(myId(g)), S.refresh).then(d => (checkNew(g, d), d)))).then(r => {
     paint(); markSync(Date.now());
-    r.forEach((x, i) => x.status === 'rejected' && ctx.alive() && toast(`${GAMES[due[i]].name}: ${x.reason.message}`, { bad: true }));
+    r.forEach((x, i) => x.status === 'rejected' && ctx.alive() && toast((x.reason.message.startsWith(GAMES[due[i]].name) ? '' : GAMES[due[i]].name + ': ') + (/fetch|network|timed? ?out|abort/i.test(x.reason.message) ? 'no connection' : x.reason.message), { bad: true }));
   });
 }
 
@@ -2469,7 +2476,7 @@ function liveSession(g) {
   const d = ready(g) && cget(`prof:${g}:${myId(g)}`)?.data, since = sessionStart(), s = (d?.matches || []).filter(m => m.t >= since), W = s.filter(m => m.res === 'W').length, L = s.filter(m => m.res === 'L').length;
   const rr = g === 'valorant' && d?.rr ? sum(d.rr.filter(x => x.t >= since), x => x.d) : null, ri = s.findIndex(m => m.res !== s[0]?.res), run = s.length ? (ri < 0 ? s.length : ri) : 0;
   return `<div class="panel pad"><div class="row-flex" style="justify-content:space-between;margin-bottom:12px"><b>Today</b><span class="dim mono" style="font-size:12px">since ${new Date(since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>
-    ${s.length ? `<div class="lstat">${isApp && playGet()[playDay(Date.now())]?.[g] >= 60 ? `<div><span class="dim">Played</span><b>${hm(playGet()[playDay(Date.now())][g])}</b></div>` : ''}<div><span class="dim">Record</span><b><span class="w">${W}</span>–<span class="l">${L}</span></b></div><div><span class="dim">K/D</span><b>${kd(sum(s, m => m.k), sum(s, m => m.d))}</b></div>${rr != null ? `<div><span class="dim">RR</span><b class="${rr >= 0 ? 'w' : 'l'}">${rr > 0 ? '+' : ''}${rr}</b></div>` : `<div><span class="dim">Matches</span><b>${s.length}</b></div>`}</div>
+    ${s.length ? `<div class="lstat">${isApp && playGet()[playDay(Date.now())]?.[g] >= 60 ? `<div><span class="dim">Played</span><b>${hm(playGet()[playDay(Date.now())][g])}</b></div>` : ''}<div><span class="dim">Record</span><b><span class="w">${W}</span>–<span class="l">${L}</span>${s.length - W - L ? `–<span class="dim">${s.length - W - L}</span>` : ''}</b></div><div><span class="dim">K/D</span><b>${kd(sum(s, m => m.k), sum(s, m => m.d))}</b></div>${rr != null ? `<div><span class="dim">RR</span><b class="${rr >= 0 ? 'w' : 'l'}">${rr > 0 ? '+' : ''}${rr}</b></div>` : `<div><span class="dim">Matches</span><b>${s.length}</b></div>`}</div>
       ${run >= 2 ? `<div class="note ${s[0].res === 'W' ? 'w' : 'l'}" style="margin:10px 0 0">${run} ${s[0].res === 'W' ? 'wins' : 'losses'} in a row${s[0].res === 'L' && run >= 3 ? ': maybe take a short break after this one' : ''}</div>` : ''}`
       : '<span class="dim">First match of the day. Good luck.</span>'}</div>`;
 }
@@ -2709,7 +2716,7 @@ async function dlLive() {
   const pdesc = t => Object.values(Object.groupBy(m.players.filter(p => party[p.account_id] && (p.team === me.team) === t), p => party[p.account_id])).map(g => `${g.length === 2 ? 'duo' : g.length + '-stack'} ${g.map(p => hm[p.hero_id] || '?').join(' + ')}`);
   // shortcut: deadlock-api's team net worth is the same for both teams (broken upstream), so show match time, not souls.
   dlWatch(m, me);
-  setLive('deadlock', { tag: `${m.match_mode_parsed} · ${m.region_mode_parsed || ''}`, title: hm[me.hero_id] || 'Hero ' + me.hero_id, big: mins(m.start_time), sub: `match time · ${m.spectators ?? 0} watching`, note: [pdesc(true).length && 'Your team: ' + pdesc(true).join(', '), pdesc(false).length && 'Enemy: ' + pdesc(false).join(', '), dlAlerts.length && 'Counter items: ' + dlAlerts.slice(-4).join(' · ')].filter(Boolean).join(' · '),
+  setLive('deadlock', { tag: [m.match_mode_parsed, { row: 'rest of world', europe: 'Europe', russia: 'Russia', seasia: 'SE Asia', samerica: 'South America', oceania: 'Oceania', namerica: 'North America' }[String(m.region_mode_parsed).toLowerCase()] || m.region_mode_parsed].filter(Boolean).join(' · '), title: hm[me.hero_id] || 'Hero ' + me.hero_id, big: mins(m.start_time), sub: `match time · ${m.spectators ?? 0} watching`, note: [pdesc(true).length && 'Your team: ' + pdesc(true).join(', '), pdesc(false).length && 'Enemy: ' + pdesc(false).join(', '), dlAlerts.length && 'Counter items: ' + dlAlerts.slice(-4).join(' · ')].filter(Boolean).join(' · '),
     players: m.players.filter(p => p.account_id !== id).map(p => ({ id: p.account_id, name: (names[p.account_id] || p.account_id) + ' · ' + (hm[p.hero_id] || '') + (p.team === me.team ? ' · ally' : '') + (party[p.account_id] ? ` · party ${party[p.account_id]}` : '') + (tips[p.hero_id]?.length && p.team !== me.team ? ` · buy ${tips[p.hero_id].join(', ')}` : '') })) });
 }
 

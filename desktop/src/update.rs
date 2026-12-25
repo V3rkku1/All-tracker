@@ -43,7 +43,9 @@ fn changes(from: &str, to: &str) -> Vec<String> {
     let v: Value = crate::http().get(format!("https://api.github.com/repos/{REPO}/compare/v{from}...{to}")).header("User-Agent", "all-tracker").call().ok()
         .and_then(|mut r| r.body_mut().read_json().ok()).unwrap_or_default();
     let subjects = v["commits"].as_array().into_iter().flatten().filter_map(|c| c["commit"]["message"].as_str()?.lines().next().map(String::from));
-    let mut out: Vec<String> = subjects.filter(|s| !s.starts_with("Release ") && !s.starts_with("Bump ") && !s.starts_with("Merge ")).collect();
+    // Version-bump commits ("v0.5.11", "Release …") are the release itself, not a change in it.
+    let bump = |s: &str| s.starts_with("Release ") || s.starts_with("Bump ") || s.starts_with("Merge ") || s.strip_prefix('v').is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()));
+    let mut out: Vec<String> = subjects.filter(|s| !bump(s)).collect();
     out.reverse(); // newest first
     out
 }

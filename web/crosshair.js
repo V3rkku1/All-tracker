@@ -113,7 +113,7 @@ function drawCross(c, game, st, bg = 'dust', zoom = 2) {
     if (st.d) { x.globalAlpha = st.a; box(-st.z / 2, -st.z / 2, st.z, st.z, col, ow, oc); x.globalAlpha = 1; }
   }
 }
-function fit(c) { const r = c.getBoundingClientRect(), d = devicePixelRatio || 1; c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); }
+function fit(...cs) { const rs = cs.map(c => c.getBoundingClientRect()), d = devicePixelRatio || 1; cs.forEach((c, i) => { c.width = Math.round(rs[i].width * d); c.height = Math.round(rs[i].height * d); }); } // all reads, then all writes: one layout, not one per canvas
 
 // ---------- controls
 const rng = (k, label, min, max, step = 1) => `<div class="ctrl"><label for="x-${k}">${label}</label><input type="range" id="x-${k}" data-k="${k}" min="${min}" max="${max}" step="${step}"><input class="in num" data-k="${k}" type="number" step="${step}"></div>`;
@@ -181,9 +181,9 @@ export function crosshairTool() {
     const l = lib();
     $('#xlib').innerHTML = l.length ? l.map(x => `<div class="lib-i" data-id="${x.id}"><canvas></canvas><div class="b"><span title="${esc(x.name)}">${esc(x.name)}</span><span class="row-flex" style="gap:4px;flex-wrap:nowrap"><span class="tag">${x.game === 'cs2' ? 'CS2' : 'VAL'}</span>${ib('copy', 'xl-copy', 'Copy code')}${ib('edit', 'xl-rename', 'Rename')}<button class="ib danger" data-act="xl-del" title="Delete" aria-label="Delete">${icon('trash')}</button></span></div></div>`).join('')
       : '<div class="panel empty" style="grid-column:1/-1">No saved crosshairs yet. Make one or import a code, then Save.</div>';
-    $('#xlib').querySelectorAll('.lib-i').forEach(el => {
+    const els = [...$('#xlib').querySelectorAll('.lib-i')]; fit(...els.map(el => el.querySelector('canvas')));
+    els.forEach(el => {
       const x = l.find(i => i.id === el.dataset.id), c = el.querySelector('canvas');
-      fit(c);
       try { drawCross(c, x.game, x.game === 'cs2' ? toV1(decodeCrosshairShareCode(x.code)) : parseVal(x.code), 'dark', 2); } catch { /* bad code: blank preview */ }
     });
   }
@@ -191,8 +191,9 @@ export function crosshairTool() {
     const l = PROS.filter(p => p[0] === game);
     $('#xprosrc').textContent = 'Source: ' + PRO_SRC[game][0]; $('#xprosrc').href = PRO_SRC[game][1];
     $('#xpro').innerHTML = l.map(([, n, t, c]) => `<div class="lib-i" data-code="${esc(c)}" data-name="${esc(n)}"><canvas></canvas><div class="b"><span title="${esc(n)}">${esc(n)}${t ? ` <span class="dim">${esc(t)}</span>` : ''}</span><span class="row-flex" style="gap:4px;flex-wrap:nowrap">${ib('copy', 'xp-copy', 'Copy code')}${ib('save', 'xp-save', 'Save to library')}</span></div></div>`).join('');
-    $('#xpro').querySelectorAll('.lib-i').forEach(el => {
-      const c = el.querySelector('canvas'); fit(c);
+    const els = [...$('#xpro').querySelectorAll('.lib-i')]; fit(...els.map(el => el.querySelector('canvas')));
+    els.forEach(el => {
+      const c = el.querySelector('canvas');
       try { drawCross(c, game, game === 'cs2' ? toV1(decodeCrosshairShareCode(el.dataset.code)) : parseVal(el.dataset.code), 'dark', 2); } catch { /* bad code: blank preview */ }
     });
   }

@@ -28,7 +28,9 @@ const ICONS = {
 export const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 export const ib = (n, act, title, extra = '') => `<button class="ib" data-act="${act}" title="${title}" aria-label="${title}" ${extra}>${icon(n)}</button>`;
 const ago = t => { const s = (Date.now() - t) / 1e3; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + 'm ago' : s < 86400 ? Math.floor(s / 3600) + 'h ago' : Math.floor(s / 86400) + 'd ago'; };
-const date = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+// toLocale*String(…, options) builds a new Intl formatter on every call (slow in loops): keep one per option set.
+const fmtC = {}, fmtD = o => (fmtC[JSON.stringify(o)] ??= new Intl.DateTimeFormat([], o)), fmtN = o => (fmtC['n' + JSON.stringify(o)] ??= new Intl.NumberFormat([], o));
+const date = t => fmtD({ month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(t);
 const f = (v, d = 0) => (v == null || Number.isNaN(+v) ? '—' : (+v).toFixed(d));
 const kd = (k, d) => f(k / Math.max(d, 1), 2);
 const sum = (a, fn) => a.reduce((s, x) => s + (fn(x) || 0), 0);
@@ -188,7 +190,7 @@ async function swr(ctx, k, fn, ttl, paint, persist = true) {
   const c = cget(k);
   if (c) paint(c.data);
   if (c && Date.now() - c.t < ttl * 1e3) return markSync(c.t);
-  try { const d = await fetchC(k, fn, ttl, persist, !!c); if (ctx.alive()) { paint(d); markSync(Date.now()); } }
+  try { const d = await fetchC(k, fn, ttl, persist, !!c); if (ctx.alive()) { if (!c || JSON.stringify(d) !== JSON.stringify(c.data)) paint(d); markSync(Date.now()); } } // same data: no second full repaint
   catch (e) { if (!ctx.alive()) return; if (c) { toast('Refresh failed: ' + errText(e), { bad: true }); markSync(c.t); } else paintErr(e); }
 }
 let lastSync = 0;
@@ -928,9 +930,9 @@ function activity(all) {
   for (const m of all) { const r = (day[dayKey(m.t)] ??= { n: 0, w: 0 }); r.n++; r.w += m.res === 'W'; }
   const max = Math.max(...Object.values(day).map(r => r.n)), end = new Date(), d = new Date(end);
   d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - 7 * 52 - d.getDay()); // start on a Sunday, 53 columns
-  let cells = '', played = 0;
+  let cells = '', played = 0; const fd = fmtD({ weekday: 'short', month: 'short', day: 'numeric' });
   for (; d <= end; d.setDate(d.getDate() + 1)) {
-    const r = day[d.toDateString()], t = d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+    const r = day[d.toDateString()], t = fd.format(d);
     if (r) played++;
     cells += r ? `<i style="--c:${r.w * 2 >= r.n ? 'var(--win)' : 'var(--loss)'};--o:${Math.round(30 + 70 * r.n / max)}%" title="${t}: ${r.n} game${r.n > 1 ? 's' : ''}, ${r.w}W ${r.n - r.w}L"></i>` : `<i title="${t}"></i>`;
   }
@@ -1043,7 +1045,7 @@ function rrDays(rr = []) {
   if (!days.some(x => x.n)) return '';
   const max = Math.max(...days.map(x => Math.abs(x.v)), 1), net = sum(days, x => x.v);
   return `<div class="sec"><span class="label">RR per day</span><span class="mono ${net >= 0 ? 'w' : 'l'}" style="font-size:13px">${net > 0 ? '+' : ''}${net} RR in 14 days</span></div>
-    <div class="panel pad rrd">${days.map(x => `<div title="${x.d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}: ${x.n ? (x.v > 0 ? '+' : '') + x.v + ' RR in ' + x.n + ' game' + (x.n > 1 ? 's' : '') : 'no ranked games'}"><span class="up">${x.v > 0 ? `<i class="w" style="height:${x.v / max * 100}%"></i>` : ''}</span><span class="dn">${x.v < 0 ? `<i class="l" style="height:${-x.v / max * 100}%"></i>` : ''}</span><small>${x.d.toLocaleDateString([], { weekday: 'narrow' })}</small></div>`).join('')}</div>`;
+    <div class="panel pad rrd">${days.map(x => `<div title="${fmtD({ weekday: 'short', day: 'numeric', month: 'short' }).format(x.d)}: ${x.n ? (x.v > 0 ? '+' : '') + x.v + ' RR in ' + x.n + ' game' + (x.n > 1 ? 's' : '') : 'no ranked games'}"><span class="up">${x.v > 0 ? `<i class="w" style="height:${x.v / max * 100}%"></i>` : ''}</span><span class="dn">${x.v < 0 ? `<i class="l" style="height:${-x.v / max * 100}%"></i>` : ''}</span><small>${x.d.toLocaleDateString([], { weekday: 'narrow' })}</small></div>`).join('')}</div>`;
 }
 // Best agent per map from saved matches (2+ games on the agent, 3+ on the map).
 function agentPool(ms) {
@@ -1185,7 +1187,7 @@ async function csInv(id) {
   const [d, rates] = await Promise.all([fetchC('csinv:' + id, () => api('/cs2inv', id), 3600).catch(e => ({ err: e.message })), fx()]);
   if (!el()) return;
   if (d.err) return (el().innerHTML = `<div class="panel empty">${esc(d.err)}</div>`);
-  const usd = v => '$' + v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), eur = v => rates.USD ? ' ≈ €' + (v / rates.USD).toLocaleString(undefined, { maximumFractionDigits: 2 }) : '';
+  const usd = v => '$' + fmtN({ minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v), eur = v => rates.USD ? ' ≈ €' + (v / rates.USD).toLocaleString(undefined, { maximumFractionDigits: 2 }) : '';
   const priced = d.items.filter(x => x.p), top = priced[0];
   el().innerHTML = readouts([['Inventory value', usd(d.total), '', eur(d.total)], ['Items', d.items.reduce((t, x) => t + x.q, 0).toLocaleString(), '', `${priced.length} kinds with a market price`], ...(top ? [['Most valuable', usd(top.p), '', top.n]] : [])]) +
     `<div class="sec"><span class="label">Items</span><span class="dim">Steam market averages · updated a few times a day</span></div><div class="shop">${d.items.slice(0, 200).map(x => `<div class="skin" style="--c:${x.c ? '#' + esc(x.c) : 'var(--gray)'}">${x.i ? `<img src="https://community.akamai.steamstatic.com/economy/image/${esc(x.i)}/192fx192f" alt="" loading="lazy">` : ''}<b>${esc(x.n)}</b><span class="mono">${x.p ? usd(x.p) : 'no price'}${x.q > 1 ? ` × ${x.q} = ${usd(x.p * x.q)}` : ''}</span>${x.p ? `<span class="cash mono">${esc(eur(x.p * x.q).slice(3))}</span>` : ''}</div>`).join('')}</div>${d.items.length > 200 ? `<div class="hint">${d.items.length - 200} cheaper items not shown.</div>` : ''}`;
@@ -1454,7 +1456,7 @@ const achRow = a => { const hid = a.hidden && !a.done, pct = a.goal ? a.n / a.go
     <div class="ach-b"><b>${hid ? 'Hidden achievement' : esc(a.t)}</b><span>${hid ? 'Keep playing to find out.' : esc(a.desc)}</span>
       ${!a.done && !hid && a.goal > 1 ? `<div class="ach-p"><div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div><small class="mono">${a.n.toLocaleString()} / ${a.goal.toLocaleString()}</small></div>` : ''}</div>
     <div class="ach-r"><span class="ach-t" style="color:${TIER[a.tier][1]}">${TIER[a.tier][0]}</span>${a.g ? `<span class="tag gtag" style="--c:${GAMES[a.g].c}">${GAMES[a.g].name}</span>` : ''}
-      <small class="dim">${a.done ? (a.at ? 'Unlocked ' + new Date(a.at).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : 'Unlocked') : hid ? '' : Math.round(pct) + '%'}</small></div></div>`; };
+      <small class="dim">${a.done ? (a.at ? 'Unlocked ' + fmtD({ day: 'numeric', month: 'short', year: 'numeric' }).format(a.at) : 'Unlocked') : hid ? '' : Math.round(pct) + '%'}</small></div></div>`; };
 const achHead = list => { const n = list.filter(a => a.done).length;
   return `<div class="panel pad ach-sum"><div><b>${n}</b> of ${list.length} achievements unlocked <span class="dim">(${Math.round(n / list.length * 100)}%)</span></div><div class="bar"><i style="width:${n / list.length * 100}%"></i></div></div>`; };
 // Overview block: totals, latest unlocks and the closest ones to get.
@@ -1803,7 +1805,7 @@ const vpCfg = acc => S.vpPrice?.[(acc || '').toLowerCase()] || { cur: 'EUR', pri
 const fx = () => fetchC('fx:eur', () => get('https://api.frankfurter.dev/v1/latest?base=EUR').then(x => ({ ...x.rates, EUR: 1, day: x.date })), 43200).catch(() => ({ EUR: 1 }));
 let vpFmt = null; // set per shop render: VP amount -> "€17.73" or "₺550 ≈ €10.00"
 const moneyFmt = (cfg, rates) => v => { if (!v) return ''; const local = v * cfg.price / cfg.vp, sym = CUR[cfg.cur] || cfg.cur + ' ';
-  const f = n => sym + n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const f = n => sym + fmtN({ minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
   return cfg.cur === 'EUR' ? f(local) : rates[cfg.cur] ? `${f(local)} ≈ €${(local / rates[cfg.cur]).toFixed(2)}` : f(local); };
 const shopHist = acc => JSON.parse(localStorage.getItem('atShop:' + acc.toLowerCase()) || '[]');
 // Saves the shop when its offers differ from the last one kept. Returns the history and today's [skin, price] offers.
@@ -2854,7 +2856,8 @@ function route(keepScroll, quiet) {
   if (!keepScroll) window.scrollTo(0, 0);
   const r = ROUTES.find(([re]) => re.test(h));
   if (!r) return go('#/');
-  const el = view(); el.style.animation = 'none'; if (!quiet) { void el.offsetWidth; el.style.animation = ''; }
+  // Slide-in via Web Animations: restarting a CSS animation needed a forced layout of the old page on every switch.
+  if (!quiet && S.motion && !matchMedia('(prefers-reduced-motion:reduce)').matches) view().animate([{ opacity: 0, transform: 'translateY(8px) scale(.995)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.32,.72,0,1)' });
   r[1](ctx, ...h.match(r[0]).slice(1));
 }
 window.addEventListener('hashchange', () => route());

@@ -5,15 +5,15 @@ const NAME: &str = "gamestate_integration_alltracker.cfg";
 
 fn steam_roots() -> Vec<PathBuf> {
     let mut roots = vec![];
+    // Read in place (asked at startup, before the window, and on every replay/log lookup): no reg.exe process each time.
     #[cfg(windows)]
-    if let Ok(o) = {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW: no console flash from reg.exe
-        std::process::Command::new("reg").args(["query", r"HKCU\Software\Valve\Steam", "/v", "SteamPath"]).creation_flags(0x0800_0000).output()
-    } {
-        // Line looks like: "    SteamPath    REG_SZ    c:/program files (x86)/steam"
-        if let Some(p) = String::from_utf8_lossy(&o.stdout).split("REG_SZ").nth(1) {
-            roots.push(PathBuf::from(p.trim()));
+    unsafe {
+        use windows::core::w;
+        use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+        let (mut buf, mut n) = ([0u16; 520], 1040u32); // SteamPath, e.g. "c:/program files (x86)/steam"
+        if RegGetValueW(HKEY_CURRENT_USER, w!(r"Software\Valve\Steam"), w!("SteamPath"), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut n)).is_ok() {
+            let p = String::from_utf16_lossy(&buf[..(n as usize / 2).saturating_sub(1)]);
+            if !p.is_empty() { roots.push(PathBuf::from(p)); }
         }
     }
     if let Some(h) = std::env::var_os("HOME") {

@@ -1794,9 +1794,10 @@ const moneyFmt = (cfg, rates) => v => { if (!v) return ''; const local = v * cfg
 const shopHist = acc => JSON.parse(localStorage.getItem('atShop:' + acc.toLowerCase()) || '[]');
 // Saves the shop when its offers differ from the last one kept. Returns the history and today's [skin, price] offers.
 const saveShop = d => {
-  if (!validId(d.account)) return { hist: [], offers: [] };
+  const offers = (d.skins?.SingleItemStoreOffers || []).map(o => [o.Rewards?.[0]?.ItemID || o.OfferID, o.Cost?.[VP]]), ids = offers.map(o => o[0]);
+  if (!validId(d.account)) return { hist: [], offers }; // no Riot ID yet (mid sign-in): show the offers, keep nothing
   if (d.puuid && d.account) { const old = S.valIds[d.puuid]; if (old && !same(old, d.account)) valRename(old, d.account); if (S.valIds[d.puuid] !== d.account) { S.valIds[d.puuid] = d.account; saveS(); } }
-  const offers = (d.skins?.SingleItemStoreOffers || []).map(o => [o.Rewards?.[0]?.ItemID || o.OfferID, o.Cost?.[VP]]), hist = shopHist(d.account), ids = offers.map(o => o[0]);
+  const hist = shopHist(d.account);
   if (ids.length && hist[0]?.s.join() !== ids.join()) {
     hist.unshift({ t: Date.now(), s: ids, p: offers.map(o => o[1]) }); lsSet('atShop:' + d.account.toLowerCase(), JSON.stringify(hist.slice(0, 365)));
     // New shop: alert once for wishlisted skins in it.
@@ -1816,15 +1817,21 @@ const keepExtra = d => { const a = d.account.toLowerCase(), n = d.night?.BonusSt
   if (old?.o.map(x => x[0]).join() !== o.map(x => x[0]).join()) skinMap().then(m => { const hits = o.filter(x => wish().some(w => w.id === m[x[0]]?.s)).map(x => m[x[0]].n); if (hits.length) toast(`★ Wishlist skin in your night market (${d.account}): ${hits.join(', ')}`, { ms: 30000, action: { label: 'Open shop', fn: () => go('#/shop') } }); });
 };
 const shopLeft = s => s > 86400 ? `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h left` : s > 0 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m left` : '';
+// Time left that counts down on screen: `end` is a timestamp, refreshed below every 30 s.
+const leftAt = end => end ? `<span data-left="${end}">${shopLeft((end - Date.now()) / 1000) || 'resets now: refresh'}</span>` : '';
+setInterval(() => !document.hidden && document.querySelectorAll('[data-left]').forEach(el => (el.textContent = shopLeft((el.dataset.left - Date.now()) / 1000) || 'resets now: refresh')), 3e4);
 const nightHtml = (acc, m, need = () => '') => { const n = lsJ('atNight:' + acc.toLowerCase()); if (!n || n.end < Date.now()) return '';
   const off = n.o.reduce((a, x) => a + ((x[2] - x[1]) || 0), 0);
-  return `<div class="sec"><span class="label">Night market</span><span class="dim">${off.toLocaleString()} VP off in total · ${shopLeft((n.end - Date.now()) / 1000)}</span></div>
-    <div class="shop">${n.o.map(([id, p, base, pct]) => skinCard(m, id, p, ` · <s>${(base ?? 0).toLocaleString()}</s> −${pct}%` + need(p))).join('')}</div>`; };
+  return `<div class="sec"><span class="label">Night market</span><span class="dim">${off.toLocaleString()} VP off in total · ${leftAt(n.end)}</span></div>
+    <div class="shop">${n.o.map(([id, p, base, pct]) => skinCard(m, id, p, ` · <s>${(base ?? 0).toLocaleString()}</s>` + need(p), `−${pct}%`)).join('')}</div>`; };
 const ownedSkins = (acc, m) => new Set(lsJ('atOwned:' + acc.toLowerCase(), []).map(id => m[id]?.s).filter(Boolean));
 const needLive = acc => `<div class="panel empty">Nothing saved for ${esc(acc)} yet. Sign in to it in the Riot Client and open the shop once, or sign in with Riot in Settings to check it with the client closed.</div>`;
 // Skins no longer sold (old bundles) have no store price: valued at their tier's usual price, melee about double.
 // Battle pass and agent contract skins (p) and free skins (no tier) stay 0. shortcut: fixed tier prices, update if Riot changes them.
 const TIER_VP = { Select: 875, Deluxe: 1275, Premium: 1775, Exclusive: 2175, Ultra: 2475 };
+// Tier icon from valorant-api.com's media host (fixed ids, so the cached skin map needs no extra field).
+const TIER_ID = { Select: '12683d76-48d7-84a3-4e09-6985794f0445', Deluxe: '0cebb8be-46d7-c12a-d306-e9907bfc5a25', Premium: '60bca009-4182-7998-dee7-b8a2558dc369', Exclusive: 'e046854e-406c-37f4-6607-19a9ba8426fc', Ultra: '411e4a55-4e59-7757-41f0-86a53f101bb5' };
+const VP_IMG = `<img class="vpi" src="https://media.valorant-api.com/currencies/${VP}/displayicon.png" alt="">`;
 const skinVP = (v, prices) => prices[v.b] || (v.p ? 0 : (TIER_VP[v.t] || 0) * (v.w === 'Melee' ? 2 : 1));
 // Collection: owned skins per weapon plus buddies, cards, sprays and titles, valued at store prices.
 const collectionView = (acc, m) => { const own = ownedSkins(acc, m), prices = lsJ('atPrices', {}); if (!own.size) return needLive(acc);
@@ -1857,9 +1864,16 @@ const statsView = (acc, m) => { const hist = shopHist(acc); if (!hist.length) re
     `<div class="sec"><span class="label">Tiers in your shops</span></div><div class="panel tbl-wrap"><table class="tbl"><tbody>${Object.entries(tiers).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<tr><td class="main">${esc(t)}</td><td class="r">${n}</td><td style="width:50%"><div class="bar"><i style="width:${n / all.length * 100}%"></i></div></td><td class="r mono">${Math.round(n / all.length * 100)}%</td></tr>`).join('')}</tbody></table></div>
     <div class="sec"><span class="label">Most repeated</span></div>${top.length ? `<div class="panel tbl-wrap"><table class="tbl"><tbody>${top.map(([id, n]) => `<tr><td class="main"><span class="link" data-act="skin" data-id="${m[id]?.s || ''}" role="button" tabindex="0" style="cursor:pointer">${esc(m[id]?.n || 'Unknown skin')}</span></td><td class="r">${n}×</td><td class="dim r">last ${date(last(id))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="panel pad hint">No skin has shown up twice yet.</div>'}`; };
 // Wishlist: skins (not levels) as [{ id: skin uuid, n: name }].
-const wish = () => JSON.parse(localStorage.getItem('atWish') || '[]');
-const toggleWish = (id, n) => { const w = wish(), on = w.some(x => x.id === id); lsSet('atWish', JSON.stringify(on ? w.filter(x => x.id !== id) : [...w, { id, n }])); return !on; };
-const skinCard = (m, id, price, extra = '') => { const s = m[id] || { n: 'Unknown skin' }, w = s.s && wish().some(x => x.id === s.s); return `<div class="skin${w ? ' wished' : ''}" style="--c:${s.c || 'var(--gray)'}"${s.s ? ` data-act="skin" data-id="${s.s}" role="button" tabindex="0" title="See upgrades and animations"` : ''}>${s.i ? `<img src="${esc(s.i)}" alt="" loading="lazy">` : ''}<b>${w ? '<i class="star">★</i> ' : ''}${esc(s.n)}</b><span class="mono">${price != null ? price.toLocaleString() + ' VP' : ''}${extra}</span>${price && vpFmt ? `<span class="cash mono">${esc(vpFmt(price))}</span>` : ''}</div>`; };
+// Read once and kept (a shop page draws hundreds of cards); cleared on every write here and on writes from other app windows.
+let wishC;
+const wish = () => (wishC ??= JSON.parse(localStorage.getItem('atWish') || '[]'));
+addEventListener('storage', () => (wishC = null));
+const toggleWish = (id, n) => { const w = wish(), on = w.some(x => x.id === id); lsSet('atWish', JSON.stringify(on ? w.filter(x => x.id !== id) : [...w, { id, n }])); wishC = null; return !on; };
+// Rarity-tinted card: tier icon, picture, name, VP price (+ real money), extra line; `badge` is a corner tag like the night market discount.
+const skinCard = (m, id, price, extra = '', badge = '') => { const s = m[id] || { n: 'Unknown skin' }, w = s.s && wish().some(x => x.id === s.s), ti = TIER_ID[s.t];
+  return `<div class="skin${w ? ' wished' : ''}" style="--c:${s.c || 'var(--gray)'}"${s.s ? ` data-act="skin" data-id="${s.s}" role="button" tabindex="0" title="${esc(s.n)}: see upgrades and animations"` : ''}>
+    <div class="sk-pic">${badge ? `<i class="sk-badge">${esc(badge)}</i>` : ''}${ti ? `<img class="sk-tier" src="https://media.valorant-api.com/contenttiers/${ti}/displayicon.png" alt="${esc(s.t)}" title="${esc(s.t)}">` : ''}${w ? '<i class="star" title="On your wishlist">★</i>' : ''}${s.i ? `<img src="${esc(s.i)}" alt="" loading="lazy" decoding="async">` : ''}</div>
+    <b>${esc(s.n)}</b><span class="mono">${price != null ? `<em class="vp">${VP_IMG}${price.toLocaleString()}</em>` : ''}${price && vpFmt ? `<span class="cash">${esc(vpFmt(price))}</span>` : ''}${extra}</span></div>`; };
 // Riot Client login switcher: saved "Stay signed in" logins, swapped by the app (see system.rs).
 let riotSaved = [];
 const riotLoad = () => isApp ? api('/riot/accounts').then(v => ((riotSaved = v), riotPaint(), v)).catch(() => riotSaved) : Promise.resolve([]);
@@ -1955,8 +1969,9 @@ async function shopPage(ctx, pick, sub = '') {
   head('Valorant shop', [['Library'], ['Valorant shop']], 'var(--valorant)');
   if (!isApp) return (view().innerHTML = '<div class="panel empty">The shop checker needs the All Tracker PC app (it uses your signed-in Riot Client).</div>');
   const fresh = shopLast && Date.now() - shopLast.t < 6e5;
-  if (!fresh) view().innerHTML = '<div class="panel pad"><div class="skel" style="width:30%"></div></div>';
-  const [d, m] = await Promise.all([(fresh ? Promise.resolve(shopLast.d) : api('/valshop', S.valRegion).then(d => ((shopLast = { t: Date.now(), d }), d))).catch(e => ({ err: e.message })), skinMap(), riotLoad()]);
+  // Skeleton cards on first load; a refresh keeps the shop on screen until the new one is in.
+  if (!fresh && !$('#view .shop-top')) view().innerHTML = `<div class="skel" style="width:40%;height:30px;margin-bottom:22px"></div><div class="shop">${'<div class="skel" style="height:206px;border-radius:var(--r)"></div>'.repeat(4)}</div>`;
+  const [d, m, , rates] = await Promise.all([(fresh ? Promise.resolve(shopLast.d) : api('/valshop', S.valRegion).then(d => ((shopLast = { t: Date.now(), d }), d))).catch(e => ({ err: e.message })), skinMap(), riotLoad(), fx()]);
   if (!ctx.alive()) return;
   if (!d.err) keepExtra(d);
   // Accounts: tracked ones plus any with a saved shop. Only the one signed in to the Riot Client has a live shop.
@@ -1965,15 +1980,17 @@ async function shopPage(ctx, pick, sub = '') {
   const accs = [...new Map([...valAccs(), d.account].filter(Boolean).map(n => [n.toLowerCase(), n])).values()];
   saved.forEach(k => accs.some(n => n.toLowerCase() === k) || accs.push(k));
   // Names that no longer exist on Riot (renamed before the app knew the account): move them over, or offer a merge.
-  const gone = (await Promise.all(accs.filter(n => !same(n, d.account) && key('valorant')).map(n => fetchC('vgone:' + n.toLowerCase(), () => valNewName(n).then(v => v ?? null), 86400).then(v => [n, v]).catch(() => [n, null])))).filter(([, v]) => v != null);
-  for (const [n, to] of gone) if (to) { valRename(n, to); return route(true); }
-  if (!ctx.alive()) return;
+  // Shown from what's cached; checked in the background (HenrikDev can be slow or rate limited) and repainted when it changes.
+  const chk = key('valorant') ? accs.filter(n => !same(n, d.account)) : [], was = chk.map(n => cget('vgone:' + n.toLowerCase())?.data ?? null);
+  if (chk.length) Promise.all(chk.map((n, i) => fetchC('vgone:' + n.toLowerCase(), () => valNewName(n).then(v => v ?? null), 86400).catch(() => was[i]))) // failed check = no change, never a repaint loop
+    .then(r => ctx.alive() && r.some((v, i) => v !== was[i]) && route(true, true));
+  const gone = chk.map((n, i) => [n, was[i]]).filter(([, v]) => v != null);
+  for (const [n, to] of gone) if (to) { valRename(n, to); return route(true, true); }
   const mergeTip = gone.length && d.account ? `<div class="panel pad hint" style="margin-bottom:12px">${gone.map(([n]) => `<b>${esc(n)}</b> no longer exists on Riot. Was it renamed to <b>${esc(d.account)}</b>? <button class="btn" data-act="val-merge" data-from="${esc(n)}" data-to="${esc(d.account)}">Merge into ${esc(d.account.split('#')[0])}</button>`).join('<br>')}</div>` : '';
-  const acc = pick || d.account || S.valName, live = !d.err && acc.toLowerCase() === d.account?.toLowerCase();
-  const cfg = vpCfg(acc), rates = await fx(); vpFmt = moneyFmt(cfg, rates);
-  if (!ctx.alive()) return;
+  const acc = pick || d.account || S.valName || '', live = !d.err && acc.toLowerCase() === (d.account || '').toLowerCase();
+  const cfg = vpCfg(acc), t0 = shopLast?.t || Date.now(); vpFmt = moneyFmt(cfg, rates);
   const sym = CUR[cfg.cur] || cfg.cur + ' ';
-  const priceBtn = `<button class="btn" popovertarget="riotPop" title="Switch the account signed in to the Riot Client">${icon('person')} Switch account</button><button class="btn" data-act="vp-price" data-acc="${esc(acc)}" title="Real-money price of VP for this account">${sym}${cfg.price} / ${cfg.vp.toLocaleString()} VP</button>`;
+  const priceBtn = `<button class="ib" data-act="shop-reload" title="Reload from Riot (loaded ${ago(t0)})" aria-label="Reload shop">${icon('refresh')}</button><button class="btn" popovertarget="riotPop" title="Switch the account signed in to the Riot Client">${icon('person')} Switch account</button><button class="btn" data-act="vp-price" data-acc="${esc(acc)}" title="Real-money price of VP for this account">${sym}${cfg.price} / ${cfg.vp.toLocaleString()} VP</button>`;
   const priceForm = `<div class="panel pad vpform" id="vpForm" hidden><div class="row-flex">
       <span class="label">Pack price for ${esc(acc)}</span><select class="in" id="vpCur">${Object.keys(CUR).map(c => `<option ${c === cfg.cur ? 'selected' : ''}>${c}</option>`).join('')}</select>
       <input class="in mono" id="vpP" type="number" step="0.01" min="0.01" value="${cfg.price}" style="width:110px"><span class="dim">for</span><input class="in mono" id="vpN" type="number" step="1" min="1" value="${cfg.vp}" style="width:100px"><span class="dim">VP</span>
@@ -1981,7 +1998,7 @@ async function shopPage(ctx, pick, sub = '') {
     <div class="row-flex" style="margin-top:10px"><span class="hint">Presets:</span>${VP_PRESETS.map(([n, c, p, v]) => `<button class="btn" data-act="vp-preset" data-c="${c}" data-p="${p}" data-v="${v}">${n} · ${CUR[c]}${p} / ${v} VP</button>`).join('')}
       <span class="hint">Use the price your Riot client shows. Turkey prices apply to Turkey-registered accounts only.${rates.day ? ` Exchange rates: ECB, ${esc(rates.day)}.` : ''}</span></div></div>`;
   const tabs = accs.length > 1 ? `<div class="seg accs">${accs.map(n => `<button class="${n.toLowerCase() === acc.toLowerCase() ? 'on' : ''}" data-href="#/shop/${encodeURIComponent(n)}${sub && '/' + sub}" title="${esc(n)}">${esc(accLabel(n, accs))}${n.toLowerCase() === d.account?.toLowerCase() ? ' · live' : ''}</button>`).join('')}</div>` : '';
-  const base = '#/shop/' + encodeURIComponent(acc);
+  const base = acc ? '#/shop/' + encodeURIComponent(acc) : '#/shop'; // no account yet: '#/shop//stats' would match no route
   const views = `<div class="seg" style="margin-bottom:16px">${[['', 'Shop'], ['collection', 'Collection'], ['loadout', 'Loadout'], ['pass', 'Battle pass'], ['prices', 'Price list'], ['stats', 'Stats']].map(([v, t]) => `<button class="${v === sub ? 'on' : ''}" data-href="${base}${v && '/' + v}">${t}</button>`).join('')}</div>`;
   if (sub === 'loadout' || sub === 'pass') { view().innerHTML = `${mergeTip}<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}<div id="vacc"><div class="panel pad"><div class="skel" style="width:30%"></div></div></div>`; return valAccView(ctx, sub, acc, d, m); }
   if (sub) return (view().innerHTML = `${mergeTip}<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}` + { collection: collectionView, prices: priceView, stats: statsView }[sub](acc, m));
@@ -1989,29 +2006,29 @@ async function shopPage(ctx, pick, sub = '') {
     const hist = shopHist(acc), last = hist[0];
     const why = d.err ? esc(d.err) : `Live shop shows for the account signed in to the Riot Client (${esc(d.account)}). Sign in to ${esc(acc)} there to check it now.`
       + (riotSaved.some(n => n.toLowerCase() === acc.toLowerCase()) ? ` <button class="btn pri" data-act="riot-switch" data-n="${esc(acc)}">Switch Riot Client to ${esc(acc.split('#')[0])}</button>` : '');
-    return (view().innerHTML = `${mergeTip}<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}<div class="panel pad hint" style="margin-bottom:12px">${why} <button class="btn" data-href="#/shop/${encodeURIComponent(acc)}">Try again</button></div>` + (last ? `
+    return (view().innerHTML = `${mergeTip}<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}<div class="panel pad hint" style="margin-bottom:12px">${why} <button class="btn" data-act="shop-reload">Try again</button></div>` + (last ? `
       <div class="sec" style="margin-top:0"><span class="label">Last saved · ${esc(acc)}</span><span class="dim">${date(last.t)}</span></div>
-      <div class="shop">${last.s.map((id, i) => skinCard(m, id, last.p?.[i])).join('')}</div>${nightHtml(acc, m)}${wishPanel(m, hist)}${histTable(m, hist)}` : `<div class="panel empty">No saved shop for ${esc(acc)} yet.</div>${nightHtml(acc, m)}${wishPanel(m, hist)}`));
+      <div class="shop">${last.s.map((id, i) => skinCard(m, id, last.p?.[i])).join('')}</div>${nightHtml(acc, m)}${wishPanel(m, hist)}${histTable(m, hist)}` : `${acc ? `<div class="panel empty">No saved shop for ${esc(acc)} yet.</div>` : ''}${nightHtml(acc, m)}${wishPanel(m, hist)}`));
   }
   const { hist, offers } = saveShop(d);
   const seen = id => hist.filter(h => h.s.includes(id)).length;
   const vp = d.wallet?.[VP];
   // Price line extra: how much VP is missing when the wallet can't cover it.
   const need = p => vp != null && p > vp ? ` · <span class="l">need ${(p - vp).toLocaleString()} more</span>` : '';
-  const wallet = d.wallet ? `<div class="wallet">${[[VP, 'VP'], ['e59aa87c-4cbf-517a-5983-6e81511be9b7', 'Radianite'], ['85ca954a-41f2-ce94-9b45-8ca3dd39a00d', 'Kingdom Credits']].map(([k, l]) => `<span><b class="mono">${(d.wallet[k] ?? 0).toLocaleString()}</b> ${l}${k === VP && d.wallet[k] ? ` <span class="dim">≈ ${esc(vpFmt(d.wallet[k]))}</span>` : ''}</span>`).join('')}${priceBtn}</div>` : `<div class="wallet">${priceBtn}</div>`;
+  const wallet = d.wallet ? `<div class="wallet">${[[VP, 'VP'], ['e59aa87c-4cbf-517a-5983-6e81511be9b7', 'Radianite'], ['85ca954a-41f2-ce94-9b45-8ca3dd39a00d', 'Kingdom Credits']].map(([k, l]) => `<span><img class="vpi" src="https://media.valorant-api.com/currencies/${k}/displayicon.png" alt=""><b class="mono">${(d.wallet[k] ?? 0).toLocaleString()}</b> ${l}${k === VP && d.wallet[k] ? ` <span class="dim">≈ ${esc(vpFmt(d.wallet[k]))}</span>` : ''}</span>`).join('')}${priceBtn}</div>` : `<div class="wallet">${priceBtn}</div>`;
   view().innerHTML = `${mergeTip}<div class="shop-top">${tabs}${wallet}</div>${priceForm}${views}
-    <div class="sec" style="margin-top:0"><span class="label">Today · ${esc(d.account)}</span><span class="dim">${shopLeft(d.skins?.SingleItemOffersRemainingDurationInSeconds)}</span></div>
+    <div class="sec" style="margin-top:0"><span class="label">Today · ${esc(d.account || 'your shop')}</span><span class="dim">${offers.length ? `${offers.reduce((a, o) => a + (o[1] || 0), 0).toLocaleString()} VP for all ${offers.length} · ` : ''}${leftAt(d.skins?.SingleItemOffersRemainingDurationInSeconds && t0 + d.skins.SingleItemOffersRemainingDurationInSeconds * 1e3)}</span></div>
     <div class="shop">${offers.map(([id, p]) => skinCard(m, id, p, (seen(id) > 1 ? ` · seen ${seen(id)}×` : '') + need(p))).join('') || '<span class="dim">No offers.</span>'}</div>
     <div id="bundles"></div>
     ${nightHtml(acc, m, need)}
 ${wishPanel(m, hist)}${histTable(m, hist)}`;
-  bundlesPaint(m, d.bundles || [], shopLeft, need, new Set((d.owned || []).map(x => String(x).toLowerCase())));
+  bundlesPaint(m, d.bundles || [], t0, need, new Set((d.owned || []).map(x => String(x).toLowerCase())));
 }
 // Featured bundles: names/art from valorant-api.com (cached a week), skins as cards, other items counted.
 const SKIN_T = 'e7c63390-eda7-46e0-bb7a-a6abdacd2433';
 // Single-item prices: bundle discounts only apply to the whole bundle, one item costs its BasePrice.
 const ACC_T = { 'dd3bf334-87f3-40bd-b043-682a57a8dc3a': 'Buddy', '3f296c07-64c3-494c-923b-fe692a4fa1bd': 'Card', 'd5f120f8-ff8c-4aac-92ea-f2b5acbe9475': 'Spray', 'de7caa6b-adf7-4588-bbd1-143831e786c6': 'Title', '3ad1b2b2-acdb-4524-852f-954a76ddae0a': 'Variant' };
-async function bundlesPaint(m, bs, left, need, owned = new Set()) {
+async function bundlesPaint(m, bs, t0, need, owned = new Set()) {
   const el = $('#bundles'); if (!el || !bs.length) return;
   const info = await Promise.all(bs.map(b => fetchC('vbundle:' + b.DataAssetID, () => get('https://valorant-api.com/v1/bundles/' + b.DataAssetID).then(x => x.data), 7 * 86400).catch(() => ({}))));
   if (!el.isConnected) return;
@@ -2021,7 +2038,7 @@ async function bundlesPaint(m, bs, left, need, owned = new Set()) {
     // Owned skins: Riot takes their bundle price off the bundle. Only skins are checked (accessory ownership isn't fetched).
     const own = skins.filter(x => owned.has(x.Item.ItemID.toLowerCase())), pay = Math.max(0, cost - own.reduce((a, x) => a + (x.DiscountedPrice || 0), 0));
     const single = (b.Items || []).filter(x => !own.includes(x)).reduce((a, x) => a + (x.BasePrice || 0), 0);
-    return `<div class="sec"><span class="label">Bundle · ${esc(info[i].displayName || 'Featured')}</span><span class="dim">${left(b.DurationRemainingInSeconds)}</span></div>
+    return `<div class="sec"><span class="label">Bundle · ${esc(info[i].displayName || 'Featured')}</span><span class="dim">${leftAt(b.DurationRemainingInSeconds && t0 + b.DurationRemainingInSeconds * 1e3)}</span></div>
       <div class="bundle panel"${info[i].displayIcon ? ` style="--img:url('${esc(info[i].displayIcon)}')"` : ''}><div class="bundle-h"><b class="mono">${cost ? cost.toLocaleString() + ' VP' : ''}</b>${cost && vpFmt ? ` <span class="cash mono">${esc(vpFmt(cost))}</span>` : ''}${base && base > cost ? ` <s class="dim">${base.toLocaleString()}</s>` : ''}${cost ? need(cost) : ''}${b.WholesaleOnly ? '<span class="dim"> · whole bundle only</span>' : ''}</div>
       ${own.length && cost ? `<div class="bundle-h"><span>You pay <b class="mono">${pay.toLocaleString()} VP</b>${vpFmt ? ` <span class="cash mono">${esc(vpFmt(pay))}</span>` : ''} <span class="dim">· you own ${own.length} of ${skins.length} skins</span>${need(pay)}</span></div>` : ''}
       ${cost && single > pay ? `<div class="hint">Bought one by one: ${single.toLocaleString()} VP · bundle saves ${(single - (own.length ? pay : cost)).toLocaleString()} VP</div>` : ''}
@@ -2031,7 +2048,12 @@ async function bundlesPaint(m, bs, left, need, owned = new Set()) {
 }
 // Skin viewer: every upgrade level and chroma with its in-game video (or render when Riot has none). Fetched on open, not cached.
 async function skinView(id) {
-  const dl = $('#skinDlg'), s = (await get('https://valorant-api.com/v1/weapons/skins/' + id)).data;
+  const dl = $('#skinDlg');
+  // Opens at once with a placeholder; the click that picked another skin meanwhile wins.
+  dl.dataset.id = id; dl.innerHTML = '<div class="skel" style="width:45%;height:26px;margin-bottom:14px"></div><div class="sv-media skel" style="height:auto"></div>';
+  if (!dl.open) dl.showModal();
+  const s = (await get('https://valorant-api.com/v1/weapons/skins/' + id).catch(e => { if (dl.dataset.id === id) dl.close(); throw e; })).data;
+  if (dl.dataset.id !== id || !dl.open) return;
   const lvl = s.levels.map((l, i) => ({ t: i ? `Level ${i + 1} · ${(l.levelItem || '').split('::')[1]?.replace(/([a-z])([A-Z])/g, '$1 $2') || 'Upgrade'}` : 'Base', v: l.streamedVideo, img: l.displayIcon || s.displayIcon }));
   const chr = s.chromas.map((c, i) => ({ t: c.displayName.replace(/^[\s\S]*\(|\)\s*$/g, '').replace(s.displayName, '').trim() || 'Standard', v: i ? c.streamedVideo : null, img: c.fullRender || c.displayIcon, sw: c.swatch }));
   const media = o => o.v ? `<video src="${esc(o.v)}" autoplay loop muted playsinline controls></video>` : `<img src="${esc(o.img || '')}" alt="">`;
@@ -2040,13 +2062,14 @@ async function skinView(id) {
     <div class="label">Upgrades</div><div class="sv-row">${lvl.map((l, i) => `<button class="btn${l === (lvl.find(x => x.v) || lvl[0]) ? ' pri' : ''}" data-m="l${i}">${esc(l.t)}${l.v ? ' ▶' : ''}</button>`).join('')}</div>
     ${chr.length > 1 ? `<div class="label">Variants</div><div class="sv-row">${chr.map((c, i) => `<button class="btn sv-chroma" data-m="c${i}" title="${esc(c.t)}">${c.sw ? `<img src="${esc(c.sw)}" alt="">` : ''}${esc(c.t)}${c.v ? ' ▶' : ''}</button>`).join('')}</div>` : ''}`;
   dl.onclick = e => {
-    if (e.target.closest('#svWish')) { e.target.closest('#svWish').outerHTML = wl(toggleWish(id, s.displayName)); if (location.hash.startsWith('#/shop')) route(true); return; }
-    const b = e.target.closest('[data-m]'); if (e.target === dl) return dl.close(); if (!b) return;
+    if (e.target.closest('#svWish')) { e.target.closest('#svWish').outerHTML = wl(toggleWish(id, s.displayName)); if (location.hash.startsWith('#/shop')) route(true, true); return; }
+    const b = e.target.closest('[data-m]'); if (!b) return;
     dl.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('pri', x === b)); const m = b.dataset.m;
     dl.querySelector('.sv-media').innerHTML = media((m[0] === 'l' ? lvl : chr)[+m.slice(1)]); };
-  dl.onclose = () => (dl.innerHTML = ''); // stops the video
-  dl.showModal();
 }
+// Outside the box closes the viewer (a click on its own padding is e.target === dialog too, so check the box).
+$('#skinDlg').addEventListener('click', e => { const r = e.currentTarget.getBoundingClientRect(); if (e.target === e.currentTarget && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) e.currentTarget.close(); });
+$('#skinDlg').addEventListener('close', e => { e.target.innerHTML = ''; e.target.dataset.id = ''; }); // stops the video
 // Search box: every tiered skin (not Standard/Random), picking one opens the viewer with its ☆ button.
 const wishFind = m => { const sk = {}; for (const v of Object.values(m)) if (v.c) sk[v.n] = v.s;
   return `<input class="in" id="wishFind" list="wishSkins" placeholder="Search any skin to add…" aria-label="Search skins" autocomplete="off" style="max-width:280px;margin-left:auto"><datalist id="wishSkins">${Object.keys(sk).sort().map(n => `<option value="${esc(n)}" data-id="${sk[n]}">`).join('')}</datalist>`; };
@@ -2056,8 +2079,10 @@ const wishPanel = (m, hist) => { const w = wish(); if (!w.length) return `<div c
   const last = id => hist.find(h => h.s.some(l => m[l]?.s === id));
   return `<div class="sec"><span class="label">Wishlist</span><span class="dim">${w.length} skin${w.length === 1 ? '' : 's'}</span>${wishFind(m)}</div>
   <div class="panel tbl-wrap"><table class="tbl"><tbody>${w.map(x => `<tr><td class="main"><span class="link" data-act="skin" data-id="${esc(x.id)}" role="button" tabindex="0" style="cursor:pointer">★ ${esc(x.n)}</span></td><td class="dim">${last(x.id) ? 'last in your shop ' + date(last(x.id).t) : 'not seen in your saved shops'}</td><td class="r"><button class="btn" data-act="wish-del" data-id="${esc(x.id)}">Remove</button></td></tr>`).join('')}</tbody></table></div>`; };
+// Last week shown; older shops sit in a closed <details>, which the browser doesn't lay out or load pictures for until opened.
+const histRows = (m, hs) => `<table class="tbl hist"><tbody>${hs.map(h => `<tr><td class="mono">${date(h.t)}</td><td><div class="shop mini">${h.s.map((id, i) => skinCard(m, id, h.p?.[i])).join('')}</div></td></tr>`).join('')}</tbody></table>`;
 const histTable = (m, hist) => `<div class="sec"><span class="label">Shop history</span><span class="dim">${hist.length} shop${hist.length === 1 ? '' : 's'} saved</span></div>
-  <div class="panel tbl-wrap"><table class="tbl"><tbody>${hist.map(h => `<tr><td class="mono" style="width:120px">${date(h.t)}</td><td><div class="shop mini">${h.s.map((id, i) => skinCard(m, id, h.p?.[i])).join('')}</div></td></tr>`).join('')}</tbody></table></div>
+  <div class="panel tbl-wrap">${histRows(m, hist.slice(0, 7))}${hist.length > 7 ? `<details class="hist-more"><summary>Show ${hist.length - 7} older shop${hist.length === 8 ? '' : 's'}</summary>${histRows(m, hist.slice(7))}</details>` : ''}</div>
   <div class="hint" style="margin-top:10px">Saved automatically while the app runs and you are signed in to the Riot Client (Valorant itself can stay closed), and each time you open this page.</div>`;
 
 // ---------- settings
@@ -2779,9 +2804,12 @@ const ROUTES = [
   [/^\/players$/, playersPage], [/^\/p\/(cs2|valorant|deadlock)\/(.+)$/, (c, g, id) => gamePage(c, g, id, false)], [/^\/replays$/, replaysPage],
   [/^\/tools(?:\/(lineups|crosshair|sens|music|res|phone))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(?!(?:collection|loadout|pass|prices|stats)$)([^/]+))?(?:\/(collection|loadout|pass|prices|stats))?$/, (c, a, v) => shopPage(c, a && decodeURIComponent(a), v)], [/^\/live$/, livePage], [/^\/achievements(?:\/(done|todo|cs2|valorant|deadlock))?$/, achPage], [/^\/compare\/(cs2|valorant|deadlock)\/([^/]+)\/([^/]+)$/, comparePage],
 ];
+let routeH = '';
 function route(keepScroll, quiet) {
   tok++;
   const h = location.hash.slice(1) || '/', ctx = ctxNow();
+  quiet ||= h.startsWith('/shop') && routeH.startsWith('/shop'); // shop tabs and accounts swap in place: no whole-page slide-in
+  routeH = h;
   view().oninput = view().onchange = null;
   if (!keepScroll) markSync(0);
   nav(); paintLive();
@@ -2891,8 +2919,9 @@ document.addEventListener('click', async e => {
       case 'vp-price': return ($('#vpForm').hidden = !$('#vpForm').hidden);
       case 'vp-preset': $('#vpCur').value = b.dataset.c; $('#vpP').value = b.dataset.p; $('#vpN').value = b.dataset.v; return;
       case 'vp-save': { const p = +$('#vpP').value, v = +$('#vpN').value; if (!(p > 0 && v > 0)) return toast('Enter a price and a VP amount above 0', { bad: true });
-        S.vpPrice = { ...S.vpPrice, [b.dataset.acc.toLowerCase()]: { cur: $('#vpCur').value, price: p, vp: v } }; saveS(); return route(true); }
-      case 'wish-del': toggleWish(b.dataset.id); return route(true);
+        S.vpPrice = { ...S.vpPrice, [b.dataset.acc.toLowerCase()]: { cur: $('#vpCur').value, price: p, vp: v } }; saveS(); return route(true, true); }
+      case 'wish-del': toggleWish(b.dataset.id); return route(true, true);
+      case 'shop-reload': b.classList.add('spin'); b.disabled = true; shopLast = accLast = null; return route(true, true);
       case 'test': return testConn(b.dataset.g, $('#t-' + b.dataset.g));
       case 'update-check': return updateCheck(false);
       case 'update-install': return installUpdate();
@@ -2929,7 +2958,7 @@ document.addEventListener('click', async e => {
           for (const [a, ms] of Object.entries(d.valHistory || {})) if (validId(a) && Array.isArray(ms)) { saveHist('valorant', ms, a); if (!valAccs().some(x => same(x, a))) S.valAccs.push(a); } saveS();
           // Shops: merge with what's here, newest first, one entry per timestamp.
           for (const [a, hs] of Object.entries(d.shops || {})) if (Array.isArray(hs)) { const all = [...shopHist(a), ...hs].filter((h, i, x) => h?.t && Array.isArray(h.s) && x.findIndex(y => y.t === h.t) === i).sort((x, y) => y.t - x.t); localStorage.setItem('atShop:' + a.toLowerCase(), JSON.stringify(all.slice(0, 365))); }
-          if (Array.isArray(d.wishlist)) localStorage.setItem('atWish', JSON.stringify([...wish(), ...d.wishlist.filter(x => x?.id && !wish().some(w => w.id === x.id))]));
+          if (Array.isArray(d.wishlist)) { localStorage.setItem('atWish', JSON.stringify([...wish(), ...d.wishlist.filter(x => x?.id && !wish().some(w => w.id === x.id))])); wishC = null; }
           if (d.play && typeof d.play === 'object') { const P = playGet(); for (const [day, gs] of Object.entries(d.play)) for (const [g, v] of Object.entries(gs || {})) if (GAMES[g] && v > 0) (P[day] ??= {})[g] = Math.max(P[day][g] || 0, +v); lsSet('atPlay', JSON.stringify(P)); }
           toast('Imported'); route(); } catch { toast('Not a valid backup file', { bad: true }); } };
         return i.click();

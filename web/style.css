@@ -537,17 +537,30 @@ html[data-theme=light] .ro,html[data-theme=light] .panel,html[data-theme=light] 
 @keyframes bootUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @keyframes bootBar{to{background-size:100%}}
 @media (prefers-reduced-motion:reduce){#boot,#boot *{animation:none!important;transition:none!important}}
-/* Valorant shop cards, tinted by rarity */
+/* Shop cards (Valorant skins, CS2 items): picture band tinted by rarity, tier icon, name, price. Flat: hairline border, no glow. */
 .shop{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
-.skin{display:flex;flex-direction:column;gap:6px;padding:16px;border-radius:var(--r);background:radial-gradient(80% 70% at 50% 30%,color-mix(in srgb,var(--c) 22%,transparent),transparent),var(--card);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 35%,transparent)}
-.skin img{height:84px;object-fit:contain;margin:4px 0 8px}
+.skin{position:relative;display:flex;flex-direction:column;gap:5px;min-width:0;padding:12px 14px 14px;border-radius:var(--r);background:var(--card);border:1px solid color-mix(in srgb,var(--c) 32%,var(--edge,transparent));transition:border-color .2s,background .2s}
+.skin>img{height:84px;object-fit:contain;margin:4px 0 8px} /* CS2 items: picture straight in the card */
+.skin b{font-size:14px}.sk-pic+b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis} /* full name is in the card's tooltip */
 .skin span{color:var(--mut);font-size:12.5px}
+.sk-pic{position:relative;display:grid;place-items:center;height:116px;margin:-12px -14px 8px;border-radius:calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0;background:linear-gradient(color-mix(in srgb,var(--c) 20%,var(--card)),color-mix(in srgb,var(--c) 5%,var(--card)));border-bottom:1px solid color-mix(in srgb,var(--c) 22%,transparent);overflow:hidden}
+.sk-pic>img:last-child:not(.sk-tier){max-width:84%;max-height:78px;object-fit:contain;filter:drop-shadow(0 6px 8px rgba(0,0,0,.35));transition:transform .35s var(--ease)}
+.sk-tier{position:absolute;top:8px;right:8px;width:20px;height:20px}
+.sk-badge{position:absolute;top:8px;left:8px;padding:2px 7px;border-radius:6px;background:var(--green);color:#000;font:700 11.5px var(--sans);font-style:normal}
+.skin .star{position:absolute;top:6px;right:34px;color:var(--yellow);font:16px var(--sans);font-style:normal}
+.skin .vp{display:inline-flex;align-items:center;gap:5px;color:var(--txt);font:650 14px var(--sans);font-style:normal;font-variant-numeric:tabular-nums}
+.vpi{width:14px;height:14px;flex:none}[data-theme=light] .vpi{filter:invert(1)} /* Riot's currency icons are white */
+.skin span .cash{margin:0 2px 0 6px;color:var(--mut);font-weight:500}.skin>.cash{color:var(--txt);font-weight:600}
 .shop.mini{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
-.shop.mini .skin{padding:10px;font-size:12.5px}.shop.mini img{height:44px;margin:0}
-/* Skin cards lift on hover; viewer dialog with video + upgrade/variant buttons */
-.skin[data-act]{cursor:pointer;transition:transform .25s var(--ease),box-shadow .25s var(--ease)}
-.skin[data-act]:hover,.skin[data-act]:focus-visible{box-shadow:inset 0 0 0 1px var(--c)}
-.skin[data-act]:hover img{transform:scale(1.05) rotate(-2deg)}.skin img{transition:transform .35s var(--ease)}
+.shop.mini .skin{padding:8px 10px 10px;gap:3px}.shop.mini .sk-pic{height:60px;margin:-8px -10px 4px}.shop.mini .sk-pic>img:last-child:not(.sk-tier){max-height:40px}
+.shop.mini .skin b,.shop.mini .skin .vp{font-size:12.5px}.shop.mini .sk-tier{width:14px;height:14px;top:5px;right:5px}.shop.mini .star{top:2px;right:22px;font-size:13px}.shop.mini .vpi{width:12px;height:12px}
+.tbl.hist td:first-child{width:120px;white-space:nowrap;vertical-align:top;padding-top:16px}
+.hist-more>summary{padding:12px 16px;border-top:1px solid var(--edge);color:var(--blue);font-size:13px;font-weight:600;cursor:pointer;list-style:none}.hist-more>summary::-webkit-details-marker{display:none}
+.hist-more>summary::before{content:'▸ '}.hist-more[open]>summary::before{content:'▾ '}.hist-more>summary:hover{background:var(--hover)}
+/* Clickable cards: border takes the rarity colour, picture tilts; viewer dialog with video + upgrade/variant buttons */
+.skin[data-act]{cursor:pointer}
+.skin[data-act]:hover,.skin[data-act]:focus-visible{border-color:var(--c);background:color-mix(in srgb,var(--c) 6%,var(--card))}
+.skin[data-act]:hover .sk-pic>img:last-child:not(.sk-tier){transform:scale(1.06) rotate(-2deg)}
 dialog#skinDlg{background:var(--card);color:var(--txt);border:.5px solid var(--sep);border-radius:22px;padding:22px;width:min(900px,94vw);box-shadow:0 30px 80px rgba(0,0,0,.5)}
 dialog#skinDlg[open]{animation:pop .28s var(--ease)}dialog#skinDlg::backdrop{background:rgba(0,0,0,.55);backdrop-filter:blur(6px)}
 #skinDlg form{float:right}#skinDlg h2{font:700 22px var(--round);margin:0 0 14px}
@@ -567,17 +580,17 @@ dialog#skinDlg[open]{animation:pop .28s var(--ease)}dialog#skinDlg::backdrop{bac
 .upd-new ul{margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--mut);line-height:1.6}
 .upd-bar{margin:12px 0 2px 26px}.upd-bar i{display:block;height:100%;background:var(--blue);border-radius:3px;transition:width .3s var(--ease)}
 /* Wishlist: gold star on cards, header row in the skin viewer */
-.skin.wished{box-shadow:inset 0 0 0 1.5px var(--yellow)}.skin .star{color:var(--yellow);font-style:normal}
+.skin.wished{border-color:var(--yellow)}
 .sv-top{display:flex;align-items:center;gap:12px;margin-right:48px}.sv-top h2{margin:0!important;flex:1}#skinDlg .sv-top{margin-bottom:14px}
 /* Shop: wallet chips beside the account tabs, bundle banner with its art */
 .shop-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.shop-top .accs{margin-bottom:14px}
-.wallet{display:flex;gap:8px;margin-left:auto;margin-bottom:14px}.wallet span{background:var(--card);border-radius:10px;padding:6px 12px;font-size:12.5px;color:var(--mut);box-shadow:inset 0 0 0 .5px var(--sep)}.wallet b{color:var(--txt)}
+.wallet{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;margin-left:auto;margin-bottom:14px}.wallet>span{display:inline-flex;align-items:center;gap:6px;background:var(--card);border-radius:8px;padding:6px 12px;font-size:12.5px;color:var(--mut);border:1px solid var(--edge)}.wallet b{color:var(--txt)}
 .bundle{padding:16px;background:linear-gradient(90deg,var(--card) 35%,color-mix(in srgb,var(--card) 40%,transparent)),var(--img,none) right center/cover no-repeat,var(--card)}
-.bundle-h{margin-bottom:12px;font-size:14px}.bundle .skin{background:color-mix(in srgb,var(--card) 82%,transparent);backdrop-filter:blur(8px)}
+.bundle-h{margin-bottom:12px;font-size:14px}.bundle-h>b.mono{font-size:22px;font-weight:700;letter-spacing:-.02em}.bundle .skin{background:var(--card)} /* solid: blur behind every card made scrolling stutter */
 .skin span .l{color:var(--loss)}#bundles .sec:first-child{margin-top:32px}
-.skin .cash,.bundle .cash{color:var(--txt);font-size:12.5px;font-weight:600}.bundle .cash{margin-left:4px}
-.wallet .btn{height:auto;padding:6px 12px;font-size:12.5px}.vpform{margin-bottom:14px}
-.wallet span span{background:none;box-shadow:none;padding:0;font-size:inherit}
+.bundle .cash{color:var(--txt);font-size:12.5px;font-weight:600;margin-left:4px}
+.wallet .btn{height:30px;padding:0 12px;font-size:12.5px}.wallet .ib{width:30px;height:30px}.vpform{margin-bottom:14px}
+.wallet span span{font-size:inherit}
 /* Play time: per-game totals + 30-day stacked bars */
 .play-g{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:18px}
 .play-g>div{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:8px;background:var(--fill2)}.play-g b{font-size:22px}.play-g .dim{color:var(--c)}

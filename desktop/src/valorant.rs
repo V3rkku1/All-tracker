@@ -180,22 +180,32 @@ pub fn account(region: &str) -> Result<Value, &'static str> {
 
 pub fn shop(region: &str) -> Result<Value, &'static str> {
     let (c, access, ent) = session(region)?;
-    let r = Riot { web: &crate::http(), access, ent, c: &c };
-    let s = r.post(&format!("https://pd.{}.a.pvp.net/store/v3/storefront/{}", c.shard, c.puuid), &json!({})).ok_or("Riot store did not answer: check your region in Settings, or try again")?;
-    let wallet = r.call(&format!("https://pd.{}.a.pvp.net/store/v1/wallet/{}", c.shard, c.puuid), None).map_or(Value::Null, |w| w["Balances"].clone());
+    let web = crate::http();
+    let r = Riot { web: &web, access, ent, c: &c };
     // Every store item's VP price (skin base level, buddy, card, spray... id -> VP) and what this account owns per item type.
     let pd = format!("https://pd.{}.a.pvp.net/store/v1", c.shard);
-    let offers = r.call(&format!("{pd}/offers/"), None).unwrap_or_default();
-    let prices: serde_json::Map<String, Value> = offers["Offers"].as_array().into_iter().flatten()
-        .filter_map(|o| Some((o["Rewards"][0]["ItemID"].as_str()?.to_lowercase(), o["Cost"][VP].clone())))
-        .collect();
     let ids = |t: &str| -> Vec<Value> {
         r.call(&format!("{pd}/entitlements/{}/{t}", c.puuid), None)
             .map(|e| e["Entitlements"].as_array().into_iter().flatten().filter_map(|x| Some(x["ItemID"].as_str()?.to_lowercase().into())).collect())
             .unwrap_or_default()
     };
-    let items: serde_json::Map<String, Value> = ACC_T.iter().map(|(t, n)| (n.to_string(), ids(t).into())).collect();
-    Ok(json!({ "account": c.riot_id, "puuid": c.puuid, "skins": s["SkinsPanelLayout"], "night": s["BonusStore"], "bundles": s["FeaturedBundle"]["Bundles"], "wallet": wallet, "prices": prices, "owned": ids(SKIN_T), "items": items }))
+    // The 8 Riot calls don't depend on each other: run them side by side, so the page waits for the slowest one, not the sum.
+    let (s, wallet, offers, owned, items) = thread::scope(|sc| {
+        let (r, ids, pd, c) = (&r, &ids, &pd, &c);
+        let s = sc.spawn(move || r.post(&format!("https://pd.{}.a.pvp.net/store/v3/storefront/{}", c.shard, c.puuid), &json!({})));
+        let wallet = sc.spawn(move || r.call(&format!("{pd}/wallet/{}", c.puuid), None));
+        let offers = sc.spawn(move || r.call(&format!("{pd}/offers/"), None));
+        let owned = sc.spawn(move || ids(SKIN_T));
+        let items: Vec<_> = ACC_T.iter().map(|(t, n)| (n, sc.spawn(move || ids(t)))).collect();
+        let items: serde_json::Map<String, Value> = items.into_iter().map(|(n, h)| (n.to_string(), h.join().unwrap_or_default().into())).collect();
+        (s.join().ok().flatten(), wallet.join().ok().flatten(), offers.join().ok().flatten().unwrap_or_default(), owned.join().unwrap_or_default(), items)
+    });
+    let s = s.ok_or("Riot store did not answer: check your region in Settings, or try again")?;
+    let wallet = wallet.map_or(Value::Null, |w| w["Balances"].clone());
+    let prices: serde_json::Map<String, Value> = offers["Offers"].as_array().into_iter().flatten()
+        .filter_map(|o| Some((o["Rewards"][0]["ItemID"].as_str()?.to_lowercase(), o["Cost"][VP].clone())))
+        .collect();
+    Ok(json!({ "account": c.riot_id, "puuid": c.puuid, "skins": s["SkinsPanelLayout"], "night": s["BonusStore"], "bundles": s["FeaturedBundle"]["Bundles"], "wallet": wallet, "prices": prices, "owned": owned, "items": items }))
 }
 
 // ---------- Shop without the Riot Client (opt-in, Settings). Riot's own sign-in page runs in an incognito view in the

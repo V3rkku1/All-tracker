@@ -731,44 +731,45 @@ function gamePage(ctx, g, rawId, me) {
         <div><div class="name">${esc(d.name)}<span data-sid="${esc(id)}" data-k="vac"></span></div><div class="meta">${esc(d.rankSub)}</div></div>
         <div class="hrank">${g === 'valorant' ? rankImg(d.rank) : ''}<div><span class="dim">${g === 'deadlock' ? 'Main' : 'Rank'}</span><b>${esc(d.rank)}</b>${g === 'valorant' ? valNext(d) : ''}</div></div>
         <div class="acts">${me ? '' : `<button class="btn star${isFriend(g, id) ? ' on' : ''}" data-act="friend" data-g="${g}" data-id="${esc(id)}" data-name="${esc(d.name)}" aria-pressed="${isFriend(g, id)}">${icon('star')}<span> ${isFriend(g, id) ? 'Friend' : 'Add friend'}</span></button><button class="btn" data-act="compare" data-g="${g}" data-id="${esc(id)}">Compare with me</button>`}<button class="btn" data-act="share" title="Copy a stat card image">${icon('share')} Share</button><a class="btn" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(tr.name)}</a></div></div>`;
-    const list = [
-      ['stats', 'Key stats', statBoard(g, d)],
-      ['recent', 'Recent matches', d.matches.length ? `<div class="sec"><span class="label">Recent matches</span><button class="btn" data-act="gtab" data-g="${g}" data-t="matches">See all ${d.matches.length}</button></div>${matchTable(g, d.matches.slice(0, 5), statLabel[g])}` : ''],
-      ['deep', 'Round stats', g === 'valorant' ? roundPanel(all.filter(m => m.deep?.n).map(m => m.deep)) : ''],
-      ['perf', 'Performance & form', `<div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Performance</span>${all !== d.matches ? `<span class="dim mono" style="font-size:11px">${Math.min(all.length, 300)} saved matches</span>` : ''}</div>${chart(series)}</div>
+    const list = [ // html as () => html: built only when its tab opens (or to see if a tab has anything)
+      ['stats', 'Key stats', () => statBoard(g, d)],
+      ['recent', 'Recent matches', () => d.matches.length ? `<div class="sec"><span class="label">Recent matches</span><button class="btn" data-act="gtab" data-g="${g}" data-t="matches">See all ${d.matches.length}</button></div>${matchTable(g, d.matches.slice(0, 5), statLabel[g])}` : ''],
+      ['deep', 'Round stats', () => g === 'valorant' ? roundPanel(all.filter(m => m.deep?.n).map(m => m.deep)) : ''],
+      ['perf', 'Performance & form', () => `<div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Performance</span>${all !== d.matches ? `<span class="dim mono" style="font-size:11px">${Math.min(all.length, 300)} saved matches</span>` : ''}</div>${chart(series)}</div>
         <div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Form · last ${Math.min(d.matches.length, 20)}</span><span class="mono mut" style="font-size:12px">${d.matches.slice(0, 20).filter(m => m.res === 'W').length}W ${d.matches.slice(0, 20).filter(m => m.res === 'L').length}L</span></div>${formStrip(d.matches)}${formStats(d.matches)}</div></div>`],
-      ['rankplan', 'Rank goal', g === 'valorant' && me ? rankPlan(d) : ''],
-      ['rrday', 'RR per day', g === 'valorant' && me ? rrDays(d.rr) : ''],
-      ['premier', 'Premier rating', g === 'cs2' ? premierView(all) : ''],
-      ['accounts', 'All accounts', g === 'valorant' && me && valAccs().length > 1 ? accountsView() : ''],
-      ['patch', 'Patch notes', g === 'deadlock' && me && all.length ? ph('dlp', 'Patch notes') : ''],
-      ['goals', 'Goals', me ? goalsView(g, d) : ''],
-      ['skills', 'Skills', skillsPanel(d.skills)],
-      ['builds', 'Usual builds', g === 'deadlock' && d.matches.length ? ph('dlb', 'Usual builds') : ''],
-      ['records', 'All-time records', me ? records(g, all) : ''],
-      ['activity', 'Activity', me ? activity(all) : ''],
-      ['mappool', 'Map picks & bans', g !== 'deadlock' ? mapPool(all) : ''],
-      ['maps', g === 'deadlock' ? 'Heroes' : 'Maps', breakdown(g, all)],
-      ['arsenal', 'Agents', g === 'valorant' ? arsenal(all) : ''],
-      ['weapons', 'Weapons', g === 'valorant' ? weaponPanel(all) : ''],
-      ['clutch', 'Clutches', g === 'valorant' ? clutchPanel(all) : ''],
-      ['pool', 'Agent pool', g === 'valorant' ? agentPool(all) : ''],
-      ['acts', 'Acts', g === 'valorant' ? actsView(d.acts) : ''],
-      ['tiers', 'Hero tiers', g === 'deadlock' ? heroTiers(all) : ''],
-      ['rankcmp', 'Vs your rank', g === 'deadlock' && d.badge && d.matches.length ? ph('dlrc', 'Vs your rank') : ''],
-      ['lanes', 'Lane matchups', g === 'deadlock' && d.matches.length ? ph('dll', 'Lane matchups') : ''],
-      ['mastery', 'Hero mastery', g === 'deadlock' ? ph('dlm', 'Hero mastery') : ''],
-      ['learn', 'Heroes at your rank', g === 'deadlock' && d.badge && d.matches.length ? ph('dlh', 'Heroes at your rank') : ''],
-      ['inv', 'Inventory', g === 'cs2' && isApp ? '<div id="csinv"><div class="panel pad"><div class="skel" style="width:30%"></div></div></div>' : ''],
-      ['matches', 'Matches', `<div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard · j/k to move</span></div>${matchFilter(g, d.matches)}${matchTable(g, d.matches, statLabel[g])}`],
-      ['duo', 'Duo partners', g === 'valorant' && me ? ph('vduo', 'Duo partners') : ''],
-      ['dlparty', 'Party mates', g === 'deadlock' && me ? ph('dlpm', 'Party mates') : ''],
-      ['mates', 'Played with recently', d.mates?.length && !(g === 'valorant' && me) ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']];
+      ['rankplan', 'Rank goal', () => g === 'valorant' && me ? rankPlan(d) : ''],
+      ['rrday', 'RR per day', () => g === 'valorant' && me ? rrDays(d.rr) : ''],
+      ['premier', 'Premier rating', () => g === 'cs2' ? premierView(all) : ''],
+      ['accounts', 'All accounts', () => g === 'valorant' && me && valAccs().length > 1 ? accountsView() : ''],
+      ['patch', 'Patch notes', () => g === 'deadlock' && me && all.length ? ph('dlp', 'Patch notes') : ''],
+      ['goals', 'Goals', () => me ? goalsView(g, d) : ''],
+      ['skills', 'Skills', () => skillsPanel(d.skills)],
+      ['builds', 'Usual builds', () => g === 'deadlock' && d.matches.length ? ph('dlb', 'Usual builds') : ''],
+      ['records', 'All-time records', () => me ? records(g, all) : ''],
+      ['activity', 'Activity', () => me ? activity(all) : ''],
+      ['mappool', 'Map picks & bans', () => g !== 'deadlock' ? mapPool(all) : ''],
+      ['maps', g === 'deadlock' ? 'Heroes' : 'Maps', () => breakdown(g, all)],
+      ['arsenal', 'Agents', () => g === 'valorant' ? arsenal(all) : ''],
+      ['weapons', 'Weapons', () => g === 'valorant' ? weaponPanel(all) : ''],
+      ['clutch', 'Clutches', () => g === 'valorant' ? clutchPanel(all) : ''],
+      ['pool', 'Agent pool', () => g === 'valorant' ? agentPool(all) : ''],
+      ['acts', 'Acts', () => g === 'valorant' ? actsView(d.acts) : ''],
+      ['tiers', 'Hero tiers', () => g === 'deadlock' ? heroTiers(all) : ''],
+      ['rankcmp', 'Vs your rank', () => g === 'deadlock' && d.badge && d.matches.length ? ph('dlrc', 'Vs your rank') : ''],
+      ['lanes', 'Lane matchups', () => g === 'deadlock' && d.matches.length ? ph('dll', 'Lane matchups') : ''],
+      ['mastery', 'Hero mastery', () => g === 'deadlock' ? ph('dlm', 'Hero mastery') : ''],
+      ['learn', 'Heroes at your rank', () => g === 'deadlock' && d.badge && d.matches.length ? ph('dlh', 'Heroes at your rank') : ''],
+      ['inv', 'Inventory', () => g === 'cs2' && isApp ? '<div id="csinv"><div class="panel pad"><div class="skel" style="width:30%"></div></div></div>' : ''],
+      ['matches', 'Matches', () => `<div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard · j/k to move</span></div>${matchFilter(g, d.matches)}${matchTable(g, d.matches, statLabel[g])}`],
+      ['duo', 'Duo partners', () => g === 'valorant' && me ? ph('vduo', 'Duo partners') : ''],
+      ['dlparty', 'Party mates', () => g === 'deadlock' && me ? ph('dlpm', 'Party mates') : ''],
+      ['mates', 'Played with recently', () => d.mates?.length && !(g === 'valorant' && me) ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']];
     // Tabs keep the page short: each tab shows its own sections (still reorderable/hideable inside the tab).
-    const tabs = GTABS.filter(([, , ids]) => ids.some(x => list.find(b => b[0] === x)?.[2])), cur = tabs.find(t => t[0] === sessionStorage.getItem('atTab:' + g)) || tabs[0];
+    const val = b => b && (typeof b[2] === 'function' ? (b[2] = b[2]()) : b[2]); // once per section
+    const tabs = GTABS.filter(([, , ids]) => ids.some(x => val(list.find(b => b[0] === x)))), cur = tabs.find(t => t[0] === sessionStorage.getItem('atTab:' + g)) || tabs[0];
     const accs = me && g === 'valorant' ? `<div class="seg accs" aria-label="Valorant account">${valAccs().map(n => `<button class="${n === S.valName ? 'on' : ''}" data-act="valacc" data-n="${esc(n)}" title="${esc(n)}">${rankImg(cget('prof:valorant:' + n)?.data?.rank || cget('vacr:' + n.toLowerCase())?.data || '')}${esc(accLabel(n))}</button>`).join('')}<button data-act="valacc-new" title="Add an alt account">+ Add alt</button></div>${valGone.length ? `<div class="panel pad hint" style="margin-bottom:12px">${valGone.map(n => `<b>${esc(n)}</b> no longer exists on Riot. Renamed to <b>${esc(S.valName)}</b>? <button class="btn" data-act="val-merge" data-from="${esc(n)}" data-to="${esc(S.valName)}">Merge</button> <button class="btn" data-act="valacc-del" data-n="${esc(n)}">Remove</button>`).join('<br>')}</div>` : ''}` : '';
     view().innerHTML = accs + heroHtml + `<div class="seg gtabs" role="tablist">${tabs.map(([t, l]) => `<button role="tab" aria-selected="${t === cur[0]}" class="${t === cur[0] ? 'on' : ''}" data-act="gtab" data-g="${g}" data-t="${t}">${l}</button>`).join('')}</div>`
-      + blocks('g:' + g, list.filter(b => cur[2].includes(b[0])));
+      + blocks('g:' + g, list.filter(b => cur[2].includes(b[0])).map(b => [b[0], b[1], val(b)]));
     view().querySelector('.heat')?.scrollTo(1e5, 0); // narrow screens: start at the latest weeks
     lastProf = { g, d }; steamFill(g); wireChart(series); countUp(); if ($('#dlb')) fillAsync('dlb', dlBuilds(id3(id), d.matches)); if (g === 'deadlock') dlMatchExtras(id3(id), d.matches, !!me);
     if ($('#csinv')) csInv(id); if ($('#vduo')) fillAsync('vduo', valDuo(all));
@@ -2385,6 +2386,7 @@ function paintLive() {
   if (d) el.innerHTML = liveHtml(d) + luStrip(g, d.lmap, d.lag);
   if (d?.vplayers) valRanks(d.vreg, el);
   if (location.hash === '#/live') livePaint();
+  if (ovOn) ovSend();
 }
 // Live page: every game at once; when idle, what each game needs for live data.
 const liveAt = {}, liveGame = () => Object.keys(live).sort((a, b) => (liveAt[b] || 0) - (liveAt[a] || 0))[0];
@@ -2407,9 +2409,11 @@ window.ovState = on => { ovOn = on; ovLast = null; if (on && S.ovLock) api('/ove
 const ovHtml = (g, d) => (S.ovView === 'full' ? `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>`
   : `<div class="live-card" data-g="${g}"><div class="live-h">Live · ${esc(d.tag)}</div><div class="live-b"><span class="big">${esc(d.title)}</span><span class="big">${esc(d.big)}</span><span class="mut">${esc(d.sub)}</span>${goalHtml(d)}${S.ovView === 'notes' && d.note ? `<span class="hint">${esc(d.note)}</span>` : ''}</div></div>`)
   + (S.ovBoard && d.cs ? csLive(d.cs) : '');
-if (isApp) setInterval(() => { if (!ovOn) return; const g = liveGame(), d = g && live[g], h = d ? ovHtml(g, d) : '';
-  if (h !== ovLast) api('/overlay/post', ovLast = h).catch(() => {}); }, 1000);
-// Repaints come with every game update (CS2: twice a second), so the page is kept in parts and only parts whose HTML
+// Sent on every live repaint (instant) and each second (minute counters); the app pushes it into the mini window.
+const ovSend = () => { if (!ovOn) return; const g = liveGame(), d = g && live[g], h = d ? ovHtml(g, d) : '';
+  if (h !== ovLast) api('/overlay/post', ovLast = h).catch(() => {}); };
+if (isApp) setInterval(ovSend, 1000);
+// Repaints come with every game update (CS2: up to 4 a second), so the page is kept in parts and only parts whose HTML
 // changed are replaced: the mini-window controls keep focus and filled-in Valorant ranks don't flash.
 function livePaint() {
   const el = view(), g = liveGame(), d = g && live[g];

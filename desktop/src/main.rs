@@ -45,13 +45,15 @@ const READY: &str = "\0ready"; // page painted: show the window (no white flash 
 const SHOW: &str = "\0show"; // tray click, or the app started again while hidden in the tray
 const QUIT: &str = "\0quit";
 const OVERLAY: &str = "\0overlay:"; // + "1" open / "0" close the mini live window
+const OVHTML: &str = "\0ovhtml"; // new mini window content: push it in
 const OVLOCK: &str = "\0ovlock:"; // + "1" locked: no frame, see-through, clicks go to the game / "0" movable
 // Mini live window: the main page posts its Live card here, the always-on-top window polls it. One copy of the app, no second poller.
 static OVERLAY_HTML: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 const OVERLAY_PAGE: &str = r#"<!DOCTYPE html><html data-theme="dark"><head><meta charset="utf-8"><title>All Tracker · Live</title><link rel="stylesheet" href="/style.css">
 <style>html,body{background:#000}body{display:block;padding:8px;min-height:0}.live-card{margin:0}
 .lock,.lock body{background:transparent}.lock .live-card,.lock .board>*{background:rgba(0,0,0,.62)!important;border-color:transparent!important}.lock #v>.hint{display:none}</style></head><body><div id="v"><div class="hint">Not in a match</div></div><script>
-let last = null; setInterval(() => fetch('/api/overlay/html', { headers: { 'X-AT': '1' } }).then(r => r.text()).then(h => { if (h !== last) v.innerHTML = (last = h) || '<div class="hint">Not in a match</div>'; }).catch(() => {}), 1000);
+window.ov = h => { v.innerHTML = h || '<div class="hint">Not in a match</div>'; }; // the app pushes each change (no polling)
+fetch('/api/overlay/html', { headers: { 'X-AT': '1' } }).then(r => r.text()).then(ov).catch(() => {});
 </script></body></html>"#;
 const SITE_BAR: f64 = 44.0;
 
@@ -234,7 +236,7 @@ fn main() {
                     else if path == "/api/show" { let _ = proxy.send_event(SHOW.into()); text("ok", 200) }
                     else if path == "/api/overlay" { let _ = proxy.send_event(format!("{OVERLAY}{}", if body == "true" { 1 } else { 0 })); text("ok", 200) }
                     else if path == "/api/overlay/lock" { let _ = proxy.send_event(format!("{OVLOCK}{}", if body == "true" { 1 } else { 0 })); text("ok", 200) }
-                    else if path == "/api/overlay/post" { *OVERLAY_HTML.lock().unwrap_or_else(|e| e.into_inner()) = serde_json::from_str(&body).unwrap_or_default(); text("ok", 200) }
+                    else if path == "/api/overlay/post" { *OVERLAY_HTML.lock().unwrap_or_else(|e| e.into_inner()) = serde_json::from_str(&body).unwrap_or_default(); let _ = proxy.send_event(OVHTML.into()); text("ok", 200) }
                     else if path == "/api/overlay/html" { text(OVERLAY_HTML.lock().unwrap_or_else(|e| e.into_inner()).clone(), 200) }
                     else if path == "/api/notify" { let p = std::sync::Mutex::new(proxy.clone()); toast::show(&body, move || drop(p.lock().unwrap().send_event(SHOW.into()))).map_or_else(|e| text(e, 400), |_| text("ok", 200)) }
                     else { api(&path, &body) }
@@ -355,6 +357,10 @@ fn main() {
                 }
                 let _ = webview.evaluate_script(&format!("window.ovState&&ovState({})", overlay.is_some()));
             }
+            Event::UserEvent(e) if e == OVHTML => if let Some((_, v)) = &overlay {
+                let h = serde_json::to_string(&*OVERLAY_HTML.lock().unwrap_or_else(|e| e.into_inner())).unwrap_or_default(); // a JS string literal
+                let _ = v.evaluate_script(&format!("window.ov&&ov({h})"));
+            },
             Event::UserEvent(e) if e.starts_with(OVLOCK) => if let Some((w, v)) = &overlay {
                 let on = e.ends_with('1');
                 w.set_decorations(!on);

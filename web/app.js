@@ -20,7 +20,7 @@ const ICONS = {
   star: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>', back: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   pulse: '<path d="M3 12h4l3-8 4 16 3-8h4"/>', grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
   target: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>', val: '<path d="M4 5l8 14 3-5M14 5h6l-4 7"/>',
-  hex: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 8v8"/>', person: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+  hex: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 8v8"/>', bag: '<path d="M5 8h14l-1.2 12H6.2zM9 8V6.5a3 3 0 0 1 6 0V8"/>', person: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
   film: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 9.5h4M3 14.5h4M17 9.5h4M17 14.5h4"/>',
   wrench: '<path d="M14.5 6.5a4 4 0 0 0 5 5L12 19a2.1 2.1 0 0 1-3-3l7.5-7.5a4 4 0 0 0-5-5l2.5 2.5-1 2-2 1z"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
@@ -454,7 +454,9 @@ const P = {
 // ---------- rendering pieces
 const view = () => $('#view');
 function head(title, crumbs = [], accent = 'var(--blue)') {
-  $('#title').textContent = title;
+  // Section icon beside the title, in the page's accent colour (same icons as the sidebar).
+  const ic = { '': 'grid', live: 'pulse', cs2: 'target', valorant: 'val', shop: 'bag', deadlock: 'hex', players: 'person', p: 'person', compare: 'compare', replays: 'film', tools: 'wrench', achievements: 'star', settings: 'gear' }[location.hash.split('/')[1] || ''];
+  $('#title').innerHTML = (ic ? `<span class="tile">${icon(ic)}</span>` : '') + esc(title);
   $('#crumb').innerHTML = crumbs.map(([t, h]) => h ? `<a href="${h}">${esc(t)}</a>` : esc(t)).join(' <span class="dim">›</span> ');
   document.documentElement.style.setProperty('--accent', accent);
   document.title = title + ' · All Tracker';
@@ -2782,7 +2784,7 @@ const startLoop = () => { clearInterval(loop); loop = setInterval(() => !documen
 
 // ---------- navigation
 // [title, href, game, icon, tile color]
-const NAV = [['', [['Overview', '#/', '', 'grid', 'var(--blue)']]], ['Games', [['CS2', '#/cs2', 'cs2', 'target'], ['Valorant', '#/valorant', 'valorant', 'val'], ['Valorant shop', '#/shop', '', 'val', 'var(--valorant)'], ['Deadlock', '#/deadlock', 'deadlock', 'hex']]],
+const NAV = [['', [['Overview', '#/', '', 'grid', 'var(--blue)']]], ['Games', [['CS2', '#/cs2', 'cs2', 'target'], ['Valorant', '#/valorant', 'valorant', 'val'], ['Valorant shop', '#/shop', '', 'bag', 'var(--valorant)'], ['Deadlock', '#/deadlock', 'deadlock', 'hex']]],
   ['Library', [['Players', '#/players', '', 'person', 'var(--green)'], ['Replays', '#/replays', '', 'film', 'var(--indigo)'], ['Tools', '#/tools', '', 'wrench', 'var(--teal)'], ['Achievements', '#/achievements', '', 'star', 'var(--orange)']]], ['', [['Settings', '#/settings', '', 'gear', 'var(--gray)']]]];
 const flatNav = NAV.flatMap(s => s[1]);
 function nav() {

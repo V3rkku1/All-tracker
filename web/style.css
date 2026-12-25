@@ -718,3 +718,14 @@ dialog#keysDlg{background:var(--card);color:var(--txt);border:1px solid var(--ed
 .set-wrap:not(.searching) .set.off-cat{display:none}.set-body .set{grid-template-columns:1fr;gap:10px;max-width:760px}.set-body .set h3{font-size:16px}.set-body .fields{max-width:none}.set-body .field{grid-template-columns:minmax(200px,40%) 1fr}.set-body .set p{margin:2px 0 0}.set-body>.set:first-child{margin-top:0}
 @media (max-width:1000px){.set-wrap{grid-template-columns:1fr}.set-nav{position:static;flex-direction:row;flex-wrap:wrap}.set-nav #setQ{width:100%}}
 .off-bar{margin:0 0 16px;padding:10px 14px;border-radius:8px;border:1px solid color-mix(in srgb,var(--orange) 45%,transparent);background:color-mix(in srgb,var(--orange) 12%,var(--card));font-size:13px;color:var(--mut)}.off-bar b{color:var(--orange);margin-right:6px}
+
+/* Polish: wide screens keep content at most 1440px wide and centred (the header bar still spans the window, its content lines up);
+   page title carries its section's icon; game cards get a game-colour top line; empty play-time days stay quiet. */
+#view,#live,#offBar{max-width:1440px;margin-inline:auto}
+#top{padding-inline:max(36px,calc((100% - 1440px) / 2 + 36px))}
+h1#title{display:flex;align-items:center;gap:12px}
+h1#title .tile{width:30px;height:30px;border-radius:8px;background:var(--accent);box-shadow:none}h1#title .tile svg{width:17px;height:17px}
+.gcard::before{content:"";position:absolute;inset:0 0 auto;height:2px;background:var(--c)}
+.gcard .top .label{color:var(--c)}
+.play-bars>div{background:color-mix(in srgb,var(--fill2) 45%,transparent)}
+dialog#skinDlg,dialog.lu-dlg{border-radius:16px}

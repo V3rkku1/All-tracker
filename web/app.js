@@ -906,7 +906,7 @@ function records(g, all) {
     ['Win rate', f(w / Math.max(w + l, 1) * 100) + '%', `${w}W ${l}L`], ['Avg ' + label, f(sum(all, fn) / all.filter(m => Number.isFinite(fn(m))).length, dg), 'per match']];
   const cur = all.findIndex(m => m.res !== 'W'), days = [...new Set(all.map(m => dayKey(m.t)))].map(s => +new Date(s)), D = 864e5;
   let dRun = 1, dTop = 1; for (let i = 1; i < days.length; i++) { dRun = Math.round((days[i - 1] - days[i]) / D) === 1 ? dRun + 1 : 1; dTop = Math.max(dTop, dRun); }
-  let dNow = 0; for (let i = 0, want = +new Date(new Date().toDateString()); i < days.length; i++) { if (i === 0 && days[0] === want - D) want -= D; if (days[i] !== want) break; dNow++; want -= D; }
+  let dNow = 0; if (days.length && Math.round((+new Date(new Date().toDateString()) - days[0]) / D) <= 1) for (dNow = 1; dNow < days.length && Math.round((days[dNow - 1] - days[dNow]) / D) === 1;) dNow++; // round: DST days are 23/25 h
   const recs = [['Best ' + label, f(fn(bs), dg), bs], ['Most kills', bk.k, bk], ['Best K/D', kd(bkd.k, bkd.d), bkd], ['Longest win streak', top + ' wins', null],
     ['Current win streak', (cur < 0 ? all.length : cur) + ' wins', null, 'from your last match'], ['Days in a row', dNow + (dNow === 1 ? ' day' : ' days'), null, `best ${dTop} days`], ['Goals reached', S.goals.filter(x => x.g === g && x.done).length, null, `of ${S.goals.filter(x => x.g === g).length} set`]];
   return `<div class="sec"><span class="label">All-time</span><span class="dim" style="font-size:12px">saved on this PC from every match the app has seen</span></div>
@@ -915,6 +915,7 @@ function records(g, all) {
 }
 // Activity: year heatmap (colour = won/lost most that day, strength = games) + win rate by weekday and time of day.
 const dayKey = t => new Date(t).toDateString();
+const daysBack = (t, i) => { const d = new Date(t); d.setDate(d.getDate() - i); return +d; }; // same clock time i days earlier: 24 h steps skip or repeat a day around DST
 function bucket(ms, fn, labels) {
   const b = labels.map(l => ({ l, n: 0, w: 0 }));
   for (const m of ms) { const r = b[fn(new Date(m.t))]; r.n++; r.w += m.res === 'W'; }
@@ -956,13 +957,13 @@ function weekRecap() {
   return rows ? `<div class="sec"><span class="label">This week</span><span class="dim" style="font-size:12px">last 7 days vs the 7 before</span></div><div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Game</th><th class="r">Played</th><th class="r">Matches</th><th class="r">Win rate</th><th class="r">K/D</th><th class="hide-s">Best win</th></tr></thead><tbody>${rows}</tbody></table></div>` : '';
 }
 // Play seconds for a game in the 7 days before `end`.
-const playWeek = (g, end) => { const P = playGet(); return [...Array(7)].reduce((a, _, i) => a + (P[playDay(end - i * 864e5)]?.[g] || 0), 0); };
+const playWeek = (g, end) => { const P = playGet(); return [...Array(7)].reduce((a, _, i) => a + (P[playDay(daysBack(end, i))]?.[g] || 0), 0); };
 // Monday (first start of a new week): toast last week's totals once.
 function mondayRecap() {
   const d = new Date(), mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay() + 6) % 7).toLocaleDateString('sv');
   if (S.recapWeek === mon) return;
   const first = !S.recapWeek; S.recapWeek = mon; saveS(); if (first) return; // no recap on the very first run
-  const end = new Date(mon + 'T00:00').getTime(), ms = Object.keys(GAMES).filter(ready).flatMap(g => hist(g).filter(m => m.t < end && m.t >= end - 7 * 864e5));
+  const end = new Date(mon + 'T00:00').getTime(), ms = Object.keys(GAMES).filter(ready).flatMap(g => hist(g).filter(m => m.t < end && m.t >= daysBack(end, 7)));
   const play = Object.keys(GAMES).reduce((a, g) => a + playWeek(g, end - 1), 0);
   if (!ms.length && !play) return;
   const w = ms.filter(m => m.res === 'W').length;
@@ -1369,7 +1370,7 @@ function overview(ctx) {
         ${g === 'valorant' && valAccs().length > 1 ? `<div class="accrow">${valAccs().filter(n => n !== S.valName).map(n => `<span data-vacc="${esc(n)}" title="${esc(n)}">${esc(accLabel(n))} <b>…</b></span>`).join('')}</div>` : ''}
         ${formStrip(d.matches)}</a>`);
       const rr = g === 'valorant' && d.rr ? sum(d.rr.filter(x => x.t >= since), x => x.d) : null;
-      return s.length ? `<tr><td><span class="tag gtag" style="--c:${GAMES[g].c}">${GAMES[g].name}</span></td><td class="mono r">${s.length}</td><td class="mono r"><span class="w">${W}</span> – <span class="l">${L}</span></td><td class="mono r">${kd(sum(s, m => m.k), sum(s, m => m.d))}</td><td class="mono r">${rr == null ? '—' : `<span class="${rr >= 0 ? 'w' : 'l'}">${rr > 0 ? '+' : ''}${rr} RR</span>`}</td></tr>` : '';
+      return s.length ? `<tr><td><span class="tag gtag" style="--c:${GAMES[g].c}">${GAMES[g].name}</span></td><td class="mono r">${s.length}</td><td class="mono r"><span class="w">${W}</span> – <span class="l">${L}</span>${s.length - W - L ? ` – <span class="dim" title="draws">${s.length - W - L}</span>` : ''}</td><td class="mono r">${kd(sum(s, m => m.k), sum(s, m => m.d))}</td><td class="mono r">${rr == null ? '—' : `<span class="${rr >= 0 ? 'w' : 'l'}">${rr > 0 ? '+' : ''}${rr} RR</span>`}</td></tr>` : '';
     }).join('');
     recent.sort((a, b) => b.t - a.t); sessM.sort((a, b) => b.t - a.t);
     const ri = sessM.findIndex(m => m.res !== sessM[0].res), run = ri < 0 ? sessM.length : ri; // current streak this session, all games
@@ -1377,7 +1378,7 @@ function overview(ctx) {
     const none = !Object.keys(GAMES).some(ready);
     view().innerHTML = blocks('ov', [['cards', 'Game cards', none ? `<div class="panel welcome"><div class="brand-mark"></div><h2>Welcome to All Tracker</h2><p class="mut">Connect CS2, Valorant or Deadlock to see your rank, form, sessions and every match in one place.</p><div class="row-flex">${Object.keys(GAMES).map(g => `<a class="btn" style="--c:${GAMES[g].c}" href="#/settings"><i class="gdot"></i>${GAMES[g].name}</a>`).join('')}</div></div>` : `<div class="ov">${cards.join('')}</div>`],
       ['friends', 'Friends', S.friends.length ? `<div class="sec"><span class="label">Friends</span><a class="dim" href="#/players" style="font-size:12px">Players</a></div>${friendsGrid()}` : ''], ['session', 'Session', none ? '' : `
-      <div class="sec"><span class="label">Session · since ${new Date(since).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span><span class="mono" style="font-size:12px"><span class="w">${sW}W</span> <span class="l">${sL}L</span></span></div>
+      <div class="sec"><span class="label">Session · since ${new Date(since).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</span><span class="mono" style="font-size:12px"><span class="w">${sW}W</span> <span class="l">${sL}L</span>${sessM.length - sW - sL ? ` <span class="dim">${sessM.length - sW - sL}D</span>` : ''}</span></div>
       ${mood}${sess ? `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Game</th><th class="r">Matches</th><th class="r">W – L</th><th class="r">K/D</th><th class="r">Rank change</th></tr></thead><tbody>${sess}</tbody></table></div>` : '<div class="panel empty">No matches this session yet. Go play.</div>'}
 `], ['week', 'This week', weekRecap()], ['badges', 'Achievements', badgesView()], ['recent', 'Recent activity', none ? '' : `
       <div class="sec"><span class="label">Recent activity</span></div>
@@ -2452,7 +2453,7 @@ if (isApp) setInterval(playTick, 6e4);
 const hm = sec => sec >= 3600 ? `${Math.floor(sec / 3600)}h ${Math.floor(sec % 3600 / 60)}m` : `${Math.floor(sec / 60)}m`;
 function playPanel() {
   if (!isApp) return '';
-  const P = playGet(), days = [...Array(30)].map((_, i) => playDay(Date.now() - (29 - i) * 864e5)), gs = Object.keys(GAMES);
+  const P = playGet(), days = [...Array(30)].map((_, i) => playDay(daysBack(Date.now(), 29 - i))), gs = Object.keys(GAMES);
   const tot = (ds, g) => ds.reduce((a, d) => a + (P[d]?.[g] || 0), 0), week = days.slice(-7), max = Math.max(3600, ...days.map(d => gs.reduce((a, g) => a + (P[d]?.[g] || 0), 0)));
   const all = (ds) => gs.reduce((a, g) => a + tot(ds, g), 0);
   return `<div class="sec"><span class="label">Play time</span><span class="dim">today ${hm(all(days.slice(-1)))} · this week ${hm(all(week))} · 30 days ${hm(all(days))}</span></div>
@@ -2997,7 +2998,7 @@ document.addEventListener('click', async e => {
           for (const [a, hs] of Object.entries(d.shops || {})) if (Array.isArray(hs)) { const all = [...shopHist(a), ...hs].filter((h, i, x) => h?.t && Array.isArray(h.s) && x.findIndex(y => y.t === h.t) === i).sort((x, y) => y.t - x.t); localStorage.setItem('atShop:' + a.toLowerCase(), JSON.stringify(all.slice(0, 365))); }
           if (Array.isArray(d.wishlist)) { localStorage.setItem('atWish', JSON.stringify([...wish(), ...d.wishlist.filter(x => x?.id && !wish().some(w => w.id === x.id))])); wishC = null; }
           if (d.play && typeof d.play === 'object') { const P = structuredClone(playGet()); for (const [day, gs] of Object.entries(d.play)) for (const [g, v] of Object.entries(gs || {})) if (GAMES[g] && v > 0) (P[day] ??= {})[g] = Math.max(P[day][g] || 0, +v); lsSet('atPlay', JSON.stringify(P)); }
-          toast('Imported'); route(); } catch { toast('Not a valid backup file', { bad: true }); } };
+          toast('Imported'); d.settings ? setTimeout(() => location.reload(), 800) : route(); } catch { toast('Not a valid backup file', { bad: true }); } }; // reload: theme, refresh timer and keys take the imported settings
         return i.click();
       }
     }

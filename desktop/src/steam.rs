@@ -15,14 +15,10 @@ fn parse(xml: &str) -> Value {
     json!({ "name": tag(xml, "steamID"), "avatar": tag(xml, "avatarMedium"), "vac": tag(xml, "vacBanned") == Some("1") })
 }
 
-fn fetch(id: &str) -> Value {
-    crate::http()
-        .get(format!("https://steamcommunity.com/profiles/{id}?xml=1"))
-        .call()
-        .ok()
-        .and_then(|mut r| r.body_mut().read_to_string().ok())
-        .filter(|x| x.contains("<steamID64>"))
-        .map_or(Value::Null, |x| parse(&x))
+/// None: Steam didn't answer (try again next time). Some(Null): Steam answered, no such public profile.
+fn fetch(id: &str) -> Option<Value> {
+    let x = crate::http().get(format!("https://steamcommunity.com/profiles/{id}?xml=1")).call().ok()?.body_mut().read_to_string().ok()?;
+    Some(if x.contains("<steamID64>") { parse(&x) } else { Value::Null })
 }
 
 /// Body: JSON array of Steam64 IDs. Returns { id: {name, avatar, vac} | null }, fetched in parallel, cached per run.
@@ -30,8 +26,8 @@ pub fn profiles(body: &str) -> Value {
     let ids: Vec<String> = serde_json::from_str::<Vec<String>>(body).unwrap_or_default().into_iter()
         .filter(|i| i.len() == 17 && i.bytes().all(|b| b.is_ascii_digit())).take(24).collect();
     let missing: Vec<String> = { let c = CACHE.lock().unwrap(); ids.iter().filter(|i| !c.as_ref().is_some_and(|c| c.contains_key(*i))).cloned().collect() };
-    let got: Vec<(String, Value)> = missing.into_iter().map(|i| std::thread::spawn(move || { let v = fetch(&i); (i, v) })).collect::<Vec<_>>()
-        .into_iter().filter_map(|h| h.join().ok()).collect();
+    let got: Vec<(String, Value)> = missing.into_iter().map(|i| std::thread::spawn(move || { let v = fetch(&i); v.map(|v| (i, v)) })).collect::<Vec<_>>()
+        .into_iter().filter_map(|h| h.join().ok().flatten()).collect();
     let mut c = CACHE.lock().unwrap();
     let c = c.get_or_insert_with(HashMap::new);
     c.extend(got);

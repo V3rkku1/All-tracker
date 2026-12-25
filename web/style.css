@@ -184,7 +184,7 @@ select.in{padding-right:8px;cursor:pointer}
 .gcard:active{transform:scale(.98)}
 .gcard .top{display:flex;justify-content:space-between;align-items:center}
 .gcard .rank{font:700 28px var(--round);letter-spacing:-.025em;font-variant-numeric:tabular-nums}
-.gcard .nums{display:flex;gap:22px}
+.gcard .nums{display:flex;flex-wrap:wrap;gap:10px 22px} /* narrow window: Today goes to a 2nd row, not cut off */
 .gcard .nums div{display:flex;flex-direction:column;gap:2px}
 .gcard .nums b{font:600 17px var(--round);font-variant-numeric:tabular-nums}
 

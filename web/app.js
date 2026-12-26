@@ -316,8 +316,8 @@ const P = {
       const n = matches.filter(m => m.k != null), wr = p.winrate > 1 ? p.winrate : p.winrate * 100;
       const faceit = p.ranks?.faceit ? 'lvl ' + p.ranks.faceit : p.ranks?.faceit_elo ? p.ranks.faceit_elo + ' elo' : '';
       // The profile can load while the match list is empty: say why instead of showing blank stats.
-      const note = matches.length ? '' : msErr ? `Leetify did not send the matches: ${errText(msErr)}` : p.privacy_mode && p.privacy_mode !== 'public' ? `Leetify sent no matches: this profile's privacy is "${p.privacy_mode}". Set it to public in Leetify's settings.`
-        : 'Leetify sent no recent matches. Open the profile on Leetify and check that new matches are being imported there.';
+      const note = matches.length ? '' : p.privacy_mode && p.privacy_mode !== 'public' ? `Leetify sent no matches: this profile is ${p.privacy_mode}. Set it to public in Leetify's privacy settings.`
+        : msErr ? `Leetify did not send the matches: ${errText(msErr)}` : 'Leetify sent no recent matches. Open the profile on Leetify and check that new matches are being imported there.';
       return {
         note, name: p.name, rank: p.ranks?.premier ? p.ranks.premier.toLocaleString() : faceit ? 'Faceit ' + faceit : 'Unranked', rankSub: [p.ranks?.premier && 'Premier', faceit && 'Faceit ' + faceit].filter(Boolean).join(' · ') || 'Unranked',
         tiles: [...(p.ranks?.premier || !faceit ? [['Premier', p.ranks?.premier?.toLocaleString() ?? '—', '', p.ranks?.premier ? 'rating' : 'not ranked']] : []),

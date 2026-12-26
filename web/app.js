@@ -301,7 +301,8 @@ const P = {
       const h = { Authorization: 'Bearer ' + key('cs2') };
       // Only the matches call has kills/deaths. It fails more often (rate limit, timeout): retry once, then keep the last good matches.
       const msGet = () => get(`${LEET}/v3/profile/matches?steam64_id=${id}`, h);
-      const [p, ms] = await Promise.all([get(`${LEET}/v3/profile?steam64_id=${id}`, h), msGet().catch(() => new Promise(r => setTimeout(r, 2000)).then(msGet)).catch(() => null)]);
+      let msErr;
+      const [p, ms] = await Promise.all([get(`${LEET}/v3/profile?steam64_id=${id}`, h), msGet().catch(() => new Promise(r => setTimeout(r, 2000)).then(msGet)).catch(e => (msErr = e, null))]);
       const old = !ms?.length && cget(`prof:cs2:${id}`)?.data?.matches?.filter(m => m.k != null);
       const names = {}, prem = Object.fromEntries((p.recent_matches || []).filter(m => m.rank_type === 'premier' && m.rank > 0).map(m => [m.id, m.rank]));
       const matches = ms?.length ? ms.slice(0, 30).map(m => {
@@ -314,12 +315,15 @@ const P = {
         sub: m.data_source, score: (m.score || []).join(':'), stat: fmtLeet(m.leetify_rating), raw: m.leetify_rating, rank: m.rank_type === 'premier' ? m.rank : null }));
       const n = matches.filter(m => m.k != null), wr = p.winrate > 1 ? p.winrate : p.winrate * 100;
       const faceit = p.ranks?.faceit ? 'lvl ' + p.ranks.faceit : p.ranks?.faceit_elo ? p.ranks.faceit_elo + ' elo' : '';
+      // The profile can load while the match list is empty: say why instead of showing blank stats.
+      const note = matches.length ? '' : msErr ? `Leetify did not send the matches: ${errText(msErr)}` : p.privacy_mode && p.privacy_mode !== 'public' ? `Leetify sent no matches: this profile's privacy is "${p.privacy_mode}". Set it to public in Leetify's settings.`
+        : 'Leetify sent no recent matches. Open the profile on Leetify and check that new matches are being imported there.';
       return {
-        name: p.name, rank: p.ranks?.premier ? p.ranks.premier.toLocaleString() : faceit ? 'Faceit ' + faceit : 'Unranked', rankSub: [p.ranks?.premier && 'Premier', faceit && 'Faceit ' + faceit].filter(Boolean).join(' · ') || 'Unranked',
+        note, name: p.name, rank: p.ranks?.premier ? p.ranks.premier.toLocaleString() : faceit ? 'Faceit ' + faceit : 'Unranked', rankSub: [p.ranks?.premier && 'Premier', faceit && 'Faceit ' + faceit].filter(Boolean).join(' · ') || 'Unranked',
         tiles: [...(p.ranks?.premier || !faceit ? [['Premier', p.ranks?.premier?.toLocaleString() ?? '—', '', p.ranks?.premier ? 'rating' : 'not ranked']] : []),
           ...(faceit ? [['Faceit', p.ranks.faceit_elo?.toLocaleString() ?? '—', '', p.ranks.faceit ? 'level ' + p.ranks.faceit : 'elo']] : []), ['Leetify', fmtLeet(p.ranks?.leetify, true), '', 'rating'],
           ['K/D', n.length ? kd(sum(n, m => m.k), sum(n, m => m.d)) : '—', '', `last ${n.length}`], ['ADR', n.length ? f(sum(n, m => m.adr) / n.length) : '—', '', `last ${n.length}`],
-          ['HS', n.length ? f(sum(n, m => m.hs) / n.length * 100) : '—', '%', 'of kills'], ['Win rate', f(wr), '%', `${p.total_matches ?? '—'} matches`],
+          ['HS', n.length ? f(sum(n, m => m.hs) / n.length * 100) : '—', n.length ? '%' : '', 'of kills'], ['Win rate', f(wr), '%', `${p.total_matches ?? '—'} matches`],
           ['Aim', f(p.rating?.aim), '', 'Leetify'], ['Utility', f(p.rating?.utility), '', 'Leetify']],
         series: sers('cs2', matches),
         skills: p.stats && {
@@ -767,7 +771,7 @@ function gamePage(ctx, g, rawId, me) {
     const val = b => b && (typeof b[2] === 'function' ? (b[2] = b[2]()) : b[2]); // once per section
     const tabs = GTABS.filter(([, , ids]) => ids.some(x => val(list.find(b => b[0] === x)))), cur = tabs.find(t => t[0] === sessionStorage.getItem('atTab:' + g)) || tabs[0];
     const accs = me && g === 'valorant' ? `<div class="seg accs" aria-label="Valorant account">${valAccs().map(n => `<button class="${n === S.valName ? 'on' : ''}" data-act="valacc" data-n="${esc(n)}" title="${esc(n)}">${rankImg(cget('prof:valorant:' + n)?.data?.rank || cget('vacr:' + n.toLowerCase())?.data || '')}${esc(accLabel(n))}</button>`).join('')}<button data-act="valacc-new" title="Add an alt account">+ Add alt</button></div>${valGone.length ? `<div class="panel pad hint" style="margin-bottom:12px">${valGone.map(n => `<b>${esc(n)}</b> no longer exists on Riot. Renamed to <b>${esc(S.valName)}</b>? <button class="btn" data-act="val-merge" data-from="${esc(n)}" data-to="${esc(S.valName)}">Merge</button> <button class="btn" data-act="valacc-del" data-n="${esc(n)}">Remove</button>`).join('<br>')}</div>` : ''}` : '';
-    view().innerHTML = accs + heroHtml + `<div class="seg gtabs" role="tablist">${tabs.map(([t, l]) => `<button role="tab" aria-selected="${t === cur[0]}" class="${t === cur[0] ? 'on' : ''}" data-act="gtab" data-g="${g}" data-t="${t}">${l}</button>`).join('')}</div>`
+    view().innerHTML = accs + heroHtml + (d.note ? `<div class="panel pad err" role="status">${esc(d.note)}</div>` : '') + `<div class="seg gtabs" role="tablist">${tabs.map(([t, l]) => `<button role="tab" aria-selected="${t === cur[0]}" class="${t === cur[0] ? 'on' : ''}" data-act="gtab" data-g="${g}" data-t="${t}">${l}</button>`).join('')}</div>`
       + blocks('g:' + g, list.filter(b => cur[2].includes(b[0])).map(b => [b[0], b[1], val(b)]));
     view().querySelector('.heat')?.scrollTo(1e5, 0); // narrow screens: start at the latest weeks
     lastProf = { g, d }; steamFill(g); wireChart(series); countUp(); if ($('#dlb')) fillAsync('dlb', dlBuilds(id3(id), d.matches)); if (g === 'deadlock') dlMatchExtras(id3(id), d.matches, !!me);

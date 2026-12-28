@@ -4,7 +4,7 @@ name: release
 on:
   push:
     tags: ["v*"]
-    branches: [main, "claude/**"]
+    branches: ["**"]
     paths: [desktop/Cargo.toml, .github/workflows/release.yml]
 permissions:
   contents: write

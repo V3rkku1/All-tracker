@@ -2180,7 +2180,7 @@ function settingsPage(ctx) {
       <div id="upd" class="upd"></div></div></div>
     <div class="set" data-cat="share"><div><h3>Phone live view</h3><p>Shows the Live card on your phone, for when you have no second monitor. The phone must be on the same Wi-Fi. Windows may ask to allow All Tracker on private networks: allow it.</p></div><div class="fields">
       ${phoneFields()}${S.phone && isApp ? `<div class="row-flex"><a class="btn" href="#/tools/phone">${icon('sliders')} Customize phone look</a></div>` : ''}</div></div>
-    <div class="set" data-cat="share"><div><h3>Phone website</h3><p>Your Valorant shop and all stats on your phone anywhere, with this PC off. Runs on your own free Cloudflare account: setup steps are in the README on GitHub.</p></div><div class="fields">
+    <div class="set" data-cat="share"><div><h3>Phone website</h3><p>Your Valorant shop and all stats on your phone anywhere, with this PC off. Runs on your own free Cloudflare account: setup steps are in GUIDE.md on GitHub.</p></div><div class="fields">
       <label class="field"><span>Website address</span><input class="in" id="siteUrl" placeholder="https://all-tracker.yourname.workers.dev" autocomplete="off" spellcheck="false" value="${esc(S.site?.url || '')}"></label>
       <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="site-on">${S.site?.on ? 'Sign in again' : 'Connect…'}</button>${S.site?.on ? '<button class="btn" data-act="site-off">Disconnect</button>' : ''}</div></div>
       <div id="siteQr"></div></div></div>

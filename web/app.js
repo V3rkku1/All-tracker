@@ -385,7 +385,7 @@ const P = {
       const elo = (hist.data || []).map(x => x.elo).reverse();
       return {
         name: `${acc.name}#${acc.tag}`, avatar: acc.card?.small || matches[0]?.card, banner: acc.card?.wide, rank: c.currenttierpatched || 'Unranked', rankSub: c.ranking_in_tier != null ? `${c.ranking_in_tier} RR · level ${acc.account_level}` : `level ${acc.account_level}`,
-        tiles: [['Rank', c.currenttierpatched || 'Unranked', '', c.ranking_in_tier != null ? c.ranking_in_tier + ' RR' : '', rankImg(c.currenttierpatched)], ['Peak', mmr.data?.highest_rank?.patched_tier || '—', '', 'all time', rankImg(mmr.data?.highest_rank?.patched_tier)],
+        tiles: [['Rank', c.currenttierpatched || 'Unranked', '', c.ranking_in_tier != null ? c.ranking_in_tier + ' RR' : '', rankImg(c.currenttierpatched)], ['Peak', mmr.data?.highest_rank?.patched_tier || '—', '', await peakWhen(mmr.data?.highest_rank?.season) || 'all time', rankImg(mmr.data?.highest_rank?.patched_tier)],
           ['K/D', kd(sum(matches, m => m.k), sum(matches, m => m.d)), '', `last ${matches.length}`], ['ACS', f(sum(matches, m => m.acs) / Math.max(matches.length, 1)), '', `last ${matches.length}`],
           ['ADR', f(sum(matches, m => m.adr) / Math.max(matches.length, 1)), '', `last ${matches.length}`], ['HS', f(sh[0] / Math.max(sh[0] + sh[1] + sh[2], 1) * 100), '%', 'of hits'],
           ['Win rate', f(matches.filter(m => m.res === 'W').length / Math.max(matches.length, 1) * 100), '%', `last ${matches.length}`], ['Last game', c.mmr_change_to_last_game != null ? (c.mmr_change_to_last_game > 0 ? '+' : '') + c.mmr_change_to_last_game : '—', c.mmr_change_to_last_game != null ? 'RR' : '', 'rank change']].map(t => matches.length || !['K/D', 'ACS', 'ADR', 'HS', 'Win rate'].includes(t[0]) ? t : [t[0], '—', '', 'no recent matches']), // no fake 0.00
@@ -805,6 +805,10 @@ function matchPage(ctx, g, rawId) {
 }
 
 // Current (replaces rank-at-match) and peak rank per scoreboard player (one HenrikDev call each, cached 6h; 30 calls/min on a free key).
+// When a peak rank was reached: act code -> start month ("e6a1" -> "Jan 2023"). Episode 10 is season V25, and so on; codes may use either number.
+const actKey = s => { const [, n, a] = /(\d+)(?:-\d)?_?a(?:ct)?(\d)/i.exec(s || '') || []; return n && `${n > 20 ? n - 15 : +n}.${a}`; };
+const actMap = () => fetchC('vactstart', () => get('https://valorant-api.com/v1/seasons').then(r => Object.fromEntries(r.data.map(x => [actKey(x.assetPath.split('/').pop()), Date.parse(x.startTime)]).filter(x => x[0]))), 7 * 86400).catch(() => ({}));
+const peakWhen = async s => { const t = s && (await actMap())[actKey(s)]; return t ? new Date(t).toLocaleDateString('en', { month: 'short', year: 'numeric' }) : s || ''; };
 async function valRanks(reg = S.valRegion, root = view()) {
   if (!key('valorant')) return;
   await smurfSum(root, Promise.all([...root.querySelectorAll('tr[data-puuid]')].map(async tr => {
@@ -812,7 +816,9 @@ async function valRanks(reg = S.valRegion, root = view()) {
     const c = m?.current_data || {}, set = (k, v, t) => { const td = tr.querySelector(`td[data-c="${k}"]`); if (td) { td.innerHTML = rankCell(v) + (v && td.closest('.vlob[data-state=MENUS]') && td.querySelector('img') ? `<small>${esc(v)}</small>` : ''); if (t) (td.querySelector('img') || td).title = t; } };
     const r0 = tr.querySelector('td[data-c="Rank"]'), then = r0?.querySelector('img')?.title || r0?.textContent;
     if (c.currenttierpatched) set('Rank', c.currenttierpatched, `${c.currenttierpatched} now${c.ranking_in_tier != null ? ', ' + c.ranking_in_tier + ' RR' : ''}${then && then !== '—' ? ` · ${then} at this match` : ''}`);
-    set('Peak', m?.highest_rank?.patched_tier, `${m?.highest_rank?.patched_tier} peak${m?.highest_rank?.season ? ', season ' + m.highest_rank.season : ''}`);
+    const pk = m?.highest_rank, when = pk?.patched_tier && await peakWhen(pk.season);
+    set('Peak', pk?.patched_tier, `${pk?.patched_tier} peak${when ? `, act from ${when}` : ''}`);
+    if (when) tr.querySelector('td[data-c="Peak"]')?.insertAdjacentHTML('beforeend', `<small class="pk">${esc(when)}</small>`);
     // Live lobby only: recent K/D, then a smurf hint (low level with a high rank or K/D).
     tr.dataset.tier = tierIdx(c.currenttierpatched);
     const kdTd = tr.querySelector('td[data-c="K/D"]'); if (!kdTd) return;

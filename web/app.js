@@ -2213,14 +2213,14 @@ window.riotWeb = err => { toast(err || 'Signed in to Riot: the shop now works wi
 // Phone live view: renders the Live card (ranks filled in) off-screen and hands it to the app's network page (phone.rs).
 let phoneLast = null, phoneUrl = '', phoneLob = {}, phoneQr = '', phoneSeen = null;
 // Switch + QR card, shared by Settings and Tools. The switch's data-k="phone" is handled where it's shown.
-const phoneFields = () => `<label class="field"><span>Share live data on my network</span><input type="checkbox" class="switch" data-k="phone" ${S.phone ? 'checked' : ''} ${isApp ? '' : 'disabled'}></label>
+const phoneFields = () => `<label class="field"><span>Share live data, stats and shop on my network</span><input type="checkbox" class="switch" data-k="phone" ${S.phone ? 'checked' : ''} ${isApp ? '' : 'disabled'}></label>
   ${S.phone ? `<div class="phone-box" id="phoneBox">${phoneBox()}</div>` : ''}`;
 function phoneTool() {
   const html = `<div class="fields" style="max-width:none">${phoneFields()}</div>${S.phone ? phoneLookPanel() : ''}
     <div class="panel pad" style="margin-top:14px"><div class="label">How it works</div><ul class="hint" style="margin:8px 0 0;padding-left:18px;line-height:1.7">
-      <li>No second monitor? Turn this on and scan the code: your phone shows the Live card (score, players, ranks, smurf tags) while you play.</li>
+      <li>No second monitor? Turn this on and scan the code: your phone shows the Live card (score, players, ranks, smurf tags) while you play, plus your Valorant shop and your stats any time this PC is on.</li>
       <li>The phone must be on the same Wi-Fi. Windows may ask to allow All Tracker on private networks: allow it.</li>
-      <li>Only devices with the link see it, and only the live card is shared. Off by default; the link stays the same after restarts.</li></ul>${isApp ? '' : '<div class="hint" style="margin-top:8px">Needs the All Tracker PC app.</div>'}</div>`;
+      <li>Only devices with the link see it: live card, stats, last match, Valorant shop and music controls. Off by default; the link stays the same after restarts.</li></ul>${isApp ? '' : '<div class="hint" style="margin-top:8px">Needs the All Tracker PC app.</div>'}</div>`;
   return { html, mount: () => { view().onchange = e => { if (e.target.dataset.pl) return phoneLookSet(e.target); if (e.target.dataset.k !== 'phone') return; S.phone = e.target.checked; saveS(); phoneLast = null; phoneSync().then(() => route(true)); }; phoneSync(); } };
 }
 // Phone look, set from the PC: sent with the live card, applied by the phone whenever it changes here (the phone's own ⚙ still works).
@@ -2231,7 +2231,7 @@ function phoneLookPanel() {
   const prev = phoneUrl && phoneUrl.replace(/\/\/[^:/]+:/, '//127.0.0.1:') + '&pv=1';
   return `<div class="sec"><span class="label">Phone look</span><span class="dim">changes show on the phone within 2 s, no need to touch it</span></div>
     <div class="pl-wrap"><div class="fields" style="max-width:none">
-      <label class="field"><span>Screen</span>${sel('tab', [['live', 'Live'], ['music', 'Music'], ['last', 'Last match']])}</label>
+      <label class="field"><span>Screen</span>${sel('tab', [['live', 'Live'], ['shop', 'Shop'], ['stats', 'Stats'], ['music', 'Music'], ['last', 'Last match']])}</label>
       <label class="field"><span>Text size</span>${sel('size', [[0, 'Normal'], [1, 'Bigger'], [2, 'Biggest']])}</label>
       <label class="field"><span>Pure black (OLED)</span><input type="checkbox" class="switch" data-pl="oled" ${L.oled ? 'checked' : ''}></label>
       ${PL_PARTS.map(([k, t]) => `<label class="field"><span>${t}</span><input type="checkbox" class="switch" data-pl="hide" value="${k}" ${L.hide.includes(k) ? '' : 'checked'}></label>`).join('')}</div>
@@ -2250,7 +2250,7 @@ const phoneBox = () => {
     <div class="phone-i"><span class="pill ${on ? 'on' : ''}"><i></i>${on ? 'Phone connected' : 'Waiting for your phone'}</span>
       <ol><li>Connect your phone to the same Wi-Fi as this PC</li><li>Scan the code with the phone camera</li><li>Keep the page open while you play</li></ol>
       <div class="row-flex"><span class="mono phone-url">${esc(phoneUrl || '…')}</span><button class="btn" data-act="phone-copy">${icon('share')} Copy link</button></div>
-      <span class="hint">Only devices with this link see it, and only the live card is shared. The link stays the same after restarts.</span></div>`;
+      <span class="hint">Only devices with this link see it: live card, stats, last match, Valorant shop and music controls. The link stays the same after restarts.</span></div>`;
 };
 // Phone "Last match" tab: your newest saved match of any game, and today's games for that game.
 function phoneLastMatch() {
@@ -2277,11 +2277,30 @@ function phoneMe(g) {
   return `<div class="ph-me"><div class="sec"><span class="label">You · ${GAMES[g].name}</span><span class="dim">${esc(d.name || '')}</span></div>
     <div class="board">${d.tiles.map(t => `<div class="big"><div class="k">${esc(t[0])}</div><div class="v">${t[4] || ''}${esc(t[1])}<small>${esc(t[2])}</small></div><div class="dim" style="font-size:12px">${esc(t[3])}</div></div>`).join('')}</div></div>`;
 }
+// Phone "Shop" tab: the newest saved shop and the running night market of each Valorant account.
+let phShop = '', phShopAt = 0;
+async function phoneShop() {
+  const accs = Object.keys(localStorage).filter(k => k.startsWith('atShop:')).map(k => k.slice(7)).filter(n => validId(n) && shopHist(n)[0]).sort((a, b) => shopHist(b)[0].t - shopHist(a)[0].t);
+  if (!accs.length) return '<div class="ph-wait"><b>No saved shop yet</b><div>On the PC, sign in to the Riot Client, or sign in with Riot in All Tracker\'s settings.</div></div>';
+  const [m, rates] = await Promise.all([skinMap(), fx()]), reset = Math.ceil(Date.now() / 864e5) * 864e5, was = vpFmt; // shops reset 00:00 UTC
+  try {
+    return accs.map(n => { const h = shopHist(n)[0], today = h.t >= reset - 864e5; vpFmt = moneyFmt(vpCfg(n), rates);
+      return `<div class="sec"><span class="label">${today ? 'Today' : 'Old shop'} · ${esc(valAccs().find(a => same(a, n)) || n)}</span><span class="dim">${today ? leftAt(reset) : 'saved ' + date(h.t)}</span></div>
+        <div class="shop">${h.s.map((id, i) => skinCard(m, id, h.p?.[i])).join('')}</div>${nightHtml(n, m)}`; }).join('').replace(/ data-act="skin" data-id="[^"]*" role="button" tabindex="0"/g, ''); // cards don't open on the phone
+  } finally { vpFmt = was; }
+}
+// Phone "Stats" tab: profile tiles, today and the last 5 matches of every game set up.
+const phoneStats = () => Object.keys(GAMES).filter(ready).map(g => { const me = phoneMe(g), ms = hist(g).slice(0, 5);
+  return me && me + `<div class="charts bd" style="--g:1;margin-top:12px">${liveSession(g)}</div>` + (ms.length ? `<div class="panel tbl-wrap" style="margin-top:12px"><table class="tbl"><tbody>${ms.map(x =>
+    `<tr><td class="${x.res === 'W' ? 'w' : x.res === 'L' ? 'l' : ''}">${x.res === 'W' ? 'Win' : x.res === 'L' ? 'Loss' : 'Draw'}</td><td class="main">${esc(x.title)}</td><td class="r mono">${x.k ?? '-'}/${x.d ?? '-'}/${x.a ?? '-'}</td><td class="r dim">${ago(x.t)}</td></tr>`).join('')}</tbody></table></div>` : ''); }).join('')
+  || '<div class="ph-wait"><b>No stats yet</b><div>Set up a game in All Tracker on the PC.</div></div>';
 async function phoneSync() {
   if (!isApp || (!S.phone && phoneLast === 'off')) return;
   if (!S.phone) { phoneLast = 'off'; return api('/phone', { on: false }).catch(() => {}); }
+  // Once a minute and never awaited: a slow skin list must not hold up the live score.
+  if (Date.now() - phShopAt > 6e4) { phShopAt = Date.now(); phoneShop().then(h => (phShop = h)).catch(() => {}); }
   const g = liveGame(), d = g && live[g], el = document.createElement('div');
-  el.innerHTML = '<div class="ph-live"></div>' + phoneLastMatch() + `<i hidden id="pl" data-l="${esc(JSON.stringify(S.phoneLook))}"></i>`; const lv = el.firstChild;
+  el.innerHTML = '<div class="ph-live"></div>' + phoneLastMatch() + `<div class="ph-shop">${phShop}</div><div class="ph-stats">${phoneStats()}</div>` + `<i hidden id="pl" data-l="${esc(JSON.stringify(S.phoneLook))}"></i>`; const lv = el.firstChild;
   if (d) { lv.innerHTML = `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}<div class="charts bd ph-today" style="--g:1;margin-top:16px">${liveSession(g)}</div>${d.menu ? '' : `<div class="charts bd ph-map" style="--g:1;margin-top:12px">${liveRecord(g, d.title)}</div>`}`; if (d.vplayers) {
     // Ranks per lobby once: a new lobby (or new picks) re-asks, the score ticking doesn't.
     const k = JSON.stringify(d.vplayers), lob = lv.querySelector('.vlob');
@@ -2646,7 +2665,7 @@ let riotSeen = '', riotSeenAt = 0;
 let shopDone = '', shopTry = 0;
 // Today's shop (resets 00:00 UTC) for the wishlist alerts and shop history, at most one try every 10 min.
 const shopSave = name => { const day = name + new Date().toISOString().slice(0, 10);
-  if (shopDone !== day && Date.now() - shopTry > 6e5) { shopTry = Date.now(); api('/valshop', S.valRegion).then(d => { saveShop(d); shopDone = day; }).catch(() => {}); } };
+  if (shopDone !== day && Date.now() - shopTry > 6e5) { shopTry = Date.now(); api('/valshop', S.valRegion).then(d => { keepExtra(d); saveShop(d); shopDone = day; }).catch(() => {}); } };
 // Riot Client closed: the app's own Riot sign-in does the daily shop save instead.
 if (isApp) { const webShop = () => !riotOn() && api('/riot/web').then(r => r.signed && shopSave('web')).catch(() => {}); setTimeout(webShop, 2e4); setInterval(webShop, 6e5); }
 window.valMe = (name, region, puuid) => {
@@ -2828,7 +2847,7 @@ async function refreshAll(quiet = true, all = !quiet) {
   else markSync(Date.now());
 }
 let loop;
-const startLoop = () => { clearInterval(loop); loop = setInterval(() => !document.hidden && !window.trayed && refreshAll(), S.refresh * 1000); };
+const startLoop = () => { clearInterval(loop); loop = setInterval(() => ((!document.hidden && !window.trayed) || (S.phone && phoneSeen != null && phoneSeen < 6)) && refreshAll(), S.refresh * 1000); };
 
 // ---------- navigation
 // [title, href, game, icon, tile color]

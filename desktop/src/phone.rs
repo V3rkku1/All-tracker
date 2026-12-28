@@ -1,4 +1,4 @@
-// Phone live view: a read-only page on the home network showing the Live card, for players without a second monitor.
+// Phone view: a page on the home network showing the Live card, Valorant shop, stats and last match, with music controls.
 // Off by default. The desktop page pushes the rendered card; phones poll it. A random key in the link keeps
 // other devices on the network out. The settings page shows the link as a QR code to scan.
 // skipped: websockets (2s polling is enough for a score card).
@@ -27,7 +27,7 @@ const PAGE: &str = r##"<!doctype html><html data-theme="dark"><head><meta charse
 @keyframes ph{50%{opacity:.15}}.vlob{grid-template-columns:1fr!important}.vlob .tbl{font-size:12.5px}.vlob .tbl th,.vlob .tbl td{padding-left:4px;padding-right:4px}.vlob .tbl th{font-size:10px}.vlob td.main{max-width:24vw;white-space:normal}.vlob td[data-c]{white-space:nowrap}.vlob .rk{display:block;margin-left:auto}
 .rkn{display:block;font-size:10px;color:var(--mut);line-height:1.2}.rkn.why{color:var(--loss,#ff453a);white-space:normal}.ph-live .ph-wait{min-height:32vh}
 .vlob .tbl-wrap{overflow-x:auto}.vlob td.main{overflow:hidden;text-overflow:ellipsis}.ph-me{margin-top:18px}.ph-me .big{min-height:0!important}.ph-me .v{font-size:16px!important}.ph-me .board{grid-template-columns:repeat(3,1fr)!important}.ph-me .v{display:flex;align-items:center;gap:4px}.ph-me .v .rk{width:22px;height:22px}.ph-me .big{padding:10px!important}
-.h-score .ph-live .live-card,.h-timer .callouts,.h-cstats .ph-live>.board:not(.callouts),.h-players .vlob,.h-players .smurf-sum,.h-today .ph-today,.h-map .ph-map,.h-me .ph-me,.h-music .mp,.h-music [data-t=music],.h-rkn .rkn,
+.h-score .ph-live .live-card,.h-timer .callouts,.h-cstats .ph-live>.board:not(.callouts),.h-players .vlob,.h-players .smurf-sum,.h-today .ph-today,.h-map .ph-map,.h-me .ph-live .ph-me,.h-music .mp,.h-music [data-t=music],.h-rkn .rkn,
 .h-cPeak [data-c=Peak],.h-cKD [data-c="K/D"]{display:none!important}
 dialog{width:min(92vw,420px);border:0;border-radius:18px;padding:18px;background:var(--card);color:var(--txt)}dialog::backdrop{background:#000a}dialog h3{margin:0 0 10px;font-size:17px}dialog h4{margin:14px 0 4px;font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
 dialog label{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid #ffffff12;font-size:15px}dialog input{width:20px;height:20px;accent-color:var(--green)}dialog .done{width:100%;margin-top:16px;padding:12px;border:0;border-radius:12px;background:var(--txt);color:#000;font:600 15px var(--sans)}
@@ -38,9 +38,10 @@ dialog label{display:flex;justify-content:space-between;align-items:center;paddi
 .mp-b{display:flex;justify-content:center;align-items:center;gap:22px;margin-top:6px}.mp-b button{display:grid;place-items:center;width:48px;height:48px;border:0;border-radius:50%;background:none;color:var(--txt)}.mp-b button:active{opacity:.5;transform:scale(.92)}
 .mp-b #mpg{width:60px;height:60px;background:var(--txt);color:#000}.mp-b svg{width:24px;height:24px;fill:currentColor}.mp.none .mp-bar,.mp.none .mp-tm,.mp.none .mp-bg{visibility:hidden}.mp.none img{opacity:.3}
 @media (orientation:landscape) and (max-height:600px){.mp{margin-top:0;position:sticky;top:8px}.mp{padding:12px}.mp-h img{width:52px;height:52px}.mp-b{gap:6px}.mp-b #mpg{width:52px;height:52px}}.ph-tabs{display:flex;gap:4px;padding:3px;margin-bottom:14px;border-radius:12px;background:var(--card)}.ph-tabs button{flex:1;padding:8px;border:0;border-radius:9px;background:none;color:var(--mut);font:600 13px var(--sans)}.ph-tabs button.on{background:var(--card2);color:var(--txt)}
-.t-live .ph-last,.t-live .mp,.t-last .ph-live,.t-last .mp,.t-music #v{display:none}.t-music .mp{margin-top:0}
-@media (orientation:landscape) and (max-height:600px){.ph-tabs{grid-column:1/-1;margin-bottom:10px}.ph-tabs [data-t=music]{display:none}.t-live .mp,.t-last .mp{display:block}.t-music #v{display:block}.t-music .ph-last{display:none}.mp{margin-top:0}}</style></head>
-<body><div class="ph-top"><b>All Tracker</b><span><i></i><em id="st" style="font-style:normal">Connecting…</em><button class="ph-wake" id="cfg" aria-label="Customize">⚙</button><button class="ph-wake" id="wake">☀ Stay awake</button></span></div><div class="ph-tabs"><button data-t="live">Live</button><button data-t="music">Music</button><button data-t="last">Last match</button></div><div id="v"></div>
+body:not(.t-live) .ph-live,body:not(.t-last) .ph-last,body:not(.t-shop) .ph-shop,body:not(.t-stats) .ph-stats,body:not(.t-music) .mp,.t-music #v{display:none}
+.ph-shop .shop{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}.ph-shop .skin b{white-space:normal}.ph-shop .sec:first-child,.ph-stats>.ph-me:first-child .sec{margin-top:0}.t-music .mp{margin-top:0}
+@media (orientation:landscape) and (max-height:600px){.ph-tabs{grid-column:1/-1;margin-bottom:10px}.ph-tabs [data-t=music]{display:none}body .mp{display:block!important}.t-music #v,.t-music .ph-live{display:block!important}.mp{margin-top:0}}</style></head>
+<body><div class="ph-top"><b>All Tracker</b><span><i></i><em id="st" style="font-style:normal">Connecting…</em><button class="ph-wake" id="cfg" aria-label="Customize">⚙</button><button class="ph-wake" id="wake">☀ Stay awake</button></span></div><div class="ph-tabs"><button data-t="live">Live</button><button data-t="shop">Shop</button><button data-t="stats">Stats</button><button data-t="music">Music</button><button data-t="last">Last</button></div><div id="v"></div>
 <dialog id="cd"><form method="dialog"><h3>Customize</h3>
 <h4>Look</h4><label>Pure black (OLED)<input type="checkbox" data-o="oled"></label><label>Bigger text<input type="checkbox" data-o="big"></label><label>Biggest text<input type="checkbox" data-o="big2x"></label>
 <h4>Show</h4><label>Match score<input type="checkbox" data-h="score"></label><label>Round timer and enemy buy (CS2)<input type="checkbox" data-h="timer"></label><label>Your stats (CS2)<input type="checkbox" data-h="cstats"></label>
@@ -81,7 +82,7 @@ const pcLook = l => { if (!l || l === localStorage.pcLook) return; localStorage.
 // Round/bomb countdowns carry the PC's end time; X-Now gives the PC clock so a phone clock that is off doesn't matter.
 let skew = 0; setInterval(() => document.querySelectorAll('[data-end]').forEach(e => { const t = Math.max(0, Math.ceil((e.dataset.end - Date.now() - skew) / 1000)); e.textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }), 250);
 // Tabs: Live / Music / Last match, remembered on this phone.
-const tabs = document.querySelector('.ph-tabs'), tab = t => { document.body.classList.remove('t-live', 't-music', 't-last'); document.body.classList.add('t-' + t); tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); localStorage.tab = t; };
+const tabs = document.querySelector('.ph-tabs'), tab = t => { document.body.classList.remove('t-live', 't-shop', 't-stats', 't-music', 't-last'); document.body.classList.add('t-' + t); tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); localStorage.tab = t; };
 tabs.onclick = e => e.target.dataset.t && tab(e.target.dataset.t); tab(localStorage.tab || 'live'); look();
 const k = new URLSearchParams(location.search).get('k'), v = document.getElementById('v'), st = document.getElementById('st');
 const wait = '<div class="ph-wait"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><b>Waiting for a match</b><div>Start CS2, Valorant or Deadlock. This page updates by itself.</div></div>';
@@ -201,6 +202,8 @@ fn serve(s: &Server, k: &str) {
 #[test]
 fn page_has_key_slot() {
     assert!(PAGE.contains("style.css?k=KEY"));
+    // Every tab needs its button and its show/hide rule.
+    for t in ["live", "shop", "stats", "music", "last"] { assert!(PAGE.contains(&format!("data-t=\"{t}\"")) && PAGE.contains(&format!("body:not(.t-{t})"))); }
     let svg = qr_svg("http://192.168.1.2:3418/?k=0123456789abcdef");
     assert!(svg.starts_with("<svg") && svg.contains("h1v1h-1z"));
 }

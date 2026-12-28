@@ -1,8 +1,10 @@
 {
-  // Website: serves web/ and passes one Riot call through (site/worker.js). No database, no logs.
+  // Website: serves web/. site/worker.js passes one Riot call through and links the PC app to phones (encrypted, see web/sync.js). No logs.
   "name": "all-tracker",
   "main": "site/worker.js",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "web" },
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
   "observability": { "enabled": false }
 }

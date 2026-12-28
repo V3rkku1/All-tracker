@@ -750,7 +750,7 @@ dialog#skinDlg,dialog.lu-dlg{border-radius:16px}
 #main .ro .k,#main .big .k,#main .gcard .nums .k{font:600 11px var(--sans);letter-spacing:.07em;text-transform:uppercase;color:var(--mut)}
 #main .ro .k::before,#main .big .k::before{content:"";display:inline-block;width:6px;height:6px;margin:0 7px 1px 0;border-radius:50%;background:var(--accent)}
 /* Surfaces. Card-art heroes (Valorant) keep their own background. */
-#main :is(.panel,.ro,.big,.gcard,.chip,.fields,.gtabs,.empty),#main .prof.hero:not(.art){background:var(--surface);border:1px solid var(--edge);border-radius:var(--r);box-shadow:var(--lift)}
+#main :is(.panel,.ro,.big:not(.live-b .big),.gcard,.chip,.fields,.gtabs,.empty),#main .prof.hero:not(.art){background:var(--surface);border:1px solid var(--edge);border-radius:var(--r);box-shadow:var(--lift)}
 #main .prof.hero.art{border:1px solid var(--edge);border-radius:var(--r)}
 #main .chip{border-radius:12px}
 #main :is(.big,.ro,.gcard,.chip):hover{border-color:var(--edge2)}
@@ -787,8 +787,9 @@ dialog#skinDlg,dialog.lu-dlg,dialog#keysDlg{border:1px solid var(--edge2);border
 /* Phone (web version): the sidebar becomes a bottom tab bar. PC-only pages (replays, live) are left out. */
 @media (max-width:700px){.mini body{display:block}
 .mini #side{position:fixed;inset:auto 0 0;height:auto;padding:4px 6px calc(4px + env(safe-area-inset-bottom));border:0;border-top:.5px solid var(--sep);background:#0b0b0d}[data-theme=light].mini #side{background:#f5f5f7}
-#side>:not(#nav),#nav>div,#nav [href="#/replays"],#nav [href="#/live"]{display:none}.mini #nav{flex-direction:row;width:100%;justify-content:space-between;gap:0}
-.mini #nav>.nav-i{margin:0!important;padding:11px 9px}.mini .nav-i .tile{width:22px;height:22px}.mini .nav-i.on::before{display:none}
+#side>:not(#nav),#nav>div,#nav [href="#/replays"]{display:none}.mini #nav{flex-direction:row;width:100%;justify-content:space-between;gap:0}
+.mini #nav>.nav-i{margin:0!important;padding:11px 6px}.mini .nav-i .tile{width:22px;height:22px}.mini .nav-i.on::before{display:none}
 #main{padding:0 14px calc(80px + env(safe-area-inset-bottom))}#main #top{margin:0 -14px 16px;padding:14px;align-items:center}#main h1{font-size:22px}#sync{display:none}#toasts{bottom:80px;width:92vw}
 #main :is(.ov,.charts){grid-template-columns:minmax(0,1fr)}#main .readouts{grid-template-columns:repeat(2,minmax(0,1fr))}.tbl-wrap{overflow-x:auto}.prof{flex-wrap:wrap}
-.top-r .ib{flex:none}#main .shop{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.sk-pic+b{white-space:normal}.seg{max-width:100%;overflow-x:auto}.seg button{flex:none}}
+.top-r .ib{flex:none}#main .shop{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.sk-pic+b{white-space:normal}.seg{max-width:100%;overflow-x:auto}.seg button{flex:none}
+.vx-str{grid-template-columns:minmax(0,1fr)}.live-b{gap:4px 20px}.live-b .mut,.live-b .hint{flex-basis:100%}.phone-box{flex-direction:column}}

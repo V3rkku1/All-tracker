@@ -53,7 +53,15 @@ Check the shop: open Valorant shop, press Sign in with Riot, copy the address of
 
 Stats: enter your Riot ID, Steam ID and API keys once in Settings. They stay in that browser.
 
-`site/worker.js` only passes on one Riot call that browsers may not make themselves. Test: `node site/riot.test.mjs`.
+Connect the PC app (optional): in the app open Settings, Website on your phone, enter your website address and press Connect. Scan the code with your phone. The site then gets your settings, API keys, matches, wishlist, today's shop and the live match, on any network.
+
+- Added the site to an iPhone home screen? It keeps its own data: open it there, go to Settings, PC app, Paste PC link.
+- The PC app must be running (the tray is enough). With the PC off, the phone shows the last data it got.
+- It goes one way. Changes on the phone don't go back to the PC.
+- Everything is encrypted on the PC. The key is only in the app and in the link, so Cloudflare can't read the data. The link is a password: anyone who has it sees your data and API keys. Your Riot login is never sent. New link cuts off the old one.
+- The live match is sent only while a phone has the site open. The stored copy is deleted when you disconnect, or 30 days after the last change once the PC app stops connecting.
+
+`site/worker.js` passes on one Riot call that browsers may not make themselves, and moves the encrypted data (a Durable Object, included in Cloudflare's free plan). Tests: `node site/riot.test.mjs`, `node site/sync.test.mjs`.
 
 ## Build
 

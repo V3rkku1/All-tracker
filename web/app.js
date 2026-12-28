@@ -811,8 +811,9 @@ const actMap = () => fetchC('vactstart', () => get('https://valorant-api.com/v1/
 const peakWhen = async s => { const t = s && (await actMap())[actKey(s)]; return t ? new Date(t).toLocaleDateString('en', { month: 'short', year: 'numeric' }) : s || ''; };
 async function valRanks(reg = S.valRegion, root = view()) {
   if (!key('valorant')) return;
+  const pc = live.valorant?.pc && root.querySelector('.vlob'), ask = (k, fn) => pc ? Promise.resolve(cget(k)?.data) : fetchC(k, fn, 21600).catch(() => null); // lobby from the PC app: its ranks come along
   await smurfSum(root, Promise.all([...root.querySelectorAll('tr[data-puuid]')].map(async tr => {
-    const m = await fetchC('vmmr:' + tr.dataset.puuid, () => get(`${HEN}/v2/by-puuid/mmr/${reg}/${tr.dataset.puuid}`, { Authorization: key('valorant') }).then(r => r.data), 21600).catch(() => null);
+    const m = await ask('vmmr:' + tr.dataset.puuid, () => get(`${HEN}/v2/by-puuid/mmr/${reg}/${tr.dataset.puuid}`, { Authorization: key('valorant') }).then(r => r.data));
     const c = m?.current_data || {}, set = (k, v, t) => { const td = tr.querySelector(`td[data-c="${k}"]`); if (td) { td.innerHTML = rankCell(v) + (v && td.closest('.vlob[data-state=MENUS]') && td.querySelector('img') ? `<small>${esc(v)}</small>` : ''); if (t) (td.querySelector('img') || td).title = t; } };
     const r0 = tr.querySelector('td[data-c="Rank"]'), then = r0?.querySelector('img')?.title || r0?.textContent;
     if (c.currenttierpatched) set('Rank', c.currenttierpatched, `${c.currenttierpatched} now${c.ranking_in_tier != null ? ', ' + c.ranking_in_tier + ' RR' : ''}${then && then !== '—' ? ` · ${then} at this match` : ''}`);
@@ -822,7 +823,7 @@ async function valRanks(reg = S.valRegion, root = view()) {
     // Live lobby only: recent K/D, then a smurf hint (low level with a high rank or K/D).
     tr.dataset.tier = tierIdx(c.currenttierpatched);
     const kdTd = tr.querySelector('td[data-c="K/D"]'); if (!kdTd) return;
-    const s = await fetchC('vkd2:' + tr.dataset.puuid, () => get(`${HEN}/v1/by-puuid/stored-matches/${reg}/${tr.dataset.puuid}?size=10&mode=competitive`, { Authorization: key('valorant') }).then(r => (r.data || []).map(x => ({ ...x.stats, won: x.teams && x.stats?.team ? x.teams[x.stats.team.toLowerCase()] > x.teams[x.stats.team.toLowerCase() === 'red' ? 'blue' : 'red'] : null }))).then(a => ({ ag: agentForm(a), k: sum(a, x => x.kills), d: sum(a, x => x.deaths), n: a.length, hs: sum(a, x => x.shots?.head || 0), shots: sum(a, x => (x.shots?.head || 0) + (x.shots?.body || 0) + (x.shots?.leg || 0)) })), 21600).catch(() => null);
+    const s = await ask('vkd2:' + tr.dataset.puuid, () => get(`${HEN}/v1/by-puuid/stored-matches/${reg}/${tr.dataset.puuid}?size=10&mode=competitive`, { Authorization: key('valorant') }).then(r => (r.data || []).map(x => ({ ...x.stats, won: x.teams && x.stats?.team ? x.teams[x.stats.team.toLowerCase()] > x.teams[x.stats.team.toLowerCase() === 'red' ? 'blue' : 'red'] : null }))).then(a => ({ ag: agentForm(a), k: sum(a, x => x.kills), d: sum(a, x => x.deaths), n: a.length, hs: sum(a, x => x.shots?.head || 0), shots: sum(a, x => (x.shots?.head || 0) + (x.shots?.body || 0) + (x.shots?.leg || 0)) })));
     const kdv = s?.n ? s.k / Math.max(s.d, 1) : null; tr.dataset.kd = kdv ?? ''; tr.dataset.tier = tierIdx(c.currenttierpatched);
     if (S.vInstalock && tr.dataset.lock === 'locked' && tr.dataset.ag && !tr.dataset.me) instalockTag(tr, s?.ag?.[tr.dataset.ag]);
     if (kdv != null) { kdTd.textContent = kdv.toFixed(2); kdTd.className = `r mono ${kdv >= 1 ? 'w' : 'l'}`; kdTd.title = `last ${s.n} competitive`; }
@@ -2045,10 +2046,11 @@ async function shopPage(ctx, pick, sub = '') {
   if (sub) return (view().innerHTML = `${mergeTip}<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}` + { collection: collectionView, prices: priceView, stats: statsView }[sub](acc, m));
   if (!live) {
     const hist = shopHist(acc), last = hist[0];
-    const why = !isApp && d.err ? riotSignIn(R, d.err) : d.err ? esc(d.err) : `Live shop shows for the account signed in to ${isApp ? 'the Riot Client' : 'Riot here'} (${esc(d.account)}). Sign in to ${esc(acc)} there to check it now.`
+    const today = last?.t >= Math.floor(Date.now() / 864e5) * 864e5; // shops reset 00:00 UTC
+    const why = !isApp && d.err ? (today ? `<details><summary>Today's shop is saved below. Sign in with Riot for your wallet and bundles</summary>${riotSignIn(R, d.err)}</details>` : riotSignIn(R, d.err)) : d.err ? esc(d.err) : `Live shop shows for the account signed in to ${isApp ? 'the Riot Client' : 'Riot here'} (${esc(d.account)}). Sign in to ${esc(acc)} there to check it now.`
       + (riotSaved.some(n => n.toLowerCase() === acc.toLowerCase()) ? ` <button class="btn pri" data-act="riot-switch" data-n="${esc(acc)}">Switch Riot Client to ${esc(acc.split('#')[0])}</button>` : '');
     return (view().innerHTML = `${mergeTip}<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}<div class="panel pad hint" style="margin-bottom:12px">${why}${isApp || R.signedIn() ? ' <button class="btn" data-act="shop-reload">Try again</button>' : ''}</div>` + (last ? `
-      <div class="sec" style="margin-top:0"><span class="label">Last saved · ${esc(acc)}</span><span class="dim">${date(last.t)}</span></div>
+      <div class="sec" style="margin-top:0"><span class="label">${today ? 'Today' : 'Last saved'} · ${esc(acc)}</span><span class="dim">${today ? leftAt(Math.ceil(Date.now() / 864e5) * 864e5) : date(last.t)}</span></div>
       <div class="shop">${last.s.map((id, i) => skinCard(m, id, last.p?.[i])).join('')}</div>${nightHtml(acc, m)}${wishPanel(m, hist)}${histTable(m, hist)}` : `${acc ? `<div class="panel empty">No saved shop for ${esc(acc)} yet.</div>` : ''}${nightHtml(acc, m)}${wishPanel(m, hist)}`));
   }
   const { hist, offers } = saveShop(d);
@@ -2185,6 +2187,7 @@ function settingsPage(ctx) {
     <div class="set" data-cat="play"><div><h3>Valorant live extras</h3><p>Shown in agent select and in game. No extra API calls: they reuse the rank and K/D lookups the live lobby already makes.</p><p class="mono" style="font-size:12px">HenrikDev calls: ${henCalls.filter(t => t > Date.now() - 6e4).length} last minute · ${henCalls.length} last hour${H.left <= 0 && Date.now() < H.reset ? ` · <b class="l">at the limit, next call in ${Math.ceil((H.reset - Date.now()) / 1e3)} s</b>` : ''}</p></div><div class="fields">
       ${[['vComp', 'Team comp check', 'missing roles in agent select, and your best agent for one on this map'], ['vStrength', 'Team strength', 'average rank, K/D and smurfs per team'], ['vDuo', 'Duo detector', 'who queued together, rank gaps that look boosted'], ['vInstalock', 'Instalock check', 'how a teammate does on the agent they locked'], ['vParty', 'Party rank check', 'in the menus: can your party queue competitive']]
         .map(([k, t, h]) => `<label class="field"><span>${t}<br><small class="dim">${h}</small></span><input type="checkbox" class="switch" data-k="${k}" ${S[k] ? 'checked' : ''}></label>`).join('')}</div></div>
+    <div class="set" data-cat="share"><div><h3>${isApp ? 'Website on your phone' : 'PC app'}</h3><p>${isApp ? 'Sends your matches, shop, settings and the live match to your own website, encrypted so only your phone can read them.' : 'Shows the live match and everything your PC app has saved.'}</p></div><div class="fields" id="lkBox">${lkBox()}</div></div>
     ${isApp ? `<div class="set" data-cat="app"><div><h3>App</h3><p>Version, updates and starting with Windows. Updates come from GitHub releases.</p></div><div class="fields">
       <div class="field"><span>Version</span><span class="mono" id="ver">…</span></div>
       <label class="field"><span>Check on start</span><input type="checkbox" class="switch" data-k="autoUpdate" ${S.autoUpdate ? 'checked' : ''}></label>
@@ -2428,6 +2431,7 @@ function paintLive() {
   if (d?.vplayers) valRanks(d.vreg, el);
   if (location.hash === '#/live') livePaint();
   if (ovOn) ovSend();
+  lkLive();
 }
 // Live page: every game at once; when idle, what each game needs for live data.
 const liveAt = {}, liveGame = () => Object.keys(live).sort((a, b) => (liveAt[b] || 0) - (liveAt[a] || 0))[0];
@@ -2459,14 +2463,126 @@ if (isApp) setInterval(ovSend, 1000);
 function livePaint() {
   const el = view(), g = liveGame(), d = g && live[g];
   head(g ? 'Live · ' + GAMES[g].name : 'Live', [['All Tracker'], ['Live']], g ? GAMES[g].c : 'var(--green)');
-  const parts = d ? [`<div class="live-card" data-g="${g}">${liveHtml(d)}</div>`, isApp ? `<div class="row-flex" style="margin:10px 0 0">${ovBtn()}</div>` : '', d.cs ? csLive(d.cs) : '', luStrip(g, d.lmap, d.lag),
+  const parts = d ? [`<div class="live-card" data-g="${g}">${liveHtml(d)}</div>`, isApp ? `<div class="row-flex" style="margin:10px 0 0">${ovBtn()}</div>` : lkCfg() ? `<div style="margin:10px 0 0">${lkPill()}</div>` : '', d.cs ? csLive(d.cs) : '', luStrip(g, d.lmap, d.lag),
       `<div class="charts bd" style="--g:${d.menu ? 1 : 2};margin-top:22px">${d.menu ? '' : liveRecord(g, d.title)}${liveSession(g)}</div>`, playPanel()]
     : [`<div class="sec" style="margin-top:0"><span class="label">Not in a match</span><span class="dim" style="font-size:12px">live data appears here by itself when a match starts</span></div>
-      <div class="ov">${Object.keys(GAMES).map(x => liveIdle(x)).join('')}</div>${isApp ? `<div class="row-flex" style="margin-top:14px"><a class="btn" href="#/tools/phone">${icon('share')} ${S.phone ? 'Phone view is on' : 'Show live data on your phone'}</a>${ovBtn()}<span class="hint">No second monitor? Scan a QR code and follow the match on your phone.</span></div>` : ''}`, playPanel()];
+      <div class="ov">${Object.keys(GAMES).map(x => liveIdle(x)).join('')}</div>${isApp ? `<div class="row-flex" style="margin-top:14px"><a class="btn" href="#/tools/phone">${icon('share')} ${S.phone ? 'Phone view is on' : 'Show live data on your phone'}</a>${ovBtn()}<span class="hint">No second monitor? Scan a QR code and follow the match on your phone.</span></div>` : `<div class="row-flex" style="margin-top:14px">${lkCfg() ? lkPill() : '<button class="btn" data-act="lk-set">Connect your PC app</button><span class="hint">Then your live match shows here.</span>'}</div>`}`, playPanel()];
   let ps = el.querySelectorAll(':scope>[data-lv]');
   if (ps.length !== parts.length) { el.innerHTML = parts.map(() => '<div data-lv></div>').join(''); ps = el.children; }
   parts.forEach((h, i) => { if (ps[i].lv === h) return; ps[i].innerHTML = ps[i].lv = h; if (i === 0 && g === 'valorant') valRanks(live.valorant.vreg, ps[i]); });
 }
+// ---------- website link: the PC app sends its saved data and the live match to its phones, encrypted (web/sync.js, site/worker.js).
+// One way: a new snapshot replaces the phone's settings, matches and shops from both sides are kept.
+const LK_KEYS = /^at(2|XhLib|Wish|Prices|Play|(Hist|Shop|Items|Owned|Night):.*)$/, LK_OWN = ['zoom', 'density', 'sideMini', 'home', 'autoLive', 'phone']; // LK_OWN: the phone keeps its own
+let lk = null, lkM = null, lkS = {}, lkTok = 0, lkQr = '', lkT = 0, lkAt = 0, lkSent = '', lkLob = '';
+const lkCfg = () => lsJ('atSync'), lkUrl = c => `${c.url}/#/pair/${c.k}`;
+async function lkStart() {
+  const my = ++lkTok, c = lkCfg(); lk?.close(); lk = null; lkS = {}; lkPaint();
+  if (!c) return;
+  lkM ??= await import('./sync.js');
+  if (isApp && !lkQr) lkQr = await api('/qr', lkUrl(c)).catch(() => '');
+  const l = await lkM.connect({ k: c.k, url: isApp ? c.url : location.origin, role: isApp ? 'pc' : 'phone', on: s => my === lkTok && lkState(s), data: (t, o, v) => my === lkTok && lkData(t, o, v) });
+  if (my !== lkTok) return l.close();
+  lk = l; lkPaint();
+}
+function lkState(s) {
+  const was = lkS, c = lkCfg(); lkS = s;
+  if (isApp) {
+    if (s.up && s.ver !== c.ver) lkSnap(true);
+    if (s.phones > (was.phones || 0)) { lkSent = lkLob = ''; lkLive(); } // someone started watching: send all of it once
+  } else {
+    if (s.gone) { localStorage.removeItem('atSync'); toast('The PC app removed this link'); }
+    else if (s.up && s.ver && s.ver !== c.ver) lk?.ask();
+    if (!s.pc) { const on = Object.keys(live).filter(g => live[g].pc); on.forEach(g => delete live[g]); if (on.length || was.pc) { paintLive(); nav(); } }
+    else if (!was.pc) paintLive();
+  }
+  lkPaint();
+}
+// PC: everything a phone needs, sent only when it changed. Play time ticks every minute, so it rides along but doesn't trigger a send.
+async function lkSnap(force) {
+  const c = lkCfg(); if (!isApp || !lk || !lkS.up || !c) return;
+  const d = Object.fromEntries(Object.keys(localStorage).filter(k => LK_KEYS.test(k)).map(k => [k, localStorage.getItem(k)]));
+  d.at2 = JSON.stringify({ ...S, leetifyKey: key('cs2'), henrikKey: key('valorant') }); // built-in keys aren't in the settings
+  const h = await lkM.hash(JSON.stringify({ ...d, atPlay: 0 }));
+  if ((!force && h === c.h) || lkCfg()?.k !== c.k) return;
+  const ver = Date.now(), cache = Object.fromEntries(Object.keys(GAMES).filter(ready).map(g => `prof:${g}:${myId(g)}`).map(k => [k, cget(k)]).filter(x => x[1]));
+  lsSet('atSync', JSON.stringify({ ...c, h, ver })); // before sending: the room answers with this version
+  await lk.send(lkM.SNAP, { d, cache }, ver).catch(e => toast(e.message, { bad: true }));
+}
+// PC: the live match, at most once a second and only while a phone has the site open. Ranks go along once per lobby, so the phone asks HenrikDev nothing.
+function lkLive() {
+  if (!isApp || !lkS.phones || lkT) return;
+  lkT = setTimeout(async () => {
+    lkT = 0; lkAt = Date.now();
+    const s = JSON.stringify(live); if (!lk || s === lkSent) return;
+    lkSent = s; await lk.send(lkM.LIVE, { live, liveAt, now: Date.now() });
+    const v = live.valorant, lob = v?.vplayers && JSON.stringify([v.vstate, v.vplayers.map(p => p.puuid)]);
+    if (!lob || lob === lkLob) return;
+    lkLob = lob; const el = document.createElement('div'); el.innerHTML = valLobby(v); await valRanks(v.vreg, el);
+    if (lkLob === lob) lk?.send(lkM.LIVE, { ranks: Object.fromEntries(v.vplayers.flatMap(p => ['vmmr:' + p.puuid, 'vkd2:' + p.puuid]).map(k => [k, cget(k)]).filter(x => x[1])) });
+  }, Math.max(0, lkAt + 1000 - Date.now()));
+}
+// Phone: one decrypted message from the PC.
+function lkData(type, o, ver) {
+  if (type === lkM.SNAP) return lkApply(o, ver);
+  if (o.ranks) { Object.assign(mem, o.ranks); document.querySelectorAll('[data-lv]').forEach(x => (x.lv = null)); return paintLive(); }
+  const skew = Date.now() - o.now, was = liveGame();
+  for (const g of Object.keys(GAMES)) {
+    const d = o.live[g]; if (!d) { delete live[g]; continue; }
+    d.pc = 1; if (d.since) d.since += skew; if (d.cs?.clock?.end) d.cs.clock.end += skew; // the two clocks differ
+    live[g] = d; liveAt[g] = o.liveAt[g];
+  }
+  if (S.autoLive && !was && Object.values(live).some(d => !d.menu) && location.hash !== '#/live') return go('#/live');
+  paintLive(); nav();
+}
+function lkApply({ d, cache }, ver) {
+  const own = Object.fromEntries(LK_OWN.map(k => [k, S[k]])), first = !lkCfg().ver, old = k => JSON.parse(localStorage.getItem(k) || 'null');
+  for (const [k, v] of Object.entries(d)) {
+    if (!LK_KEYS.test(k)) continue;
+    if (k === 'at2') Object.assign(S, JSON.parse(v), own);
+    else if (k.startsWith('atHist:')) lsSet(k, JSON.stringify({ ...old(k), ...JSON.parse(v) }), 'match history');
+    // Both sides may have saved the same day's shop, at different times.
+    else if (k.startsWith('atShop:')) lsSet(k, JSON.stringify([...JSON.parse(v), ...(old(k) || [])].filter((h, i, a) => a.findIndex(y => y.s.join() === h.s.join() && Math.abs(y.t - h.t) < 864e5) === i).sort((x, y) => y.t - x.t).slice(0, 365)));
+    else lsSet(k, v);
+  }
+  for (const [k, e] of Object.entries(cache || {})) if (!(cget(k)?.t >= e.t)) { mem[k] = e; lsSet('c:' + k, JSON.stringify(e)); }
+  wishC = null; saveS(); startLoop(); lsSet('atSync', JSON.stringify({ ...lkCfg(), ver }));
+  if (first) toast('Connected: your PC data is here');
+  if (!editMode && !document.activeElement?.matches('input,textarea,select')) route(true, true);
+}
+function lkPair(k) {
+  const has = S.valName || S.cs2Id || S.dlId || lkCfg();
+  if (isApp || (has && lkCfg()?.k !== k && !confirm('Connect this browser to the PC app that made this link? Its settings replace the ones here. Saved matches stay.'))) return location.replace('#/');
+  if (lkCfg()?.k !== k) lsSet('atSync', JSON.stringify({ k }));
+  location.replace('#/live'); lkStart(); // replace: the key doesn't stay in the browser history
+}
+const lkPill = () => { const on = isApp ? lkS.up : lkS.pc; return `<span class="pill ${on ? 'on' : ''}"><i></i>${isApp ? (!on ? 'Connecting to the website…' : lkS.phones ? 'Phone is watching' : 'Connected to the website') : on ? 'PC connected' : lkS.up ? 'PC app is off' : 'Connecting…'}</span>`; };
+const lkBox = () => { const c = lkCfg();
+  if (!isApp) return c ? `<div class="row-flex">${lkPill()}<button class="btn" data-act="lk-off">Disconnect</button></div><span class="hint">Settings, matches, shops and the live match come from your PC app. Changes made here don't go back to it.</span>`
+    : `<div class="row-flex"><button class="btn pri" data-act="lk-paste">Paste PC link</button><span class="hint">In the PC app: Settings, Website on your phone. Scan its code, or copy its link and paste it here.</span></div>`;
+  if (!c) return `<label class="field"><span>Your website address</span><input class="in" id="lkUrl" placeholder="https://all-tracker.yourname.workers.dev" autocapitalize="off" spellcheck="false"></label>
+    <div class="row-flex"><button class="btn pri" data-act="lk-on">Connect</button><span class="hint">Your own copy of the site, see Phone website in the guide.</span></div>`;
+  return `<div class="phone-box"><div class="phone-qr">${lkQr || '<div class="skel" style="width:100%;height:100%"></div>'}</div><div class="phone-i">${lkPill()}
+    <span>Scan this with the phone camera. Works anywhere, not only on your Wi-Fi.</span><span class="mono dim">${esc(c.url)}</span>
+    <div class="row-flex"><button class="btn" data-act="lk-copy">${icon('share')} Copy link</button><button class="btn" data-act="lk-new">New link</button><button class="btn" data-act="lk-off">Disconnect</button></div>
+    <span class="hint"><b>The link is a password:</b> anyone who has it sees your matches, shop, live match and API keys. Your Riot login is never sent. New link cuts off the old one.</span></div></div>`; };
+const lkPaint = () => { if (!isApp && location.hash === '#/live') livePaint(); const el = $('#lkBox'), h = el && lkBox(); if (el && el.lv !== h && !$('#lkUrl')?.value) el.innerHTML = el.lv = h; };
+async function lkAct(a) {
+  const c = lkCfg(), set = async v => { lkQr = ''; v ? lsSet('atSync', JSON.stringify(v)) : localStorage.removeItem('atSync'); await lkStart(); };
+  if (a === 'lk-copy') return copy(lkUrl(c), 'Link copied. Keep it private');
+  if (a === 'lk-paste') { const k = /#\/pair\/([\w-]{43})\s*$/.exec(prompt('Paste the link from the PC app') || '')?.[1]; return k ? lkPair(k) : toast('That is not a link from the PC app', { bad: true }); }
+  if (a === 'lk-on') {
+    let u; try { const v = $('#lkUrl').value.trim(); u = new URL(/^https?:/.test(v) ? v : 'https://' + v); } catch { /* checked below */ }
+    if (!u || (u.protocol !== 'https:' && u.hostname !== 'localhost')) return toast('Enter the https:// address of your website', { bad: true });
+    lkM ??= await import('./sync.js'); $('#lkUrl').value = ''; return set({ k: lkM.newKey(), url: u.origin });
+  }
+  if (!confirm(a === 'lk-new' ? 'Make a new link? Phones using the old one stop working until they scan the new code.' : isApp ? 'Disconnect the website? Its copy of your data is deleted and phones stop updating.' : 'Disconnect from the PC app? Data already here stays.')) return;
+  if (isApp && !lk?.wipe()) toast('Website not reachable: its encrypted copy deletes itself after 30 days', { ms: 8000 });
+  return set(a === 'lk-new' ? { k: lkM.newKey(), url: c.url } : null);
+}
+if (isApp) setInterval(lkSnap, 6e4);
+// Phone: connected only while the page is on screen, so the PC sends nothing to a pocket.
+else document.addEventListener('visibilitychange', () => { if (!lkCfg()) return; if (document.hidden) { lkTok++; lk?.close(); lk = null; } else lkStart(); });
 // Play time: every minute the PC app adds the time since the last tick to each game that's running.
 // Days start at the session reset hour. Kept 400 days in localStorage.
 const playDay = t => new Date(t - S.resetHour * 36e5).toLocaleDateString('sv'); // YYYY-MM-DD
@@ -2738,6 +2854,7 @@ const agentTip = map => {
 // Deadlock live: the PC app sees the game running; deadlock-api adds heroes and players only for the top-200 matches (in-game watch tab).
 let dlWasIn = false, dlStart = 0, dlForce = false;
 async function dlLive() {
+  if (!isApp && lkS.pc) return; // the PC app sends it
   const id = +id3(S.dlId); // no Steam ID: still shows "In game", without players
   // PC app: ask deadlock-api only while Deadlock runs here (or a match it found is still on), not every 30 s all day.
   const running = isApp && await api('/deadlock/running').catch(() => false), ms = id && (!isApp || running || dlWasIn) ? await get(`${DLA}/matches/active?account_ids=${id}`).catch(() => []) : [];
@@ -2852,7 +2969,7 @@ async function refreshAll(quiet = true, all = !quiet) {
   if (!quiet) shopLast = null;
   const b = $('#refreshBtn'); b.classList.add('spin');
   // New matches only come after playing: in the app, a game not run in the last 30 min refreshes at most every 5 min (match end has its own refresh).
-  const due = g => all || !isApp || Date.now() - (playedAt[g] || 0) < 18e5 || Date.now() - (cget(`prof:${g}:${myId(g)}`)?.t || 0) >= 3e5;
+  const due = g => all || (!isApp && !lkS.pc) || Date.now() - (playedAt[g] || 0) < 18e5 || Date.now() - (cget(`prof:${g}:${myId(g)}`)?.t || 0) >= 3e5;
   const ks = Object.keys(GAMES).filter(g => ready(g) && (all || !live[g] || live[g].menu) && due(g)).map(g => [g, `prof:${g}:${myId(g)}`]), snap = () => ks.map(([, k]) => JSON.stringify(cget(k)?.data)).join();
   const before = snap();
   await Promise.allSettled(ks.map(([g, k]) => fetchC(k, () => P[g].profile(myId(g)), 0).then(d => checkNew(g, d))));
@@ -2890,7 +3007,7 @@ const go = h => { location.hash = h; };
 let tok = 0;
 const ctxNow = () => { const t = tok; return { alive: () => t === tok }; };
 const ROUTES = [
-  [/^\/$/, overview], [/^\/(cs2|valorant|deadlock)$/, (c, g) => gamePage(c, g, myId(g), true)], [/^\/(cs2|valorant|deadlock)\/match\/(.+)$/, matchPage],
+  [/^\/$/, overview], [/^\/pair\/([\w-]{43})$/, (c, k) => lkPair(k)], [/^\/(cs2|valorant|deadlock)$/, (c, g) => gamePage(c, g, myId(g), true)], [/^\/(cs2|valorant|deadlock)\/match\/(.+)$/, matchPage],
   [/^\/players$/, playersPage], [/^\/p\/(cs2|valorant|deadlock)\/(.+)$/, (c, g, id) => gamePage(c, g, id, false)], [/^\/replays$/, replaysPage],
   [/^\/tools(?:\/(lineups|crosshair|sens|music|res|phone))?$/, toolsPage], [/^\/settings$/, settingsPage], [/^\/shop(?:\/(?!(?:collection|loadout|pass|prices|stats)$)([^/]+))?(?:\/(collection|loadout|pass|prices|stats))?$/, (c, a, v) => shopPage(c, a && decodeURIComponent(a), v)], [/^\/live$/, livePage], [/^\/achievements(?:\/(done|todo|cs2|valorant|deadlock))?$/, achPage], [/^\/compare\/(cs2|valorant|deadlock)\/([^/]+)\/([^/]+)$/, comparePage],
 ];
@@ -2975,6 +3092,8 @@ document.addEventListener('click', async e => {
       case 'valacc-add': return addValAcc($('#valAdd').value);
       case 'riot-web-in': if (confirm(RW_WARN)) window.ipc?.postMessage('riotlogin'); return;
       case 'rs-paste': return navigator.clipboard.readText().then(riotPaste, () => $('#rsUrl').focus()); // no clipboard access: paste by hand
+      case 'lk-set': return (setCat('share'), go('#/settings'));
+      case 'lk-on': case 'lk-off': case 'lk-new': case 'lk-copy': case 'lk-paste': return lkAct(act);
       case 'rs-out': return import('./riot.js').then(R => { R.signOut(); shopLast = accLast = null; route(true, true); });
       case 'riot-web-out': return api('/riot/weblogout').then(() => toast('Signed out: the saved Riot sign-in is deleted'), e => toast(e.message, { bad: true })).then(riotWebPaint);
       case 'val-merge': if (confirm(`Merge ${b.dataset.from} into ${b.dataset.to}? Its saved shops, matches and settings move over.`)) { valRename(b.dataset.from, b.dataset.to); route(true); } return;
@@ -3113,5 +3232,6 @@ setTimeout(dlLive, 5000); // after the first page's calls
 if (isApp && S.autoUpdate) setTimeout(() => updateCheck(true), 3000);
 riotLoad(); // sidebar + Ctrl+K switch items
 setTimeout(mondayRecap, 4000);
+if (!lk) lkStart();
 setInterval(() => isApp && !riotOn() && riotSeen && riotPaint(), 3e4); // shows "not running" once the client closes
 window.addEventListener('storage', startLoop);

@@ -113,7 +113,7 @@ tick(); music(); setInterval(tick, 2000); setInterval(music, 2000); setInterval(
 const OLD: &str = r#"<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>All Tracker</title><body style="font:16px system-ui;background:#000;color:#fff;padding:40px 24px;text-align:center"><h2>Old link</h2><p style="color:#999">This link is from an older All Tracker version. On the PC open All Tracker, Tools, Phone view and scan the QR code again. If you added this page to your home screen, remove it and add the new one. The new link keeps working after restarts.</p>"#;
 
 /// The link as an SVG QR code (dark modules on white, with the quiet zone scanners need).
-pub fn qr_svg(text: &str) -> String {
+fn qr_svg(text: &str) -> String {
     let Ok(q) = qrcodegen::QrCode::encode_text(text, qrcodegen::QrCodeEcc::Medium) else { return String::new() };
     let n = q.size();
     let d: String = (0..n).flat_map(|y| (0..n).map(move |x| (x, y))).filter(|&(x, y)| q.get_module(x, y)).map(|(x, y)| format!("M{} {}h1v1h-1z", x + 4, y + 4)).collect();

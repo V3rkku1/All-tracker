@@ -68,17 +68,11 @@ theme(); matchMedia('(prefers-color-scheme: light)').onchange = theme; addEventL
 
 // ---------- network + cache
 export const isApp = location.host === '127.0.0.1:3417';
-// Phone website (site/worker.js): the PC app's link carries the key after the #, which browsers never send with a page request.
-// The # stays in the address on the first page, so a home-screen icon made there keeps the key.
-const site = () => !isApp && localStorage.getItem('atSite'), siteLink = () => !isApp && location.hash.match(/^#k=([0-9a-f]{64})$/)?.[1];
-export const api = (path, body) => fetch('/api' + path, { method: body ? 'POST' : 'GET', headers: { 'X-AT': '1', ...(site() && { 'X-AT-Key': site() }) }, body: body && JSON.stringify(body) })
+export const api = (path, body) => fetch('/api' + path, { method: body ? 'POST' : 'GET', headers: { 'X-AT': '1' }, body: body && JSON.stringify(body) })
   .then(async r => { if (!r.ok) throw new Error(await r.text()); return (r.headers.get('content-type') || '').includes('json') ? r.json() : r.text(); });
 // PC app: built-in API keys unless "use my own key" is on, and the Steam account signed in on this PC fills empty IDs.
 const APP = isApp ? await api('/app').catch(() => ({})) : {};
 if (isApp) api('/autostart', S.autostart).catch(() => {}); // Run key follows the setting (also points it at a moved exe)
-let siteErr = '';
-if (siteLink() && siteLink() !== site()) { const was = site(); localStorage.setItem('atSite', siteLink());
-  await api('/site').then(s => { Object.assign(S, s); localStorage.setItem('at2', JSON.stringify(S)); theme(); }).catch(e => { siteErr = e.message; if (was) localStorage.setItem('atSite', was); else localStorage.removeItem('atSite'); }); }
 const key = g => { const [own, mine, b] = g === 'cs2' ? [S.ownLeet, S.leetifyKey] : [S.ownHen, S.henrikKey]; return (own || !APP.keys?.[g] ? mine : '') || APP.keys?.[g] || ''; };
 // Valorant accounts: the active one (S.valName) plus every other one added or seen in the Riot Client.
 // Adds an alt by Riot ID without making it the active account.
@@ -1967,7 +1961,7 @@ const missionMap = () => fetchC('vmissions', () => get('https://valorant-api.com
 async function valAccView(ctx, sub, acc, d, m) {
   const el = () => ctx.alive() && $('#vacc');
   if (d.err || !same(acc, d.account)) return el() && (el().innerHTML = `<div class="panel empty">${d.err ? esc(d.err) : `Shows for the account signed in to the Riot Client (${esc(d.account)}). Sign in to ${esc(acc)} there to see it.`}</div>`);
-  const a = await (accLast && Date.now() - accLast.t < 6e4 && same(accLast.d.account, acc) ? Promise.resolve(accLast.d) : api('/valaccount', S.valRegion).then(x => ((accLast = { t: Date.now(), d: x }), x))).catch(e => ({ err: e.message }));
+  const a = await (accLast && Date.now() - accLast.t < 6e4 && same(accLast.d.account, acc) ? Promise.resolve(accLast.d) : riotAsk('valaccount').then(x => ((accLast = { t: Date.now(), d: x }), x))).catch(e => ({ err: e.message }));
   if (!el()) return;
   if (a.err) return (el().innerHTML = `<div class="panel empty">${esc(a.err)}</div>`);
   if (sub === 'loadout') {
@@ -1994,16 +1988,28 @@ async function valAccView(ctx, sub, acc, d, m) {
   el().innerHTML = html;
 }
 let shopLast; // last store answer for 10 min (Refresh clears it): tab switches and wishlist stars don't re-ask Riot
+// Web version: no Riot Client, so the shop asks Riot from this browser (riot.js) after you sign in on Riot's page.
+const riotAsk = what => isApp ? api('/' + what, S.valRegion) : import('./riot.js').then(r => r[what](S.valRegion));
+const riotSignIn = (R, err) => `${err ? `<b style="color:var(--txt)">${esc(err)}</b>` : ''}<ol style="margin:12px 0 0;padding-left:18px;display:grid;gap:12px">
+  <li>Region: <select class="in" id="rsReg" aria-label="Region">${Object.entries({ eu: 'Europe', na: 'North America', ap: 'Asia Pacific', kr: 'Korea', latam: 'LATAM', br: 'Brazil' }).map(([v, t]) => `<option value="${v}" ${S.valRegion === v ? 'selected' : ''}>${t}</option>`).join('')}</select></li>
+  <li><a class="btn pri" href="${esc(R.LOGIN)}" target="_blank" rel="noopener">Sign in with Riot</a></li>
+  <li>You land on an empty playvalorant.com page. Copy its whole address, then come back here.</li>
+  <li><button class="btn pri" data-act="rs-paste">Paste address</button> <input class="in" id="rsUrl" placeholder="or paste it here" aria-label="Address from Riot" autocomplete="off" spellcheck="false" style="width:150px"></li></ol>
+  <p style="margin:10px 0 0">That address works as your login for 1 hour. Never send it to anyone. This site keeps it only in this tab, never your password, and forgets it when you close the tab.</p>`;
+const riotPaste = text => import('./riot.js').then(R => { R.signIn(text); shopLast = accLast = null; route(true, true); }).catch(e => toast(e.message, { bad: true }));
+document.addEventListener('input', e => { if (e.target.id === 'rsUrl' && e.target.value.includes('access_token')) riotPaste(e.target.value); });
+document.addEventListener('change', e => { if (e.target.id === 'rsReg') { S.valRegion = e.target.value; saveS(); } });
 async function shopPage(ctx, pick, sub = '') {
   head('Valorant shop', [['Library'], ['Valorant shop']], 'var(--valorant)');
-  if (!isApp && !site()) return (view().innerHTML = '<div class="panel empty">Connect this website in the All Tracker PC app (Settings, Phone &amp; Discord, Phone website), then open the link it shows on this phone.</div>');
+  const R = isApp ? null : await import('./riot.js');
   const fresh = shopLast && Date.now() - shopLast.t < 6e5;
   // Skeleton cards on first load; a refresh keeps the shop on screen until the new one is in.
   if (!fresh && !$('#view .shop-top')) view().innerHTML = `<div class="skel" style="width:40%;height:30px;margin-bottom:22px"></div><div class="shop">${'<div class="skel" style="height:206px;border-radius:var(--r)"></div>'.repeat(4)}</div>`;
-  const [d, m, , rates] = await Promise.all([(fresh ? Promise.resolve(shopLast.d) : api('/valshop', S.valRegion).then(d => ((shopLast = { t: Date.now(), d }), d))).catch(e => ({ err: e.message })), skinMap(), riotLoad(), fx()]);
+  const [d, m, , rates] = await Promise.all([(fresh ? Promise.resolve(shopLast.d) : riotAsk('valshop').then(d => ((shopLast = { t: Date.now(), d }), d))).catch(e => ({ err: e.message })), skinMap(), riotLoad(), fx()]);
   if (!ctx.alive()) return;
   if (!d.err) keepExtra(d);
   // Accounts: tracked ones plus any with a saved shop. Only the one signed in to the Riot Client has a live shop.
+  if (!isApp && validId(d.account) && !S.valName) { S.valName = d.account; S.valAccs = valAccs(); saveS(); } // stats follow the account you signed in to
   if (!d.err) saveShop(d); // links the signed-in account's PUUID first, which renames it here if its Riot ID changed
   const saved = Object.keys(localStorage).filter(k => k.startsWith('atShop:')).map(k => k.slice(7)).filter(validId);
   const accs = [...new Map([...valAccs(), d.account].filter(Boolean).map(n => [n.toLowerCase(), n])).values()];
@@ -2019,7 +2025,7 @@ async function shopPage(ctx, pick, sub = '') {
   const acc = pick || d.account || S.valName || '', live = !d.err && acc.toLowerCase() === (d.account || '').toLowerCase();
   const cfg = vpCfg(acc), t0 = shopLast?.t || Date.now(); vpFmt = moneyFmt(cfg, rates);
   const sym = CUR[cfg.cur] || cfg.cur + ' ';
-  const priceBtn = `<button class="ib" data-act="shop-reload" title="Reload from Riot (loaded ${ago(t0)})" aria-label="Reload shop">${icon('refresh')}</button>${isApp ? `<button class="btn" popovertarget="riotPop" title="Switch the account signed in to the Riot Client">${icon('person')} Switch account</button>` : ''}<button class="btn" data-act="vp-price" data-acc="${esc(acc)}" title="Real-money price of VP for this account">${sym}${cfg.price} / ${cfg.vp.toLocaleString()} VP</button>`;
+  const priceBtn = `<button class="ib" data-act="shop-reload" title="Reload from Riot (loaded ${ago(t0)})" aria-label="Reload shop">${icon('refresh')}</button>${isApp ? `<button class="btn" popovertarget="riotPop" title="Switch the account signed in to the Riot Client">${icon('person')} Switch account</button>` : R.signedIn() ? '<button class="btn" data-act="rs-out">Sign out</button>' : ''}<button class="btn" data-act="vp-price" data-acc="${esc(acc)}" title="Real-money price of VP for this account">${sym}${cfg.price} / ${cfg.vp.toLocaleString()} VP</button>`;
   const priceForm = `<div class="panel pad vpform" id="vpForm" hidden><div class="row-flex">
       <span class="label">Pack price for ${esc(acc)}</span><select class="in" id="vpCur">${Object.keys(CUR).map(c => `<option ${c === cfg.cur ? 'selected' : ''}>${c}</option>`).join('')}</select>
       <input class="in mono" id="vpP" type="number" step="0.01" min="0.01" value="${cfg.price}" style="width:110px"><span class="dim">for</span><input class="in mono" id="vpN" type="number" step="1" min="1" value="${cfg.vp}" style="width:100px"><span class="dim">VP</span>
@@ -2033,9 +2039,9 @@ async function shopPage(ctx, pick, sub = '') {
   if (sub) return (view().innerHTML = `${mergeTip}<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}` + { collection: collectionView, prices: priceView, stats: statsView }[sub](acc, m));
   if (!live) {
     const hist = shopHist(acc), last = hist[0];
-    const why = d.err ? esc(d.err) : `Live shop shows for the account signed in to ${isApp ? 'the Riot Client' : 'this website'} (${esc(d.account)}). Sign in to ${esc(acc)} there to check it now.`
+    const why = !isApp && d.err ? riotSignIn(R, d.err) : d.err ? esc(d.err) : `Live shop shows for the account signed in to ${isApp ? 'the Riot Client' : 'Riot here'} (${esc(d.account)}). Sign in to ${esc(acc)} there to check it now.`
       + (riotSaved.some(n => n.toLowerCase() === acc.toLowerCase()) ? ` <button class="btn pri" data-act="riot-switch" data-n="${esc(acc)}">Switch Riot Client to ${esc(acc.split('#')[0])}</button>` : '');
-    return (view().innerHTML = `${mergeTip}<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}<div class="panel pad hint" style="margin-bottom:12px">${why} <button class="btn" data-act="shop-reload">Try again</button></div>` + (last ? `
+    return (view().innerHTML = `${mergeTip}<div class="shop-top">${tabs}<div class="wallet">${priceBtn}</div></div>${priceForm}${views}<div class="panel pad hint" style="margin-bottom:12px">${why}${isApp || R.signedIn() ? ' <button class="btn" data-act="shop-reload">Try again</button>' : ''}</div>` + (last ? `
       <div class="sec" style="margin-top:0"><span class="label">Last saved · ${esc(acc)}</span><span class="dim">${date(last.t)}</span></div>
       <div class="shop">${last.s.map((id, i) => skinCard(m, id, last.p?.[i])).join('')}</div>${nightHtml(acc, m)}${wishPanel(m, hist)}${histTable(m, hist)}` : `${acc ? `<div class="panel empty">No saved shop for ${esc(acc)} yet.</div>` : ''}${nightHtml(acc, m)}${wishPanel(m, hist)}`));
   }
@@ -2140,7 +2146,7 @@ function settingsPage(ctx) {
       <label class="field"><span>Riot ID</span>${inp('valName', isApp ? 'found when the Riot Client is open' : 'name#tag')}</label>
       <div class="field"><span>Accounts</span><div class="row-flex">${valAccs().map(n => `<button class="btn${n === S.valName ? ' pri' : ''}" data-act="valacc-del" data-n="${esc(n)}" title="Stop tracking ${esc(n)}">${esc(n)} ×</button>`).join('') || '<span class="hint">Accounts you sign in to in the Riot Client are added automatically.</span>'}</div></div>
       <div class="field"><span>Add alt</span><div class="row-flex"><input class="in grow" id="valAdd" placeholder="name#tag" autocomplete="off" spellcheck="false"><button class="btn" data-act="valacc-add">Add</button></div></div>
-      <div class="field"><span>Shop without Riot Client</span><div class="row-flex" id="rwState">${isApp ? '<span class="hint">…</span>' : '<span class="hint">PC app only.</span>'}</div></div>
+      <div class="field"><span>Shop without Riot Client</span><div class="row-flex" id="rwState">${isApp ? '<span class="hint">…</span>' : '<a class="btn" href="#/shop">Open the shop to sign in</a>'}</div></div>
       <label class="field"><span>Region</span>${sel('valRegion', { eu: 'Europe', na: 'North America', ap: 'Asia Pacific', kr: 'Korea', latam: 'LATAM', br: 'Brazil' })}</label>
       ${keyField('valorant', 'ownHen', 'henrikKey', 'HenrikDev API key', 'HDEV-…')}
       <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="test" data-g="valorant">Test connection</button><span id="t-valorant"></span></div></div></div></div>
@@ -2180,10 +2186,6 @@ function settingsPage(ctx) {
       <div id="upd" class="upd"></div></div></div>
     <div class="set" data-cat="share"><div><h3>Phone live view</h3><p>Shows the Live card on your phone, for when you have no second monitor. The phone must be on the same Wi-Fi. Windows may ask to allow All Tracker on private networks: allow it.</p></div><div class="fields">
       ${phoneFields()}${S.phone && isApp ? `<div class="row-flex"><a class="btn" href="#/tools/phone">${icon('sliders')} Customize phone look</a></div>` : ''}</div></div>
-    <div class="set" data-cat="share"><div><h3>Phone website</h3><p>Your Valorant shop and all stats on your phone anywhere, with this PC off. Runs on your own free Cloudflare account: setup steps are in GUIDE.md on GitHub.</p></div><div class="fields">
-      <label class="field"><span>Website address</span><input class="in" id="siteUrl" placeholder="https://all-tracker.yourname.workers.dev" autocomplete="off" spellcheck="false" value="${esc(S.site?.url || '')}"></label>
-      <div class="field"><span></span><div class="row-flex"><button class="btn" data-act="site-on">${S.site?.on ? 'Sign in again' : 'Connect…'}</button>${S.site?.on ? '<button class="btn" data-act="site-off">Disconnect</button>' : ''}</div></div>
-      <div id="siteQr"></div></div></div>
     <div class="set" data-cat="share"><div><h3>Discord status</h3><p>Shows the game, map, score and your rank on your Discord profile while you play.</p></div><div class="fields">
       <label class="field"><span>Show on Discord</span><input type="checkbox" class="switch" data-k="discord" ${S.discord ? 'checked' : ''}></label>
       <label class="field"><span>Application ID</span>${inp('discordId', '123456789012345678')}</label>
@@ -2203,7 +2205,7 @@ function settingsPage(ctx) {
     if (k === 'valName' && e.type === 'change') { S.valAccs = valAccs(); saveS(); return route(true); } // finished typing: keep it in the account list
     saveS();
   };
-  if (isApp) { if (APP.version) $('#ver').textContent = 'v' + APP.version; updPaint(); phoneSync(); riotWebPaint(); siteQr(); }
+  if (isApp) { if (APP.version) $('#ver').textContent = 'v' + APP.version; updPaint(); phoneSync(); riotWebPaint(); }
 }
 // Shop without the Riot Client: off until you sign in to Riot once (valorant.rs keeps the sign-in encrypted for your Windows account).
 const RW_WARN = 'Sign in to Riot so the shop works without the Riot Client?\n\n' +
@@ -2220,28 +2222,6 @@ async function riotWebPaint() {
     : `<button class="btn" data-act="riot-web-in">Sign in with Riot…</button><span class="hint">Off. Shows the shop with the Riot Client closed.</span>`;
 }
 window.riotWeb = err => { toast(err || 'Signed in to Riot: the shop now works with the Riot Client closed', err ? { bad: true } : {}); riotWebPaint(); };
-// Phone website (site/worker.js): sends a separate Riot sign-in and the stats settings to your own server.
-const SITE_WARN = 'Connect your phone website?\n\n' +
-  '• You sign in on Riot\'s own page. All Tracker never sees the password.\n' +
-  '• The Riot sign-in cookie is stored on your Cloudflare account, encrypted. The key is only in this PC app and in the phone link, but that server uses it for every shop check: anyone who controls your Cloudflare account could change the code and get into your Riot account.\n' +
-  '• Anyone with the phone link sees your shop and your stats API keys. Do not share it.\n' +
-  '• Riot does not support this and may block it.\n\n' +
-  'To cancel: press Disconnect here, and change your Riot password if you think the cookie leaked.';
-const siteS = () => ({ ...Object.fromEntries(['cs2Id', 'valName', 'valAccs', 'valIds', 'valRegion', 'dlId', 'vpPrice', 'accent', 'accentHex', 'theme'].filter(k => S[k] != null).map(k => [k, S[k]])), leetifyKey: key('cs2'), henrikKey: key('valorant'), ownLeet: true, ownHen: true });
-async function siteQr() {
-  if (!S.site?.on || !$('#siteQr')) return;
-  const qr = await api('/site', { ...S.site, qr: true }).catch(() => '');
-  if ($('#siteQr')) $('#siteQr').innerHTML = `<div class="phone-box"><div class="phone-qr">${qr}</div><div class="phone-i"><ol><li>Scan the code with the phone camera</li><li>Add that first page to your home screen</li></ol>
-    <div class="row-flex"><button class="btn" data-act="site-copy">${icon('share')} Copy link</button></div><span class="hint">Keep the link private: it opens your shop.</span></div></div>`;
-}
-async function siteOn() {
-  let url; try { url = new URL($('#siteUrl').value.trim()).origin; } catch { return toast('Paste the website address first', { bad: true }); }
-  if (!confirm(SITE_WARN)) return;
-  // Same address keeps its key, so the phone link still works after signing in again.
-  S.site = S.site?.url === url ? S.site : { url, key: [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('') }; saveS();
-  await api('/site', { url, key: S.site.key, s: siteS() }).then(() => window.ipc?.postMessage('riotlogin'), e => toast(e.message, { bad: true }));
-}
-window.siteDone = err => { if (err) return toast(err, { bad: true }); S.site.on = true; saveS(); toast('Phone website connected'); route(true); };
 // Phone live view: renders the Live card (ranks filled in) off-screen and hands it to the app's network page (phone.rs).
 let phoneLast = null, phoneUrl = '', phoneLob = {}, phoneQr = '', phoneSeen = null;
 // Switch + QR card, shared by Settings and Tools. The switch's data-k="phone" is handled where it's shown.
@@ -2888,7 +2868,7 @@ const NAV = [['', [['Overview', '#/', '', 'grid', 'var(--blue)']]], ['Games', [[
 const flatNav = NAV.flatMap(s => s[1]);
 let navKey = '';
 function nav() {
-  const h = siteLink() ? '#/' : location.hash || '#/', k = [h, liveGame(), Object.keys(live), S.hideNav].join('|');
+  const h = location.hash || '#/', k = [h, liveGame(), Object.keys(live), S.hideNav].join('|');
   if (k === navKey) return; // setLive calls this on every game update: rebuilding would flicker the hovered item
   navKey = k;
   let n = 0;
@@ -2911,7 +2891,7 @@ const ROUTES = [
 let routeH = '';
 function route(keepScroll, quiet) {
   tok++;
-  const h = siteLink() ? '/' : location.hash.slice(1) || '/', ctx = ctxNow();
+  const h = location.hash.slice(1) || '/', ctx = ctxNow();
   quiet ||= h.startsWith('/shop') && routeH.startsWith('/shop'); // shop tabs and accounts swap in place: no whole-page slide-in
   routeH = h;
   view().oninput = view().onchange = null;
@@ -2924,7 +2904,7 @@ function route(keepScroll, quiet) {
   if (!quiet && S.motion && !matchMedia('(prefers-reduced-motion:reduce)').matches) view().animate([{ opacity: 0, transform: 'translateY(8px) scale(.995)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.32,.72,0,1)' });
   r[1](ctx, ...h.match(r[0]).slice(1));
 }
-window.addEventListener('hashchange', () => siteLink() && siteLink() !== site() ? location.reload() : route());
+window.addEventListener('hashchange', () => route());
 
 // ---------- command palette
 let palItems = [], palSel = 0;
@@ -2988,9 +2968,8 @@ document.addEventListener('click', async e => {
       case 'valacc-new': return addValAcc(prompt('Add a Valorant alt account (name#tag)'));
       case 'valacc-add': return addValAcc($('#valAdd').value);
       case 'riot-web-in': if (confirm(RW_WARN)) window.ipc?.postMessage('riotlogin'); return;
-      case 'site-on': return siteOn();
-      case 'site-off': return api('/site/remove', S.site).then(() => { delete S.site.on; saveS(); toast('Disconnected: the sign-in is deleted from the website'); route(true); }, e => toast(e.message, { bad: true }));
-      case 'site-copy': return navigator.clipboard.writeText(`${S.site.url}/#k=${S.site.key}`).then(() => toast('Link copied: keep it private'));
+      case 'rs-paste': return navigator.clipboard.readText().then(riotPaste, () => $('#rsUrl').focus()); // no clipboard access: paste by hand
+      case 'rs-out': return import('./riot.js').then(R => { R.signOut(); shopLast = accLast = null; route(true, true); });
       case 'riot-web-out': return api('/riot/weblogout').then(() => toast('Signed out: the saved Riot sign-in is deleted'), e => toast(e.message, { bad: true })).then(riotWebPaint);
       case 'val-merge': if (confirm(`Merge ${b.dataset.from} into ${b.dataset.to}? Its saved shops, matches and settings move over.`)) { valRename(b.dataset.from, b.dataset.to); route(true); } return;
       case 'retry': return refreshAll(false);
@@ -3114,7 +3093,6 @@ $('#editBtn').innerHTML = icon('sliders');
 $('#sideFoot').textContent = isApp ? '' : 'web version';
 if (isApp && APP.version && !$('#sideFoot').innerHTML.includes('update')) $('#sideFoot').textContent = 'v' + APP.version; // fetched once at start
 if (!location.hash && S.home !== '#/') go(S.home); else route();
-if (siteErr) toast(siteErr, { bad: true, ms: 15000 });
 startLoop();
 // Startup splash: leave once the first page is up, at least long enough to finish its intro.
 const warm = Object.keys(localStorage).some(k => k.startsWith('c:prof:')); // returning user: the first page paints from cache at once

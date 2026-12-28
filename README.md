@@ -15,7 +15,7 @@ Restart CS2 once after the first start, so live tracking works.
 - **Stats**: matches, performance charts, maps, agents and heroes, all-time records
 - **Live**: score and map while you play, and the full lobby with ranks in Valorant
 - **Players**: look up teammates and enemies, compare with yourself, follow friends
-- **Phone**: Valorant shop and stats on your phone, with the PC off: [setup](GUIDE.md#phone-website)
+- **Phone**: Valorant shop and stats in your phone's browser, no PC needed: [setup](GUIDE.md#phone-website)
 - **Goals**: set a target and get a notification when you reach it
 - **Replays**: download, sort and launch Deadlock replays
 - **Tools**: crosshair studio with pro crosshairs, sensitivity converter

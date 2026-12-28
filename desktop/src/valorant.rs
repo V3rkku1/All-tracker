@@ -230,50 +230,6 @@ pub fn web_save(jar: &str) -> Result<(), &'static str> {
     std::fs::write(f, dpapi(jar.as_bytes(), true).ok_or("Windows could not encrypt the sign-in")?).map_err(|_| "Could not save the sign-in")
 }
 
-/// Phone website (site/worker.js): {url, key, s} waiting for the Riot sign-in that follows. Its own sign-in, so the PC's saved one is untouched.
-pub static SITE: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(None);
-
-/// Body {url, key, s}: `del` disconnects the website now, else the next Riot sign-in goes to it. Returns the phone link's QR code.
-pub fn site(body: &str, del: bool) -> Result<String, String> {
-    let v: Value = serde_json::from_str(body).map_err(|_| "bad request")?;
-    let (url, key) = site_target(&v).ok_or("Use the website's address, like https://all-tracker.yourname.workers.dev")?;
-    if del { return crate::http().delete(format!("{url}/api/site")).header("X-AT-Key", key).call().map(|_| String::new()).map_err(site_err); }
-    let qr = crate::phone::qr_svg(&format!("{url}/#k={key}"));
-    if v["qr"] != true { *SITE.lock().unwrap_or_else(|e| e.into_inner()) = Some(v); }
-    Ok(qr)
-}
-
-/// Only an https origin gets the sign-in: no path, user info or query in the address.
-fn site_target(v: &Value) -> Option<(&str, &str)> {
-    let (url, key) = (v["url"].as_str()?, v["key"].as_str()?);
-    let host = url.strip_prefix("https://")?;
-    (host.contains('.') && host.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:".contains(&b)) && key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit())).then_some((url, key))
-}
-
-fn site_err(e: ureq::Error) -> String {
-    match e {
-        ureq::Error::StatusCode(403) => "This website is connected with another key: delete the \"me\" entry in its KV store on Cloudflare, then connect again".into(),
-        ureq::Error::StatusCode(404 | 405) => "No All Tracker website at that address, or it is not connected".into(),
-        ureq::Error::StatusCode(c) => format!("The website answered HTTP {c}"),
-        _ => "The website did not answer: check the address".into(),
-    }
-}
-
-/// Sends the finished Riot sign-in and the phone's settings to the website.
-pub fn site_send(v: &Value, jar: &str) -> Result<(), String> {
-    if !jar.split("; ").any(|c| c.starts_with("ssid=")) { return Err("Riot sign-in did not finish".into()); }
-    let (url, key) = site_target(v).ok_or("bad address")?;
-    crate::http().put(format!("{url}/api/site")).header("X-AT-Key", key).send_json(json!({ "jar": jar, "s": v["s"] })).map(drop).map_err(site_err)
-}
-
-#[test]
-fn site_addresses() {
-    let ok = |u: &str| site_target(&json!({ "url": u, "key": "a".repeat(64) })).is_some();
-    assert!(ok("https://all-tracker.me.workers.dev"));
-    for bad in ["http://a.workers.dev", "https://a.dev/x", "https://a.dev@evil.com", "https://a.dev?x", "https://localhost", ""] { assert!(!ok(bad), "{bad}"); }
-    assert!(site_target(&json!({ "url": "https://a.dev", "key": "short" })).is_none());
-}
-
 /// Cookie jar with cookies from `set-cookie` headers replacing ones of the same name (Riot rotates ssid).
 fn merge_cookies(jar: &str, set: &[&str]) -> String {
     let mut all: Vec<(String, String)> = jar.split("; ").filter_map(|c| c.split_once('=')).map(|(k, v)| (k.into(), v.into())).collect();

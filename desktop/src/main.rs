@@ -170,8 +170,6 @@ fn api(path: &str, body: &str) -> Resp {
         "/api/riot/switch" => done(system::riot_switch(body).map_err(String::from)),
         "/api/riot/web" => json(serde_json::json!({ "signed": valorant::web_signed_in() })),
         "/api/riot/weblogout" => done(valorant::web_logout().map_err(String::from)),
-        "/api/site" => valorant::site(body, false).map_or_else(|e| text(e, 400), |qr| text(qr, 200)),
-        "/api/site/remove" => done(valorant::site(body, true).map(drop)),
         "/api/riot/rename" => done(system::riot_rename(body).map_err(String::from)),
         "/api/riot/forget" => done(system::riot_forget(body).map_err(String::from)),
         "/api/phone" => phone::set(body).map_or_else(|e| text(e, 400), json),
@@ -391,19 +389,11 @@ fn main() {
                 let jar = login.as_ref().and_then(|l| l.cookies_for_url("https://auth.riotgames.com/").ok()).unwrap_or_default()
                     .iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; ");
                 login = None;
-                // Signed in for the phone website: that sign-in goes there, not into this PC's saved one.
-                if let Some(v) = valorant::SITE.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                    let _ = webview.evaluate_script("window.siteBar&&siteBar(null)");
-                    let p = lp.clone();
-                    std::thread::spawn(move || drop(p.send_event(format!("window.siteDone&&siteDone({})", serde_json::json!(valorant::site_send(&v, &jar).err())))));
-                    return;
-                }
                 let r = valorant::web_save(&jar);
                 let _ = webview.evaluate_script(&format!("window.siteBar&&siteBar(null);window.riotWeb&&riotWeb({})", serde_json::json!(r.err())));
             }
             Event::UserEvent(e) if e == CLOSE => {
                 login = None;
-                valorant::SITE.lock().unwrap_or_else(|e| e.into_inner()).take(); // cancelled: a later sign-in must not go to the website
                 if let Some(s) = &site {
                     let _ = s.set_visible(false);
                     let _ = s.load_url("about:blank"); // stops video/audio on the hidden page

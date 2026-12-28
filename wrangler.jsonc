@@ -1,8 +1,8 @@
 {
-  // Phone website: serves web/ and answers /api/* from site/worker.js. Cloudflare creates the KV store on the first deploy.
+  // Website: serves web/ and passes one Riot call through (site/worker.js). No database, no logs.
   "name": "all-tracker",
   "main": "site/worker.js",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "web" },
-  "kv_namespaces": [{ "binding": "KV" }]
+  "observability": { "enabled": false }
 }

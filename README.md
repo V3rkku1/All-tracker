@@ -26,6 +26,7 @@ Stats tracker for CS2, Valorant and Deadlock. Windows desktop app (Rust) with an
 - Share: copy a stat card image (rank, key stats, form) for Discord.
 - Live tracking: CS2 via Game State Integration, Valorant via the Riot Client local API (map, score, and a live lobby: your team in agent select, all 10 players in game with agent, level, current and peak rank; streamer-mode names stay hidden), Deadlock via the active-matches API.
 - Phone view (off by default): scan a QR code to open a page on your home Wi-Fi with the live card, your Valorant shop and night market, stats, last match and music controls. The PC must be on.
+- Phone website (optional): the Valorant shop and all stats anywhere, with the PC off. Runs on your own free Cloudflare account, see [Phone website](#phone-website).
 - Replay manager: download Deadlock replays by match ID or any `replay*.valve.net` link (CS2 share links from Leetify/Steam), list, launch, copy the `playdemo` console command, rename, delete, star, auto-delete old replays.
 - Tools: crosshair studio (CS2 `CS…` and legacy `CSGO-…` codes, Valorant `0;P;…` codes, live preview, saved library, pro crosshairs with source and date) and a sensitivity converter (cm/360, eDPI).
 - Customisable layout: reorder (drag or arrows) and hide sections, hide stat tiles, per page. Accent colour, compact density, square corners, icon-only sidebar.
@@ -38,6 +39,19 @@ Stats tracker for CS2, Valorant and Deadlock. Windows desktop app (Rust) with an
 
 Download `AllTracker-x.y.z-setup.exe` from Releases. Per-user install, no admin. The app checks for updates and installs them silently.
 On first start it finds every CS2 install through Steam and writes `gamestate_integration_alltracker.cfg`. Restart CS2 once.
+
+## Phone website
+
+`site/worker.js` is a small Cloudflare Worker that serves `web/` and answers the shop. One deployment is for one person.
+
+1. Fork this repo (skip if it is yours). On [dash.cloudflare.com](https://dash.cloudflare.com) open Workers & Pages, Create application, GitHub, and pick the repo. Keep the name `all-tracker`, then Save and Deploy. Cloudflare creates the storage itself.
+2. Copy the address it shows, like `https://all-tracker.yourname.workers.dev`.
+3. In the PC app open Settings, Phone & Discord, Phone website. Paste the address, press Connect and sign in to Riot.
+4. Scan the QR code with your phone and add that first page to your home screen.
+
+What is stored: Riot's sign-in cookie and your stats settings, encrypted with a key that only the PC app and the phone link hold. The server uses that key while it checks the shop, so whoever controls the Cloudflare account could change the code and take the cookie. Anyone with the phone link sees your shop and stats API keys. Riot does not support this and may block it. When the sign-in expires, press Sign in again in the PC app; the phone link stays the same.
+
+Test: `node site/worker.test.mjs`.
 
 ## Build
 

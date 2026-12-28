@@ -1,0 +1,8 @@
+{
+  // Phone website: serves web/ and answers /api/* from site/worker.js. Cloudflare creates the KV store on the first deploy.
+  "name": "all-tracker",
+  "main": "site/worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "web" },
+  "kv_namespaces": [{ "binding": "KV" }]
+}

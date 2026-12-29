@@ -40,6 +40,6 @@ export async function connect({ k, url, role, on, data }) {
   const raw = m => ws.readyState === 1 && (ws.send(m), true);
   return {
     send: async (type, obj, ver = Date.now()) => { const f = await pack(aes, type, ver, obj); if (f.length > MAX) throw new Error('Too much saved data to send to the website'); return raw(f); },
-    ask: () => raw('get'), wipe: () => raw('wipe'), close: () => { dead = true; clearTimeout(t); clearInterval(ping); ws.close(); },
+    raw, ask: () => raw('get'), wipe: () => raw('wipe'), close: () => { dead = true; clearTimeout(t); clearInterval(ping); ws.close(); },
   };
 }

@@ -11,7 +11,7 @@ Stats tracker for CS2, Valorant and Deadlock. Windows desktop app (Rust) with an
 ## Features
 
 - Game pages split into tabs (Overview with your last 5 matches, Matches, Stats, All-time).
-- Overview dashboard and session tracker (resets at a chosen hour), with a tilt warning after 3 losses in a row and a hot-streak note after 3 wins. "This week" recap per game (matches, win rate, K/D vs the week before). Welcome screen on first start.
+- Overview dashboard and session tracker (resets at a chosen hour), with a tilt warning after 3 losses in a row and a hot-streak note after 3 wins. "This week" recap per game, with a picture to share (matches, win rate, K/D vs the week before). Welcome screen on first start.
 - Performance chart (metric tabs, hover), skills panel (Leetify rings + 14 skill gauges, Valorant hit zones, Deadlock farming), streaks.
 - Valorant round stats from every round: KAST, first bloods/deaths, clutches, multi-kills, plants/defuses, win rate by buy (pistol, eco, half, full); round-by-round timeline on each match. Match scoreboard shows agent icon, level, premade party, current and peak rank with rank icons, KAST and first kills for every player.
 - Deadlock match deep dive: souls-over-time graph for all 12 players, damage and healing, your item build with buy/sell times; usual build per hero on your profile.
@@ -58,9 +58,10 @@ Connect the PC app (optional): in the app open Settings, Website on your phone, 
 
 - Added the site to an iPhone home screen? It keeps its own data: open it there, go to Settings, PC app, Paste PC link.
 - The PC app must be running (the tray is enough). With the PC off, the phone shows the last data it got.
+- Wishlist alerts: on the phone open Settings, Phone & Discord, and press Alert me about wishlist skins. You get a notification when a skin from the wishlist in your PC app is in your shop or night market. The PC app must be running after the shop changes (midnight UTC). iPhone: works only when the site is opened from the Home Screen.
 - It goes one way. Changes on the phone don't go back to the PC.
 - Everything is encrypted on the PC. The key is only in the app and in the link, so Cloudflare can't read the data. The link is a password: anyone who has it sees your data and API keys. Your Riot login is never sent. New link cuts off the old one.
-- The live match is sent only while a phone has the site open. The stored copy is deleted when you disconnect, or 30 days after the last change once the PC app stops connecting.
+- The live match is sent only while a phone has the site open. Alerts carry no content: Google, Apple or Mozilla deliver them and see only that one was sent. The stored copy is deleted when you disconnect, or 30 days after the last change once the PC app stops connecting.
 
 `site/worker.js` passes on one Riot call that browsers may not make themselves, and moves the encrypted data (a Durable Object, included in Cloudflare's free plan). Tests: `node site/riot.test.mjs`, `node site/sync.test.mjs`.
 

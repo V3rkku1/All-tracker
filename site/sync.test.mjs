@@ -29,6 +29,23 @@ const l = (await pack(a.aes, LIVE, 1, {})).buffer; await r.webSocketMessage(pc, 
 assert.equal(ph.got.at(-1), l); assert.equal(store.get('snap'), f.buffer); // live passes through, never stored
 await r.webSocketMessage(pc, new ArrayBuffer(2e6)); assert.equal(store.get('snap'), f.buffer); // too big
 await r.alarm(); assert.equal(store.size, 2); // PC still connected: kept
+// Alerts: only real push services, signed so that the push service accepts it, gone addresses are dropped.
+const fcm = 'https://fcm.googleapis.com/fcm/send/abc', apple = 'https://web.push.apple.com/Qx';
+await r.webSocketMessage(ph, 'sub:' + fcm); assert.equal(store.get('subs'), undefined); // no key yet
+await r.vapid('https://x.dev'); const pub = store.get('vapid').pub; await r.vapid('https://y.dev'); assert.equal(store.get('vapid').pub, pub);
+await r.tell(); assert.equal(JSON.parse(ph.got.at(-1)).key, pub);
+for (const u of ['http://fcm.googleapis.com/x', 'https://evil.dev/fcm.googleapis.com/x', 'https://fcm.googleapis.com.evil.dev/x', 'https://push.apple.com@evil.dev/x', 'https://fcm.googleapis.com/a b']) await r.webSocketMessage(ph, 'sub:' + u);
+assert.equal(store.get('subs'), undefined);
+for (const u of [fcm, apple, apple]) await r.webSocketMessage(ph, 'sub:' + u);
+assert.deepEqual(store.get('subs'), [fcm, apple]);
+const calls = [], un = s => Buffer.from(s, 'base64url'), real = globalThis.fetch;
+globalThis.fetch = async (u, o) => { calls.push([u, o]); return new Response(null, { status: u === fcm ? 410 : 201 }); };
+await r.webSocketMessage(ph, 'push'); assert.equal(calls.length, 0); // only the PC sends alerts
+await r.webSocketMessage(pc, 'push'); globalThis.fetch = real;
+assert.equal(calls.length, 2); assert.deepEqual(store.get('subs'), [apple]);
+const [, t, kk] = /^vapid t=([^,]+), k=(.+)$/.exec(calls[1][1].headers.Authorization), [h, c, sig] = t.split('.'), claim = JSON.parse(un(c));
+assert.equal(kk, pub); assert.equal(claim.aud, 'https://web.push.apple.com'); assert.equal(claim.sub, 'https://x.dev'); assert(claim.exp > Date.now() / 1e3 && claim.exp < Date.now() / 1e3 + 86400);
+assert(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, await crypto.subtle.importKey('raw', un(pub), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']), un(sig), Buffer.from(`${h}.${c}`)));
 await r.webSocketClose(pc); assert.equal(JSON.parse(ph.got.at(-1)).pc, false);
 await r.webSocketMessage(pc, 'wipe'); assert.equal(store.size, 0); assert.equal(ph.code, 4001);
 console.log('sync ok');

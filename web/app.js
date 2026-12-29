@@ -706,10 +706,10 @@ async function shareCard(src = lastProf) {
   x.fillStyle = '#0b0b0d'; x.fillRect(0, 0, W, H);
   let gr = x.createRadialGradient(0, 0, 0, 0, 0, 900); gr.addColorStop(0, col + '66'); gr.addColorStop(1, col + '00'); x.fillStyle = gr; x.fillRect(0, 0, W, H);
   gr = x.createRadialGradient(W, H, 0, W, H, 700); gr.addColorStop(0, col + '26'); gr.addColorStop(1, col + '00'); x.fillStyle = gr; x.fillRect(0, 0, W, H);
-  x.fillStyle = col; x.font = F(700, 26); x.fillText(GAMES[g].name.toUpperCase(), 64, 92);
+  x.fillStyle = col; x.font = F(700, 26); x.fillText((src.label ?? GAMES[g].name).toUpperCase(), 64, 92);
   x.fillStyle = '#fff'; x.font = F(700, 68); x.fillText(d.name.slice(0, 26), 64, 170);
   x.fillStyle = 'rgba(235,235,245,.6)'; x.font = F(500, 28); x.fillText(String(d.rankSub || '').slice(0, 60), 64, 214);
-  const hid = S.hideTiles[g] || [], tiles = d.tiles.filter(t => !hid.includes(t[0])).slice(0, 4), tw = (W - 128 - 3 * 20) / 4;
+  const hid = src.label ? [] : S.hideTiles[g] || [], tiles = d.tiles.filter(t => !hid.includes(t[0])).slice(0, 4), tw = (W - 128 - 3 * 20) / 4;
   tiles.forEach(([k, v, u, sub], i) => {
     const tx = 64 + i * (tw + 20); x.fillStyle = 'rgba(255,255,255,.07)'; x.beginPath(); x.roundRect(tx, 262, tw, 170, 22); x.fill();
     x.fillStyle = col; x.font = F(600, 22); x.fillText(k, tx + 24, 302);
@@ -724,6 +724,8 @@ async function shareCard(src = lastProf) {
   x.fillStyle = 'rgba(235,235,245,.45)'; x.font = F(500, 22); x.textAlign = 'right'; x.fillText(`All Tracker · ${new Date().toLocaleDateString()}`, W - 64, H - 46); x.textAlign = 'left';
   if (ms.length) x.fillText('Form · last ' + ms.length, 64, 470);
   const blob = await new Promise(r => c.toBlob(r, 'image/png')), save = () => Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${d.name.replace(/[^\w#-]+/g, '_')}-${g}.png` }).click();
+  const files = [new File([blob], `all-tracker-${g}.png`, { type: 'image/png' })]; // phones: the share sheet (WhatsApp, Discord, Photos…)
+  if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files })) return navigator.share({ files }).catch(e => { if (e.name !== 'AbortError') save(); });
   // Clipboard writes can stall without focus; fall back to a file after 8 s.
   try { await Promise.race([navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]), sleep(8000).then(() => { throw new Error('timeout'); })]); toast('Stat card copied. Paste it in Discord.', { action: { label: 'Save image', fn: save } }); }
   catch { save(); toast('Stat card saved as an image'); }
@@ -1016,7 +1018,15 @@ function weekRecap() {
     const best = wm.filter(m => m.res === 'W').sort((x, y) => (y.k - y.d) - (x.k - x.d))[0], pt = playWeek(g, now);
     return a || b ? `<tr class="click" data-href="#/${g}"><td><span class="tag gtag" style="--c:${GAMES[g].c}">${GAMES[g].name}</span></td><td class="mono r">${pt ? hm(pt) : '—'}</td><td class="mono r">${a?.n ?? 0} <small class="dim">/ ${b?.n ?? 0}</small></td><td class="mono r">${a ? f(a.wr) + '%' : '—'} ${dl(a?.wr, b?.wr, 0, '%')}</td><td class="mono r">${a ? f(a.kd, 2) : '—'} ${dl(a?.kd, b?.kd, 2)}</td><td class="dim hide-s">${best ? `${esc(best.title)} · ${best.k}/${best.d}/${best.a ?? 0}` : ''}</td></tr>` : '';
   }).join('');
-  return rows ? `<div class="sec"><span class="label">This week</span><span class="dim" style="font-size:12px">last 7 days vs the 7 before</span></div><div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Game</th><th class="r">Played</th><th class="r">Matches</th><th class="r">Win rate</th><th class="r">K/D</th><th class="hide-s">Best win</th></tr></thead><tbody>${rows}</tbody></table></div>` : '';
+  return rows ? `<div class="sec"><span class="label">This week</span><span class="dim" style="font-size:12px">last 7 days vs the 7 before</span><button class="btn" data-act="share-week">${icon('share')} Share</button></div><div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Game</th><th class="r">Played</th><th class="r">Matches</th><th class="r">Win rate</th><th class="r">K/D</th><th class="hide-s">Best win</th></tr></thead><tbody>${rows}</tbody></table></div>` : '';
+}
+// The last 7 days as a share picture: all games together, in the colour of the most played one.
+function weekCard() {
+  const now = Date.now(), by = Object.keys(GAMES).filter(ready).map(g => [g, hist(g).filter(m => m.t > now - 7 * 864e5)]).sort((a, b) => b[1].length - a[1].length), ms = by.flatMap(x => x[1]).sort((a, b) => b.t - a.t);
+  if (!ms.length) return toast('No matches in the last 7 days');
+  const [W, L] = wl(ms), rr = ms.filter(m => m.rr != null), n = sum(rr, m => m.rr), D = t => new Date(t).toLocaleDateString('en', { day: 'numeric', month: 'short' }), best = [...ms].sort((a, b) => (b.k - b.d) - (a.k - a.d))[0];
+  return shareCard({ g: by[0][0], label: 'This week', d: { name: 'My week', rankSub: `${D(now - 7 * 864e5)} – ${D(now)} · ${by.filter(x => x[1].length).map(x => GAMES[x[0]].name).join(', ')}`, matches: ms,
+    tiles: [['Matches', ms.length, '', `${W}W ${L}L`], ['Win rate', f(W / Math.max(W + L, 1) * 100), '%', ''], ['K/D', kd(sum(ms, m => m.k), sum(ms, m => m.d)), '', ''], rr.length ? ['RR', (n > 0 ? '+' : '') + n, '', 'Valorant'] : ['Best game', `${best.k}/${best.d}/${best.a ?? 0}`, '', best.title]] } });
 }
 // Play seconds for a game in the 7 days before `end`.
 const playWeek = (g, end) => { const P = playGet(); return [...Array(7)].reduce((a, _, i) => a + (P[playDay(daysBack(end, i))]?.[g] || 0), 0); };
@@ -1383,13 +1393,13 @@ const lbRank = (g, d) => g === 'cs2' ? parseInt(String(d.rank).replace(/\D/g, ''
 function leaderboard() {
   const g = sessionStorage.getItem('atLb') || Object.keys(GAMES).find(x => S.friends.some(f => f.g === x)) || 'cs2', by = sessionStorage.getItem('atLbBy') || 'rank';
   const ppl = [...(myId(g) ? [{ id: myId(g), me: true }] : []), ...S.friends.filter(f => f.g === g)].map(x => { const d = cget(`prof:${g}:${x.id}`)?.data, l = d?.matches.slice(0, 20) || [];
-    return d && { ...x, d, rank: lbRank(g, d), kd: sum(l, m => m.k) / Math.max(sum(l, m => m.d), 1), wr: l.length ? l.filter(m => m.res === 'W').length / l.length * 100 : -1, n: l.length }; }).filter(Boolean).sort((a, b) => b[by] - a[by]);
+    return d && { ...x, d, rank: lbRank(g, d), kd: sum(l, m => m.k) / Math.max(sum(l, m => m.d), 1), wr: l.length ? l.filter(m => m.res === 'W').length / l.length * 100 : -1, n: l.length, rr: sum((d.rr || []).filter(y => y.t > Date.now() - 7 * 864e5), y => y.d || 0) }; }).filter(Boolean).sort((a, b) => b[by] - a[by]);
   if (!S.friends.length) return '';
   const th = (k, t) => `<th class="r"><button class="lb-h${by === k ? ' on' : ''}" data-act="lb-sort" data-k="${k}">${t}${by === k ? ' ▼' : ''}</button></th>`;
   return `<div class="sec"><span class="label">Leaderboard</span><div class="seg">${Object.entries(GAMES).map(([x, v]) => `<button class="${x === g ? 'on' : ''}" data-act="lb-game" data-g="${x}">${v.name}</button>`).join('')}</div></div>
-    ${ppl.length ? `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Player</th>${th('rank', g === 'deadlock' ? 'Badge' : 'Rank')}${th('kd', 'K/D')}${th('wr', 'Win rate')}${th('n', 'Matches')}</tr></thead><tbody>
+    ${ppl.length ? `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>#</th><th>Player</th>${th('rank', g === 'deadlock' ? 'Badge' : 'Rank')}${th('kd', 'K/D')}${th('wr', 'Win rate')}${g === 'valorant' ? th('rr', 'RR · 7 days') : ''}${th('n', 'Matches')}</tr></thead><tbody>
     ${ppl.map((x, i) => `<tr class="click${x.me ? ' me' : ''}" data-href="#/${x.me ? g : `p/${g}/${encodeURIComponent(x.id)}`}"><td class="mono dim">${i + 1}</td><td class="main">${esc(x.d.name)}${x.me ? ' <span class="tag">you</span>' : ''}</td>
-      <td class="r">${g === 'valorant' ? rankImg(x.d.rank) + esc(x.d.rank) : g === 'deadlock' ? esc(x.d.tiles.find(t => t[0] === 'Badge')?.[1] || '—') : esc(x.d.rank)}</td><td class="r mono">${f(x.kd, 2)}</td><td class="r mono">${x.wr < 0 ? '—' : f(x.wr) + '%'}</td><td class="r mono">${x.n}</td></tr>`).join('')}</tbody></table></div>`
+      <td class="r">${g === 'valorant' ? rankImg(x.d.rank) + esc(x.d.rank) : g === 'deadlock' ? esc(x.d.tiles.find(t => t[0] === 'Badge')?.[1] || '—') : esc(x.d.rank)}</td><td class="r mono">${f(x.kd, 2)}</td><td class="r mono">${x.wr < 0 ? '—' : f(x.wr) + '%'}</td>${g === 'valorant' ? `<td class="r mono ${x.rr > 0 ? 'w' : x.rr < 0 ? 'l' : ''}">${x.rr > 0 ? '+' : ''}${x.rr}</td>` : ''}<td class="r mono">${x.n}</td></tr>`).join('')}</tbody></table></div>`
     : `<div class="panel pad hint">No ${GAMES[g].name} friends loaded yet. Star a player on their page to add them.</div>`}`;
 }
 async function lookup(q = $('#pq')?.value.trim(), g = sessionStorage.getItem('atPg') || 'cs2') {
@@ -1872,6 +1882,13 @@ const moneyFmt = (cfg, rates) => v => { if (!v) return ''; const local = v * cfg
   return cfg.cur === 'EUR' ? f(local) : rates[cfg.cur] ? `${f(local)} ≈ €${(local / rates[cfg.cur]).toFixed(2)}` : f(local); };
 const shopHist = acc => JSON.parse(localStorage.getItem('atShop:' + acc.toLowerCase()) || '[]');
 // Saves the shop when its offers differ from the last one kept. Returns the history and today's [skin, price] offers.
+const wishAlert = (where, acc, hits) => {
+  if (!hits.length) return;
+  toast(`★ Wishlist skin in your ${where} (${acc}): ${hits.join(', ')}`, { ms: 30000, action: { label: 'Open shop', fn: () => go('#/shop') } });
+  if (!isApp) return;
+  if (!document.hasFocus()) api('/notify', [`Wishlist skin in your ${where}`, hits.join(', ')]).catch(() => {});
+  lkSnap().then(lkPush); // the shop first, so the phone has it when the alert is tapped
+};
 const saveShop = d => {
   const offers = (d.skins?.SingleItemStoreOffers || []).map(o => [o.Rewards?.[0]?.ItemID || o.OfferID, o.Cost?.[VP]]), ids = offers.map(o => o[0]);
   if (!validId(d.account)) return { hist: [], offers }; // no Riot ID yet (mid sign-in): show the offers, keep nothing
@@ -1880,7 +1897,7 @@ const saveShop = d => {
   if (ids.length && hist[0]?.s.join() !== ids.join()) {
     hist.unshift({ t: Date.now(), s: ids, p: offers.map(o => o[1]) }); lsSet('atShop:' + d.account.toLowerCase(), JSON.stringify(hist.slice(0, 365)));
     // New shop: alert once for wishlisted skins in it.
-    skinMap().then(m => { const hits = ids.filter(id => wish().some(w => w.id === m[id]?.s)).map(id => m[id].n); if (hits.length) toast(`★ Wishlist skin in your shop (${d.account}): ${hits.join(', ')}`, { ms: 30000, action: { label: 'Open shop', fn: () => go('#/shop') } }); });
+    skinMap().then(m => { const hits = ids.filter(id => wish().some(w => w.id === m[id]?.s)).map(id => m[id].n); wishAlert('shop', d.account, hits); });
   }
   return { hist, offers };
 };
@@ -1893,7 +1910,7 @@ const keepExtra = d => { const a = d.account.toLowerCase(), n = d.night?.BonusSt
   if (!n?.length) return;
   const old = lsJ('atNight:' + a), o = n.map(x => [x.Offer?.Rewards?.[0]?.ItemID, x.DiscountCosts?.[VP], x.Offer?.Cost?.[VP], x.DiscountPercent]);
   lsSet('atNight:' + a, JSON.stringify({ end: Date.now() + d.night.BonusStoreRemainingDurationInSeconds * 1000, o }));
-  if (old?.o.map(x => x[0]).join() !== o.map(x => x[0]).join()) skinMap().then(m => { const hits = o.filter(x => wish().some(w => w.id === m[x[0]]?.s)).map(x => m[x[0]].n); if (hits.length) toast(`★ Wishlist skin in your night market (${d.account}): ${hits.join(', ')}`, { ms: 30000, action: { label: 'Open shop', fn: () => go('#/shop') } }); });
+  if (old?.o.map(x => x[0]).join() !== o.map(x => x[0]).join()) skinMap().then(m => { const hits = o.filter(x => wish().some(w => w.id === m[x[0]]?.s)).map(x => m[x[0]].n); wishAlert('night market', d.account, hits); });
 };
 const shopLeft = s => s > 86400 ? `${Math.floor(s / 86400)}d ${Math.floor(s % 86400 / 3600)}h left` : s > 0 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m left` : '';
 // Time left that counts down on screen: `end` is a timestamp, refreshed below every 30 s.
@@ -2525,6 +2542,20 @@ function livePaint() {
 const LK_KEYS = /^at(2|XhLib|Wish|Prices|Play|(Hist|Shop|Items|Owned|Night):.*)$/, LK_OWN = ['zoom', 'density', 'sideMini', 'home', 'autoLive', 'phone']; // LK_OWN: the phone keeps its own
 let lk = null, lkM = null, lkS = {}, lkTok = 0, lkQr = '', lkT = 0, lkAt = 0, lkSent = '', lkLob = '';
 const lkCfg = () => lsJ('atSync'), lkUrl = c => `${c.url}/#/pair/${c.k}`;
+// Phone alerts. PC: ask the website to push, now or when it is connected again.
+let lkWant = false;
+const lkPush = () => { lkWant = !!lkCfg() && !lk?.raw('push'); };
+// Phone: give the website this browser's push address. Runs again on every connect, because the website may have dropped it.
+async function lkSub() {
+  const { pushManager: pm } = await navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready);
+  let s = await pm.getSubscription(); if (s && localStorage.atPush !== lkS.key) { await s.unsubscribe(); s = null; } // made for another link
+  s ??= await pm.subscribe({ userVisibleOnly: true, applicationServerKey: lkS.key });
+  localStorage.atPush = lkS.key; lk?.raw('sub:' + s.endpoint); lkPaint();
+}
+// The website forgets the address at its next push: the push service then says it is gone.
+async function lkUnsub() { if (!localStorage.atPush) return; localStorage.removeItem('atPush'); lkPaint(); await (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription())?.unsubscribe(); }
+const lkAlerts = () => !lkS.key ? '' : !('PushManager' in window) ? '<span class="hint">Alerts for wishlist skins: on iPhone, add this site to the Home Screen (Share, Add to Home Screen), open it there and connect again.</span>'
+  : `<div class="row-flex">${localStorage.atPush ? '<span class="pill on"><i></i>Wishlist alerts are on</span><button class="btn" data-act="lk-push-off">Turn off</button>' : '<button class="btn" data-act="lk-push">Alert me about wishlist skins</button>'}</div><span class="hint">A notification when a skin from the wishlist in your PC app is in your shop. The PC app must be running after the shop changes.</span>`;
 async function lkStart() {
   const my = ++lkTok, c = lkCfg(); lk?.close(); lk = null; lkS = {}; lkPaint();
   if (!c) return;
@@ -2538,9 +2569,11 @@ function lkState(s) {
   const was = lkS, c = lkCfg(); lkS = s;
   if (isApp) {
     if (s.up && s.ver !== c.ver) lkSnap(true);
+    if (s.up && lkWant) lkPush();
     if (s.phones > (was.phones || 0)) { lkSent = lkLob = ''; lkLive(); } // someone started watching: send all of it once
   } else {
-    if (s.gone) { localStorage.removeItem('atSync'); toast('The PC app removed this link'); }
+    if (s.up && !was.up && s.key && localStorage.atPush) lkSub().catch(e => console.warn('alerts', e));
+    if (s.gone) { lkUnsub().catch(() => {}); localStorage.removeItem('atSync'); toast('The PC app removed this link'); }
     else if (s.up && s.ver && s.ver !== c.ver) lk?.ask();
     if (!s.pc) { const on = Object.keys(live).filter(g => live[g].pc); on.forEach(g => delete live[g]); if (on.length || was.pc) { paintLive(); nav(); } }
     else if (!was.pc) paintLive();
@@ -2607,7 +2640,7 @@ function lkPair(k) {
 }
 const lkPill = () => { const on = isApp ? lkS.up : lkS.pc; return `<span class="pill ${on ? 'on' : ''}"><i></i>${isApp ? (!on ? 'Connecting to the website…' : lkS.phones ? 'Phone is watching' : 'Connected to the website') : on ? 'PC connected' : lkS.up ? 'PC app is off' : 'Connecting…'}</span>`; };
 const lkBox = () => { const c = lkCfg();
-  if (!isApp) return c ? `<div class="row-flex">${lkPill()}<button class="btn" data-act="lk-off">Disconnect</button></div><span class="hint">Settings, matches, shops and the live match come from your PC app. Changes made here don't go back to it.</span>`
+  if (!isApp) return c ? `<div class="row-flex">${lkPill()}<button class="btn" data-act="lk-off">Disconnect</button></div><span class="hint">Settings, matches, shops and the live match come from your PC app. Changes made here don't go back to it.</span>${lkAlerts()}`
     : `<div class="row-flex"><button class="btn pri" data-act="lk-paste">Paste PC link</button><span class="hint">In the PC app: Settings, Website on your phone. Scan its code, or copy its link and paste it here.</span></div>`;
   if (!c) return `<label class="field"><span>Your website address</span><input class="in" id="lkUrl" placeholder="https://all-tracker.yourname.workers.dev" autocapitalize="off" spellcheck="false"></label>
     <div class="row-flex"><button class="btn pri" data-act="lk-on">Connect</button><span class="hint">Your own copy of the site, see Phone website in the guide.</span></div>`;
@@ -2618,6 +2651,11 @@ const lkBox = () => { const c = lkCfg();
 const lkPaint = () => { if (!isApp && location.hash === '#/live') livePaint(); const el = $('#lkBox'), h = el && lkBox(); if (el && el.lv !== h && !$('#lkUrl')?.value) el.innerHTML = el.lv = h; };
 async function lkAct(a) {
   const c = lkCfg(), set = async v => { lkQr = ''; v ? lsSet('atSync', JSON.stringify(v)) : localStorage.removeItem('atSync'); await lkStart(); };
+  if (a === 'lk-push') { // ask first: iPhones allow the question only right after a tap
+    if (await Notification.requestPermission() !== 'granted') return toast('Notifications are blocked. Allow them for this site in your phone settings.', { bad: true });
+    return lkSub().then(() => toast('Wishlist alerts are on'), e => toast('Could not turn on alerts: ' + e.message, { bad: true }));
+  }
+  if (a === 'lk-push-off') return lkUnsub();
   if (a === 'lk-copy') return copy(lkUrl(c), 'Link copied. Keep it private');
   if (a === 'lk-paste') { const k = /#\/pair\/([\w-]{43})\s*$/.exec(prompt('Paste the link from the PC app') || '')?.[1]; return k ? lkPair(k) : toast('That is not a link from the PC app', { bad: true }); }
   if (a === 'lk-on') {
@@ -2627,6 +2665,7 @@ async function lkAct(a) {
   }
   if (!confirm(a === 'lk-new' ? 'Make a new link? Phones using the old one stop working until they scan the new code.' : isApp ? 'Disconnect the website? Its copy of your data is deleted and phones stop updating.' : 'Disconnect from the PC app? Data already here stays.')) return;
   if (isApp && !lk?.wipe()) toast('Website not reachable: its encrypted copy deletes itself after 30 days', { ms: 8000 });
+  if (!isApp) await lkUnsub().catch(() => {});
   return set(a === 'lk-new' ? { k: lkM.newKey(), url: c.url } : null);
 }
 if (isApp) setInterval(lkSnap, 6e4);
@@ -3142,7 +3181,7 @@ document.addEventListener('click', async e => {
       case 'riot-web-in': if (confirm(RW_WARN)) window.ipc?.postMessage('riotlogin'); return;
       case 'rs-paste': return navigator.clipboard.readText().then(riotPaste, () => $('#rsUrl').focus()); // no clipboard access: paste by hand
       case 'lk-set': return (setCat('share'), go('#/settings'));
-      case 'lk-on': case 'lk-off': case 'lk-new': case 'lk-copy': case 'lk-paste': return lkAct(act);
+      case 'lk-on': case 'lk-off': case 'lk-new': case 'lk-copy': case 'lk-paste': case 'lk-push': case 'lk-push-off': return lkAct(act);
       case 'rs-out': return import('./riot.js').then(R => { R.signOut(); shopLast = accLast = null; route(true, true); });
       case 'riot-web-out': return api('/riot/weblogout').then(() => toast('Signed out: the saved Riot sign-in is deleted'), e => toast(e.message, { bad: true })).then(riotWebPaint);
       case 'val-merge': if (confirm(`Merge ${b.dataset.from} into ${b.dataset.to}? Its saved shops, matches and settings move over.`)) { valRename(b.dataset.from, b.dataset.to); route(true); } return;
@@ -3153,6 +3192,7 @@ document.addEventListener('click', async e => {
       case 'gtab': sessionStorage.setItem('atTab:' + b.dataset.g, b.dataset.t); return route(true);
       case 'goal-del': S.goals.splice(+b.dataset.i, 1); saveS(); return route(true);
       case 'share': return await shareCard();
+      case 'share-week': return await weekCard();
       case 'share-match': return await shareCard(lastMatch);
       case 'lay-edit': editMode = !editMode; $('#editBtn').classList.toggle('on', editMode); return route(true);
       case 'lay-reset': delete S.layouts[b.dataset.key]; if (b.dataset.key.startsWith('g:')) delete S.hideTiles[b.dataset.key.slice(2)]; saveS(); return route(true);

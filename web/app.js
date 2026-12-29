@@ -204,10 +204,10 @@ const notFound = () => { const [, p, g, id] = location.hash.match(/^#\/(p\/)?(cs
     : g === 'deadlock' ? `No Deadlock data for ${p ? 'this Steam ID' : 'your Steam ID'}.` : 'Not found'; };
 const errText = e => /fetch|network|timed? ?out|abort/i.test(e.message) ? 'No connection to the stats service: check your internet' : e.message === 'Not found' ? notFound() : e.message;
 function paintErr(e) {
-  const key = /API key/.test(e.message);
+  const key = /API key/.test(e.message), vm = location.hash.match(/^#\/valorant\/match\/([\w-]+)$/)?.[1];
   view().innerHTML = `<div class="panel empty"><div class="err">${esc(errText(e))}</div>
     ${key ? '<div class="hint" style="margin-top:6px">In Settings, switch off "use my own key" to use the built-in key, or paste a new key.</div>' : ''}
-    <div class="row-flex" style="justify-content:center;margin-top:10px"><button class="btn pri" data-act="retry">Try again</button>${key || /set up|ID/.test(e.message) ? '<a class="btn" href="#/settings">Open settings</a>' : ''}</div></div>`;
+    <div class="row-flex" style="justify-content:center;margin-top:10px"><button class="btn pri" data-act="retry">Try again</button>${vm ? `<a class="btn" href="https://tracker.gg/valorant/match/${esc(vm)}" target="_blank" rel="noopener">${icon('ext')} Open on tracker.gg</a>` : ''}${key || /set up|ID/.test(e.message) ? '<a class="btn" href="#/settings">Open settings</a>' : ''}</div></div>`;
 }
 
 // ---------- games + trackers
@@ -305,14 +305,15 @@ const P = {
       const [p, ms] = await Promise.all([get(`${LEET}/v3/profile?steam64_id=${id}`, h), msGet().catch(() => new Promise(r => setTimeout(r, 2000)).then(msGet)).catch(e => (msErr = e, null))]);
       const old = !ms?.length && cget(`prof:cs2:${id}`)?.data?.matches?.filter(m => m.k != null);
       const names = {}, prem = Object.fromEntries((p.recent_matches || []).filter(m => m.rank_type === 'premier' && m.rank > 0).map(m => [m.id, m.rank]));
-      const matches = ms?.length ? ms.slice(0, 30).map(m => {
+      const every = ms?.length ? ms.map(m => {
         m.stats.forEach(s => (names[s.steam64_id] = s.name));
         const me = m.stats.find(s => s.steam64_id === id) || {}, mine = m.team_scores.find(t => t.team_number === me.initial_team_number)?.score, theirs = m.team_scores.find(t => t.team_number !== me.initial_team_number)?.score;
         return { id: m.id, t: Date.parse(m.finished_at), res: mine > theirs ? 'W' : mine < theirs ? 'L' : 'T', title: (m.map_name || '').replace(/^de_/, ''), sub: m.data_source,
           k: me.total_kills, d: me.total_deaths, a: me.total_assists, score: `${mine ?? '?'}:${theirs ?? '?'}`, stat: fmtLeet(me.leetify_rating), raw: me.leetify_rating,
           adr: me.total_damage / Math.max(me.rounds_count, 1), hs: me.total_hs_kills / Math.max(me.total_kills, 1), rank: prem[m.id] };
-      }) : old?.length ? old : (p.recent_matches || []).map(m => ({ id: m.id, t: Date.parse(m.finished_at), res: m.outcome === 'win' ? 'W' : m.outcome === 'loss' ? 'L' : 'T', title: (m.map_name || '').replace(/^de_/, ''),
+      }) : null, matches = every ? every.slice(0, 30) : old?.length ? old : (p.recent_matches || []).map(m => ({ id: m.id, t: Date.parse(m.finished_at), res: m.outcome === 'win' ? 'W' : m.outcome === 'loss' ? 'L' : 'T', title: (m.map_name || '').replace(/^de_/, ''),
         sub: m.data_source, score: (m.score || []).join(':'), stat: fmtLeet(m.leetify_rating), raw: m.leetify_rating, rank: m.rank_type === 'premier' ? m.rank : null }));
+      if (every && id === S.cs2Id) saveOlder('cs2', every); // stats use the last 30, the Matches tab lists all
       const n = matches.filter(m => m.k != null), wr = p.winrate > 1 ? p.winrate : p.winrate * 100;
       const faceit = p.ranks?.faceit ? 'lvl ' + p.ranks.faceit : p.ranks?.faceit_elo ? p.ranks.faceit_elo + ' elo' : '';
       // The profile can load while the match list is empty: say why instead of showing blank stats.
@@ -428,10 +429,11 @@ const P = {
         .then(h => h.length || !canForce() ? h : refetch().catch(() => h)); // nothing stored yet: ask deadlock-api to pull it from Steam
       const [hist, prof, rank, hm] = await Promise.all([histGet(), get(`${DLA}/players/steam?account_ids=${id}`).catch(() => []), get(`${DLA}/players/${id}/rank`).catch(() => null), heroMap()]);
       if (!hist.length) throw new Error(`Deadlock: no matches found for account ${id}${prof[0]?.personaname ? ` (${prof[0].personaname})` : ''}. deadlock-api only has matches it has collected, and pulling from Steam is limited to once an hour. Check the Steam ID, then try again after your next match.`);
-      const p = prof[0] || {}, m = hist.slice(0, 30);
-      const all = m.map(x => ({ id: x.match_id, t: x.start_time * 1000, res: x.player_team === x.match_result ? 'W' : 'L', title: hm[x.hero_id] || 'Hero ' + x.hero_id, sub: `${Math.round(x.match_duration_s / 60)} min${x.game_mode === 4 ? ' · Street Brawl' : ''}`, mode: x.game_mode,
+      const p = prof[0] || {};
+      const every = hist.map(x => ({ id: x.match_id, t: x.start_time * 1000, res: x.player_team === x.match_result ? 'W' : 'L', title: hm[x.hero_id] || 'Hero ' + x.hero_id, sub: `${Math.round(x.match_duration_s / 60)} min${x.game_mode === 4 ? ' · Street Brawl' : ''}`, mode: x.game_mode,
         k: x.player_kills, d: x.player_deaths, a: x.player_assists, score: (x.net_worth / 1000).toFixed(1) + 'k', stat: f(x.net_worth / (x.match_duration_s / 60)), spm: x.net_worth / (x.match_duration_s / 60), hero: x.hero_id,
-        lh: x.last_hits, den: x.denies, lvl: x.hero_level, min: x.match_duration_s / 60 }));
+        lh: x.last_hits, den: x.denies, lvl: x.hero_level, min: x.match_duration_s / 60 })), all = every.slice(0, 30);
+      if (raw === S.dlId) saveOlder('deadlock', every);
       const matches = all.filter(x => x.mode !== 4); // Street Brawl: fixed souls and short games, would skew every average
       const heroCount = {}; matches.forEach(x => (heroCount[x.title] = (heroCount[x.title] || 0) + 1));
       const main = Object.entries(heroCount).sort((a, b) => b[1] - a[1])[0];
@@ -577,9 +579,56 @@ function countUp() {
 function matchFilter(g, ms) {
   if (ms.length < 5) return '';
   const parts = [...new Set(ms.flatMap(m => (m.title || '').split(' · ')))].filter(Boolean).sort();
-  const sel = (k, opts) => `<select class="in" data-mf="${k}">${opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select>`;
+  const sel = (k, opts) => `<select class="in" data-mf="${k}" aria-label="${{ ttl: 'Map, agent or hero', res: 'Result', days: 'Period' }[k]}">${opts.map(([v, t]) => `<option value="${esc(v)}"${ml[k] === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   return `<div class="row-flex mf" style="margin-bottom:10px">${sel('ttl', [['', g === 'deadlock' ? 'All heroes' : g === 'valorant' ? 'All maps & agents' : 'All maps'], ...parts.map(p => [p, p])])}
     ${sel('res', [['', 'Wins and losses'], ['W', 'Wins'], ['L', 'Losses']])}${sel('days', [['', 'All time'], ['1', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days']])}<span class="dim mono mf-n" style="font-size:12px"></span></div>`;
+}
+// Matches tab: every match known, 50 rows at a time. Filters run on the data, so they also find matches further down. Survives a background refresh.
+const ML_N = 50;
+let ml = { ttl: '', res: '', days: '' };
+function matchList(g, ms, me) {
+  const k = g + ':' + (me ? myId(g) : ms[0]?.id); ml = ml.k === k ? { ...ml, ms } : { k, g, ms, me, n: ML_N, ttl: '', res: '', days: '' };
+  return `${matchFilter(g, ms)}<div id="mlist">${mlRows()}</div>${g === 'valorant' && me ? '<div class="row-flex" style="margin-top:12px"><button class="btn" data-act="ml-old">Load older matches</button><span class="hint">Gets every competitive match HenrikDev has saved for you.</span></div>' : ''}`;
+}
+const mlOn = () => { const since = ml.days === '1' ? sessionStart() : Date.now() - ml.days * 864e5;
+  return ml.ms.filter(m => (!ml.ttl || (m.title || '').split(' · ').includes(ml.ttl)) && (!ml.res || m.res === ml.res) && (!ml.days || m.t >= since)); };
+function mlRows() {
+  const on = mlOn();
+  return (on.length || !ml.ms.length ? matchTable(ml.g, on.slice(0, ml.n), statLabel[ml.g], on) : '<div class="panel empty">No match fits these filters</div>')
+    + (on.length > ml.n ? `<div class="row-flex" style="justify-content:center;margin-top:12px"><button class="btn" data-act="ml-more">Show ${Math.min(ML_N, on.length - ml.n)} more</button><span class="dim">${ml.n} of ${on.length}</span></div>` : '');
+}
+const wl = ms => { const n = r => ms.filter(m => m.res === r).length; return [n('W'), n('L')]; };
+function mlPaint() {
+  const el = $('#mlist'); if (!el) return;
+  el.innerHTML = mlRows(); mlCount(); if (ml.g === 'deadlock' && lastProf?.g === 'deadlock') dlMatchExtras(id3(ml.me ? myId('deadlock') : decodeURIComponent(location.hash.split('/')[3])), lastProf.d.matches, ml.me);
+}
+const mlCount = () => { const el = $('.mf-n'); if (!el) return; const on = mlOn(), [W, L] = wl(on), k = on.filter(m => m.k != null);
+  el.textContent = `${on.length} match${on.length === 1 ? '' : 'es'} · ${W}W ${L}L${W + L ? ` · ${Math.round(W / (W + L) * 100)}%` : ''}${k.length ? ` · ${kd(sum(k, m => m.k), sum(k, m => m.d))} K/D` : ''}`; };
+// HenrikDev's stored matches (official schema: meta, stats, teams) in this app's row format. Round and weapon details aren't in there.
+const storedRow = (x, rr = {}) => {
+  const s = x.stats, side = s.team?.toLowerCase(), us = x.teams?.[side], them = x.teams?.[side === 'red' ? 'blue' : 'red'], r = us + them;
+  if (!(r > 1)) return null; // no rounds: deathmatch or a half-saved match
+  return { id: x.meta.id, t: Date.parse(x.meta.started_at), res: us > them ? 'W' : us < them ? 'L' : 'T', title: `${x.meta.map?.name} · ${s.character?.name}`, sub: x.meta.mode, k: s.kills, d: s.deaths, a: s.assists,
+    score: `${us}:${them}`, acs: s.score / r, stat: f(s.score / r), adr: s.damage?.made / r, rr: rr[x.meta.id], shots: [s.shots?.head || 0, s.shots?.body || 0, s.shots?.leg || 0] };
+};
+// Pages are saved as they arrive, so an error or a closed page loses nothing. Matches already saved stay as they are (they hold more), only a missing RR is filled in.
+// shortcut: 20 pages of 100, raise when someone has more than 2,000 stored matches.
+async function valOlder(b) {
+  const acc = S.valName, [n, t] = acc.split('#').map(encodeURIComponent), h = { Authorization: key('valorant') }, n0 = hist('valorant', acc).length;
+  b.disabled = true;
+  try {
+    const reg = await get(`${HEN}/v1/account/${n}/${t}`, h).then(r => r.data?.region || S.valRegion);
+    const rr = await get(`${HEN}/v1/stored-mmr-history/${reg}/${n}/${t}`, h).then(r => Object.fromEntries((r.data || []).map(x => [x.match_id, x.last_mmr_change])), () => ({}));
+    saveHist('valorant', hist('valorant', acc).filter(m => m.rr == null && rr[m.id] != null).map(m => ({ ...m, rr: rr[m.id] })), acc);
+    for (let page = 1, left = 1; left > 0 && page <= 20; page++) {
+      const r = await get(`${HEN}/v1/stored-matches/${reg}/${n}/${t}?mode=competitive&size=100&page=${page}`, h);
+      saveOlder('valorant', (r.data || []).map(x => storedRow(x, rr)).filter(Boolean), acc);
+      left = r.data?.length ? r.results?.after ?? 0 : 0; b.textContent = left ? `Loading… ${left} left` : 'Done';
+    }
+    const k = hist('valorant', acc).length - n0; toast(k ? `Added ${k} older match${k === 1 ? '' : 'es'}` : 'No older matches: you already have everything HenrikDev saved');
+  } catch (e) { const k = hist('valorant', acc).length - n0; toast(`${errText(e)}${k ? ` (${k} older matches were added)` : ''}. Press the button again to continue.`, { bad: true, ms: 8000 }); }
+  b.disabled = false; b.textContent = 'Load older matches';
+  if (S.valName === acc && /^#\/valorant$/.test(location.hash)) route(true, true);
 }
 // Settings search: a section whose title or text matches shows whole; otherwise only its matching rows.
 document.addEventListener('input', e => {
@@ -592,22 +641,20 @@ document.addEventListener('input', e => {
     st.hidden = !!q && !head && !rows.some(r => !r.hidden) && !has(st);
   });
 });
-document.addEventListener('change', e => {
-  const bar = e.target.closest('.mf'); if (!bar) return;
-  const v = k => bar.querySelector(`[data-mf=${k}]`).value, ttl = v('ttl'), res = v('res'), days = +v('days'), since = days === 1 ? sessionStart() : Date.now() - days * 864e5;
-  const rows = [...bar.nextElementSibling.querySelectorAll('tbody tr')], on = rows.filter(r => {
-    const ok = (!ttl || r.dataset.ttl.split(' · ').includes(ttl)) && (!res || r.dataset.res === res) && (!days || +r.dataset.t >= since);
-    r.hidden = !ok; if (!ok) r.classList.remove('kb'); return ok; });
-  const W = on.filter(r => r.dataset.res === 'W').length, L = on.filter(r => r.dataset.res === 'L').length, K = sum(on, r => +r.dataset.k || 0), D = sum(on, r => +r.dataset.d || 0);
-  bar.querySelector('.mf-n').textContent = on.length === rows.length ? '' : `${on.length} of ${rows.length} · ${W}W ${L}L${on.length ? ` · ${Math.round(W / Math.max(W + L, 1) * 100)}% · ${kd(K, D)} K/D` : ''}`;
-});
-function matchTable(g, ms, statLabel) {
+document.addEventListener('change', e => { const k = e.target.dataset?.mf; if (!k) return; ml[k] = e.target.value; ml.n = ML_N; mlPaint(); });
+// `all`: group the rows by day, with each day's result counted over all of its matches, also those not shown yet.
+function matchTable(g, ms, statLabel, all) {
   if (!ms.length) return '<div class="panel empty">No matches yet</div>';
   const v = g === 'valorant', dl = g === 'deadlock', hs = m => m.shots ? Math.round(m.shots[0] / Math.max(m.shots[0] + m.shots[1] + m.shots[2], 1) * 100) + '%' : '—';
-  const mid = v && ms.some(m => m.rr != null) ? ['RR', m => m.rr == null ? `<span class="dim">${esc(m.sub)}</span>` : `<b class="${m.rr > 0 ? 'w' : m.rr < 0 ? 'l' : ''}">${m.rr > 0 ? '+' : ''}${m.rr}</b>`] : [dl ? 'Length' : 'Mode', m => esc(m.sub)];
-  return `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th></th><th>Match</th><th class="hide-s${mid[0] === 'RR' ? ' r' : ''}">${mid[0]}</th>${dl ? '<th class="r hide-s">Lobby</th>' : ''}<th class="r">Score</th><th class="r">K / D / A</th><th class="r">${statLabel}</th>${v ? '<th class="r hide-s">HS</th>' : ''}<th class="r hide-s">When</th></tr></thead><tbody>
-    ${ms.map(m => `<tr class="click" data-mid="${esc(m.id)}" data-res="${m.res}" data-t="${m.t}" data-ttl="${esc(m.title)}" data-k="${m.k ?? ''}" data-d="${m.d ?? ''}" data-href="#/${g}/match/${encodeURIComponent(m.id)}"><td class="res"><i class="${m.res}"></i></td><td class="main">${esc(m.title)}</td><td class="mut hide-s${mid[0] === 'RR' ? ' r mono' : ''}">${mid[1](m)}</td>${dl ? '<td class="r mono dim hide-s" data-c="lobby">…</td>' : ''}
-      <td class="r mono">${esc(m.score)}</td><td class="r mono ${m.k == null ? '' : m.k / Math.max(m.d, 1) >= 1 ? 'kdw' : 'kdl'}" title="${m.k == null ? '' : kd(m.k, m.d) + ' K/D'}">${m.k ?? '—'} / ${m.d ?? '—'} / ${m.a ?? '—'}</td><td class="r mono">${esc(m.stat)}</td>${v ? `<td class="r mono hide-s">${hs(m)}</td>` : ''}<td class="r dim hide-s">${ago(m.t)}</td></tr>`).join('')}</tbody></table></div>`;
+  const mid = v && ms.some(m => m.rr != null) ? ['RR', m => m.rr == null ? `<span class="dim"><span class="hide-s">${esc(m.sub)}</span></span>` : `<b class="${m.rr > 0 ? 'w' : m.rr < 0 ? 'l' : ''}">${m.rr > 0 ? '+' : ''}${m.rr}</b>`] : [dl ? 'Length' : 'Mode', m => esc(m.sub)];
+  const rrc = mid[0] === 'RR' ? ' hide-s' : ''; // phones: RR instead of ACS
+  const days = {}; for (const m of all || []) (days[playDay(m.t)] ??= []).push(m);
+  let last; const dayRow = m => { const k = all && playDay(m.t); if (!k || k === last) return ''; last = k;
+    const [W, L] = wl(days[k]), rr = days[k].filter(x => x.rr != null), n = sum(rr, x => x.rr), lb = k === playDay(Date.now()) ? 'Today' : k === playDay(daysBack(Date.now(), 1)) ? 'Yesterday' : new Date(k + 'T12:00').toLocaleDateString('en', { weekday: 'short', day: 'numeric', month: 'short', ...(k.slice(0, 4) === playDay(Date.now()).slice(0, 4) ? {} : { year: 'numeric' }) });
+    return `<tr class="day"><td colspan="9"><b>${lb}</b><span class="w">${W}W</span> <span class="l">${L}L</span>${rr.length ? `<span class="${n > 0 ? 'w' : n < 0 ? 'l' : 'dim'}">${n > 0 ? '+' : ''}${n} RR</span>` : ''}</td></tr>`; };
+  return `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th></th><th>Match</th><th class="${rrc ? 'r' : 'hide-s'}">${mid[0]}</th>${dl ? '<th class="r hide-s">Lobby</th>' : ''}<th class="r">Score</th><th class="r">K / D / A</th><th class="r${rrc}">${statLabel}</th>${v ? '<th class="r hide-s">HS</th>' : ''}<th class="r hide-s">When</th></tr></thead><tbody>
+    ${ms.map(m => `${dayRow(m)}<tr class="click" data-mid="${esc(m.id)}" data-res="${m.res}" data-t="${m.t}" data-ttl="${esc(m.title)}" data-k="${m.k ?? ''}" data-d="${m.d ?? ''}" data-href="#/${g}/match/${encodeURIComponent(m.id)}"><td class="res"><i class="${m.res}"></i></td><td class="main">${esc(m.title)}</td><td class="mut ${rrc ? 'r mono' : 'hide-s'}">${mid[1](m)}</td>${dl ? '<td class="r mono dim hide-s" data-c="lobby">…</td>' : ''}
+      <td class="r mono">${esc(m.score)}</td><td class="r mono ${m.k == null ? '' : m.k / Math.max(m.d, 1) >= 1 ? 'kdw' : 'kdl'}" title="${m.k == null ? '' : kd(m.k, m.d) + ' K/D'}">${m.k ?? '—'} / ${m.d ?? '—'} / ${m.a ?? '—'}</td><td class="r mono${rrc}">${esc(m.stat)}</td>${v ? `<td class="r mono hide-s">${hs(m)}</td>` : ''}<td class="r dim hide-s">${ago(m.t)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 const statLabel = { cs2: 'Rating', valorant: 'ACS', deadlock: 'SPM' };
 
@@ -736,7 +783,7 @@ function gamePage(ctx, g, rawId, me) {
         <div class="acts">${me ? '' : `<button class="btn star${isFriend(g, id) ? ' on' : ''}" data-act="friend" data-g="${g}" data-id="${esc(id)}" data-name="${esc(d.name)}" aria-pressed="${isFriend(g, id)}">${icon('star')}<span> ${isFriend(g, id) ? 'Friend' : 'Add friend'}</span></button><button class="btn" data-act="compare" data-g="${g}" data-id="${esc(id)}">Compare with me</button>`}<button class="btn" data-act="share" title="Copy a stat card image">${icon('share')} Share</button><a class="btn" href="${esc(tr.url)}" target="_blank" rel="noopener">${icon('ext')} ${esc(tr.name)}</a></div></div>`;
     const list = [ // html as () => html: built only when its tab opens (or to see if a tab has anything)
       ['stats', 'Key stats', () => statBoard(g, d)],
-      ['recent', 'Recent matches', () => d.matches.length ? `<div class="sec"><span class="label">Recent matches</span><button class="btn" data-act="gtab" data-g="${g}" data-t="matches">See all ${d.matches.length}</button></div>${matchTable(g, d.matches.slice(0, 5), statLabel[g])}` : ''],
+      ['recent', 'Recent matches', () => d.matches.length ? `<div class="sec"><span class="label">Recent matches</span><button class="btn" data-act="gtab" data-g="${g}" data-t="matches">See all ${all.length}</button></div>${matchTable(g, d.matches.slice(0, 5), statLabel[g])}` : ''],
       ['deep', 'Round stats', () => g === 'valorant' ? roundPanel(all.filter(m => m.deep?.n).map(m => m.deep)) : ''],
       ['perf', 'Performance & form', () => `<div class="charts"><div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Performance</span>${all !== d.matches ? `<span class="dim mono" style="font-size:11px">${Math.min(all.length, 300)} saved matches</span>` : ''}</div>${chart(series)}</div>
         <div class="panel pad"><div class="sec" style="margin:0 0 8px"><span class="label">Form · last ${Math.min(d.matches.length, 20)}</span><span class="mono mut" style="font-size:12px">${d.matches.slice(0, 20).filter(m => m.res === 'W').length}W ${d.matches.slice(0, 20).filter(m => m.res === 'L').length}L</span></div>${formStrip(d.matches)}${formStats(d.matches)}</div></div>`],
@@ -763,7 +810,7 @@ function gamePage(ctx, g, rawId, me) {
       ['mastery', 'Hero mastery', () => g === 'deadlock' ? ph('dlm', 'Hero mastery') : ''],
       ['learn', 'Heroes at your rank', () => g === 'deadlock' && d.badge && d.matches.length ? ph('dlh', 'Heroes at your rank') : ''],
       ['inv', 'Inventory', () => g === 'cs2' && isApp ? '<div id="csinv"><div class="panel pad"><div class="skel" style="width:30%"></div></div></div>' : ''],
-      ['matches', 'Matches', () => `<div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">click a match for the full scoreboard · j/k to move</span></div>${matchFilter(g, d.matches)}${matchTable(g, d.matches, statLabel[g])}`],
+      ['matches', 'Matches', () => `<div class="sec"><span class="label">Matches</span><span class="dim mono" style="font-size:11px">tap a match for the full scoreboard<span class="hide-s"> · j/k to move</span></span></div>${matchList(g, me ? all : d.matches, me)}`],
       ['duo', 'Duo partners', () => g === 'valorant' && me ? ph('vduo', 'Duo partners') : ''],
       ['dlparty', 'Party mates', () => g === 'deadlock' && me ? ph('dlpm', 'Party mates') : ''],
       ['mates', 'Played with recently', () => d.mates?.length && !(g === 'valorant' && me) ? `<div class="sec"><span class="label">Played with recently</span></div><div class="row-flex">${d.mates.map(m => `<a class="btn" href="#/p/${g}/${encodeURIComponent(m.id)}">${icon('search')} <span data-sid="${esc(m.id)}" data-k="name">${esc(m.name)}</span> <span class="dim mono">${m.n}</span></a>`).join('')}</div>` : '']];
@@ -773,7 +820,7 @@ function gamePage(ctx, g, rawId, me) {
     const accs = me && g === 'valorant' ? `<div class="seg accs" aria-label="Valorant account">${valAccs().map(n => `<button class="${n === S.valName ? 'on' : ''}" data-act="valacc" data-n="${esc(n)}" title="${esc(n)}">${rankImg(cget('prof:valorant:' + n)?.data?.rank || cget('vacr:' + n.toLowerCase())?.data || '')}${esc(accLabel(n))}</button>`).join('')}<button data-act="valacc-new" title="Add an alt account">+ Add alt</button></div>${valGone.length ? `<div class="panel pad hint" style="margin-bottom:12px">${valGone.map(n => `<b>${esc(n)}</b> no longer exists on Riot. Renamed to <b>${esc(S.valName)}</b>? <button class="btn" data-act="val-merge" data-from="${esc(n)}" data-to="${esc(S.valName)}">Merge</button> <button class="btn" data-act="valacc-del" data-n="${esc(n)}">Remove</button>`).join('<br>')}</div>` : ''}` : '';
     view().innerHTML = accs + heroHtml + (d.note ? `<div class="panel pad err" role="status">${esc(d.note)} <a class="btn" style="margin-left:8px" href="${esc(TRACKERS.cs2.csstats[1](id))}" target="_blank" rel="noopener">${icon('ext')} Stats on csstats.gg</a></div>` : '') + `<div class="seg gtabs" role="tablist">${tabs.map(([t, l]) => `<button role="tab" aria-selected="${t === cur[0]}" class="${t === cur[0] ? 'on' : ''}" data-act="gtab" data-g="${g}" data-t="${t}">${l}</button>`).join('')}</div>`
       + blocks('g:' + g, list.filter(b => cur[2].includes(b[0])).map(b => [b[0], b[1], val(b)]));
-    view().querySelector('.heat')?.scrollTo(1e5, 0); // narrow screens: start at the latest weeks
+    mlCount(); view().querySelector('.heat')?.scrollTo(1e5, 0); // narrow screens: start at the latest weeks
     lastProf = { g, d }; steamFill(g); wireChart(series); countUp(); if ($('#dlb')) fillAsync('dlb', dlBuilds(id3(id), d.matches)); if (g === 'deadlock') dlMatchExtras(id3(id), d.matches, !!me);
     if ($('#csinv')) csInv(id); if ($('#vduo')) fillAsync('vduo', valDuo(all));
     for (const [k, fn] of [['dlrc', () => dlRankCmp(d)], ['dll', () => dlLanes(id3(id), d.matches)], ['dlp', () => dlPatches(all)], ['dlh', () => dlLearn(d, all)], ['dlm', () => dlMastery(id3(id))], ['dlpm', () => dlParty(id3(id))]]) if ($('#' + k)) fillAsync(k, fn()); if (g === 'valorant') fillAccRanks(view());
@@ -908,6 +955,8 @@ function saveHist(g, ms, acc) {
   Object.values(h).sort((a, b) => b.t - a.t).slice(300).forEach(m => { delete m.deep; delete m.wep; delete m.card; });
   lsSet(HK(g, acc), JSON.stringify(h), 'match history');
 }
+// Adds matches that aren't saved yet and leaves saved ones alone.
+const saveOlder = (g, ms, acc) => { const has = new Set(hist(g, acc).map(m => String(m.id))); saveHist(g, ms.filter(m => !has.has(String(m.id))), acc); };
 const STAT = { cs2: ['Rating', m => m.raw * 100, 2], valorant: ['ACS', m => m.acs, 0], deadlock: ['Souls/min', m => m.spm, 0] };
 function records(g, all) {
   if (all.length < 2) return '';
@@ -3097,6 +3146,8 @@ document.addEventListener('click', async e => {
       case 'rs-out': return import('./riot.js').then(R => { R.signOut(); shopLast = accLast = null; route(true, true); });
       case 'riot-web-out': return api('/riot/weblogout').then(() => toast('Signed out: the saved Riot sign-in is deleted'), e => toast(e.message, { bad: true })).then(riotWebPaint);
       case 'val-merge': if (confirm(`Merge ${b.dataset.from} into ${b.dataset.to}? Its saved shops, matches and settings move over.`)) { valRename(b.dataset.from, b.dataset.to); route(true); } return;
+      case 'ml-more': ml.n += ML_N; return mlPaint();
+      case 'ml-old': return valOlder(b);
       case 'retry': return refreshAll(false);
       case 'valacc-del': valDrop(b.dataset.n); return route(true);
       case 'gtab': sessionStorage.setItem('atTab:' + b.dataset.g, b.dataset.t); return route(true);

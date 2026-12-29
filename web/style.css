@@ -715,7 +715,7 @@ dialog#keysDlg{background:var(--card);color:var(--txt);border:1px solid var(--ed
 .set-nav button:hover{background:var(--hover);color:var(--txt)}.set-nav button.on{background:var(--fill);color:var(--txt)}
 .set-nav svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .set-wrap:not(.searching) .set.off-cat{display:none}.set-body .set{grid-template-columns:1fr;gap:10px;max-width:760px}.set-body .set h3{font-size:16px}.set-body .fields{max-width:none}.set-body .field{grid-template-columns:minmax(200px,40%) 1fr}.set-body .set p{margin:2px 0 0}.set-body>.set:first-child{margin-top:0}
-@media (max-width:1000px){.set-wrap{grid-template-columns:1fr}.set-nav{position:static;flex-direction:row;flex-wrap:wrap}.set-nav #setQ{width:100%}}
+@media (max-width:1000px){.set-wrap{grid-template-columns:minmax(0,1fr)}.set-nav{position:static;flex-direction:row;flex-wrap:wrap}.set-nav #setQ{width:100%}}
 .off-bar{margin:0 0 16px;padding:10px 14px;border-radius:8px;border:1px solid color-mix(in srgb,var(--orange) 45%,transparent);background:color-mix(in srgb,var(--orange) 12%,var(--card));font-size:13px;color:var(--mut)}.off-bar b{color:var(--orange);margin-right:6px}
 
 /* Polish: wide screens keep content at most 1440px wide and centred (the header bar still spans the window, its content lines up);
@@ -783,6 +783,7 @@ dialog#skinDlg,dialog.lu-dlg{border-radius:16px}
 #main .bar{background:var(--fill2)}#main .bar i{background:var(--accent)}
 dialog#skinDlg,dialog.lu-dlg,dialog#keysDlg{border:1px solid var(--edge2);border-radius:20px}
 [data-lv]+[data-lv]>.sec:first-child{margin-top:32px}.compact [data-lv]+[data-lv]>.sec:first-child{margin-top:22px} /* Live page parts (livePaint) */
+#main .tbl .day td{padding-top:14px;padding-bottom:6px;font-size:12px;background:none}.day td>*{margin-right:10px}.tbl .day:hover{background:none}
 #main .tbl td small.pk,.vlob td small.pk{display:block;margin:0;font-size:10px;line-height:1.3;color:var(--mut);white-space:nowrap}
 /* Phone (web version): the sidebar becomes a bottom tab bar. PC-only pages (replays, live) are left out. */
 @media (max-width:700px){.mini body{display:block}
@@ -793,3 +794,4 @@ dialog#skinDlg,dialog.lu-dlg,dialog#keysDlg{border:1px solid var(--edge2);border
 #main :is(.ov,.charts){grid-template-columns:minmax(0,1fr)}#main .readouts{grid-template-columns:repeat(2,minmax(0,1fr))}.tbl-wrap{overflow-x:auto}.prof{flex-wrap:wrap}
 .top-r .ib{flex:none}#main .shop{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.sk-pic+b{white-space:normal}.seg{max-width:100%;overflow-x:auto}.seg button{flex:none}
 .vx-str{grid-template-columns:minmax(0,1fr)}.live-b{gap:4px 20px}.live-b .mut,.live-b .hint{flex-basis:100%}.phone-box{flex-direction:column}}
+@media (max-width:700px){.hide-s{display:none}.set-body .field{grid-template-columns:minmax(0,1fr);gap:6px}#main .tbl :is(td,th){padding-left:6px;padding-right:6px}#main .tbl td.res{padding-left:10px}#main .tbl :is(td,th):last-child{padding-right:12px}}

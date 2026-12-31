@@ -43,13 +43,13 @@ On first start it finds every CS2 install through Steam and writes `gamestate_in
 
 ## Corsair Xeneon Edge
 
-Shows the live match, lobby ranks, today's record, shop, stats and music controls on the Edge. It uses the phone view with its own layout.
+Its own dashboard: big score over the map picture, both teams with ranks, today's record and music controls. Between matches it shows your rank, stats and last matches. Every widget size gets its own layout, and tapping the icons opens shop, stats, music and the last match.
 
 1. In All Tracker open Settings, Phone live view (or Tools, Phone) and turn on sharing.
 2. Under Corsair Xeneon Edge press Copy iFrame code.
 3. In iCUE add an iFrame widget to the Edge, paste the code and pick the largest size you have room for.
 
-- All Tracker must be running (the tray is enough). The code stays the same after restarts.
+- All Tracker must be running (the tray is enough). The code stays the same after restarts and updates. If the widget looks wrong after an update, remove it and add it again.
 - Text too small or parts you don't need? Tap the gear on the Edge.
 - Not using iCUE widgets? The Edge is also a normal Windows monitor: open the link from the code in a browser window there.
 

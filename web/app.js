@@ -2354,6 +2354,9 @@ function phoneLastMatch() {
 // Phones can't hover: rank names under the icons and smurf reasons as text.
 const RK_SHORT = { Ascendant: 'Asc', Immortal: 'Imm', Diamond: 'Dia', Platinum: 'Plat', Radiant: 'Rad' };
 function phoneTouch(el) {
+  // Agent and tags after the name go in one box: the Xeneon Edge shows it as a second line, phones keep it inline.
+  el.querySelectorAll('.vlob td.main').forEach(td => { const n = [...td.childNodes], i = n.findIndex(x => x.nodeType === 3 && x.data.trim()), s = document.createElement('span'); s.className = 'esub'; s.append(...n.slice(i + 1)); td.append(s);
+    if (s.firstElementChild?.matches('.dim')) s.firstElementChild.innerHTML = s.firstElementChild.innerHTML.replace(/^ · /, '<span class="sp"> · </span>'); });
   el.querySelectorAll('.vlob img.rk[title]').forEach(i => i.insertAdjacentHTML('afterend', `<small class="rkn">${esc((i.title.match(/^[A-Za-z]+(?: \d)?/)?.[0] || '').replace(/^\w+/, w => RK_SHORT[w] || w))}</small>`));
   el.querySelector('.smurf-sum')?.replaceChildren(el.querySelector('.smurf-sum').textContent.replace(' Hover the tag to see why.', ''));
   el.querySelectorAll('.vlob .tag.smurf[title]').forEach(t => t.closest('td').insertAdjacentHTML('beforeend', `<small class="rkn why">${esc(t.title)}</small>`));
@@ -2378,10 +2381,28 @@ async function phoneShop() {
   } finally { vpFmt = was; }
 }
 // Phone "Stats" tab: profile tiles, today and the last 5 matches of every game set up.
-const phoneStats = () => Object.keys(GAMES).filter(ready).map(g => { const me = phoneMe(g), ms = hist(g).slice(0, 5);
-  return me && me + `<div class="charts bd" style="--g:1;margin-top:12px">${liveSession(g)}</div>` + (ms.length ? `<div class="panel tbl-wrap" style="margin-top:12px"><table class="tbl"><tbody>${ms.map(x =>
-    `<tr><td class="${x.res === 'W' ? 'w' : x.res === 'L' ? 'l' : ''}">${x.res === 'W' ? 'Win' : x.res === 'L' ? 'Loss' : 'Draw'}</td><td class="main">${esc(x.title)}</td><td class="r mono">${x.k ?? '-'}/${x.d ?? '-'}/${x.a ?? '-'}</td><td class="r dim">${ago(x.t)}</td></tr>`).join('')}</tbody></table></div>` : ''); }).join('')
+const phoneRecent = g => { const ms = hist(g).slice(0, 5); return ms.length ? `<div class="panel tbl-wrap" style="margin-top:12px"><table class="tbl"><tbody>${ms.map(x =>
+  `<tr><td class="${x.res === 'W' ? 'w' : x.res === 'L' ? 'l' : ''}">${x.res === 'W' ? 'Win' : x.res === 'L' ? 'Loss' : 'Draw'}</td><td class="main">${esc(x.title)}</td><td class="r mono">${x.k ?? '-'}/${x.d ?? '-'}/${x.a ?? '-'}</td><td class="r dim">${ago(x.t)}</td></tr>`).join('')}</tbody></table></div>` : ''; };
+const phoneStats = () => Object.keys(GAMES).filter(ready).map(g => { const me = phoneMe(g);
+  return me && `<div class="ph-g">${me}<div class="charts bd" style="--g:1;margin-top:12px">${liveSession(g)}</div>${phoneRecent(g)}</div>`; }).join('')
   || '<div class="ph-wait"><b>No stats yet</b><div>Set up a game in All Tracker on the PC.</div></div>';
+// Xeneon Edge score card: map or game picture, the score in big numbers, how close each side is to 13. Between matches: your rank and last match.
+// hidden: only the Edge page shows it (phone.rs). Pictures: valorant-api.com maps, Steam's game art.
+const steamArt = id => `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/library_hero.jpg`, EDGE_ART = { cs2: steamArt(730), deadlock: steamArt(1422450) };
+let vMaps = null;
+function edgeHero(g, d) {
+  if (!g) return '';
+  if (g === 'valorant' && !vMaps) { vMaps = {}; fetchC('vmaps', () => get('https://valorant-api.com/v1/maps').then(r => Object.fromEntries(r.data.map(m => [m.displayName, m.splash]))), 604800).then(m => (vMaps = m), () => setTimeout(() => (vMaps = null), 6e4)); // failed: retry in a minute
+  }
+  const p = ready(g) && cget(`prof:${g}:${myId(g)}`)?.data, m = hist(g)[0], art = EDGE_ART[g] || vMaps[d?.title] || vMaps[m?.title.split(' · ')[0]] || '';
+  const td = (p?.matches || []).filter(x => x.t >= sessionStart()), n = r => td.filter(x => x.res === r).length, today = `<div class="eh-d"><span>Today</span>${td.length ? `<span><b class="w">${n('W')}</b> won</span><span><b class="l">${n('L')}</b> lost</span><span><b>${kd(sum(td, x => x.k), sum(td, x => x.d))}</b> K/D</span>` : '<span>no matches yet</span>'}</div>`;
+  const card = (tag, sub, body, idle = '') => `<div class="eh${idle}${p?.tiles || d?.vplayers || d?.cs || d?.players ? '' : ' solo'}" hidden data-g="${g}" data-art="${esc(art)}"><div class="eh-t"><b>${tag}</b><span>${esc(sub)}</span></div>${body}${today}</div>`;
+  if (!d) { const t = p?.tiles?.[0], rank = g === 'deadlock' ? p?.rank : t?.[1];
+    return card(GAMES[g].name, 'waiting for a match', `<div class="eh-m">${(t?.[4] || '').replace('smallicon', 'largeicon')}${esc(p?.name || '')}</div><div class="eh-s one">${esc(rank && rank !== '—' ? rank : 'Ready')}</div>${g !== 'deadlock' && t?.[3] ? `<div class="eh-n">${esc(t[0])} · ${esc(t[3])}</div>` : ''}${m ? `<div class="eh-x">Last match: ${m.res === 'W' ? 'win' : m.res === 'L' ? 'loss' : 'draw'} ${esc(m.score || '')} · ${esc(m.title)} · ${ago(m.t)}</div>` : ''}`, ' idle'); }
+  const [us, them] = d.big.split(' : ').map(Number), bar = v => `<span><i style="width:${Math.min(v / 13, 1) * 100}%"></i></span>`;
+  return card(d.vstate === 'MENUS' ? 'PARTY' : 'LIVE', d.tag + liveAge(d), `<div class="eh-m">${esc(d.title)}</div>${Number.isFinite(them) ? `<div class="eh-s"><b class="${us > them ? 'w' : us < them ? 'l' : ''}">${us}</b><i></i><b class="them">${them}</b></div>` : `<div class="eh-s one">${esc(d.big === '—' ? 'Agent select' : d.big)}</div>`}
+    ${d.goal ? `<div class="eh-p">${bar(us)}${bar(them)}</div>` : ''}<div class="eh-n ${d.goal?.[1] || ''}">${esc(d.goal ? d.goal[0] : g === 'deadlock' && d.note ? '' : d.sub)}</div>${d.note ? `<div class="eh-x">${esc(d.note)}</div>` : ''}`);
+}
 async function phoneSync() {
   if (!isApp || (!S.phone && phoneLast === 'off')) return;
   if (!S.phone) { phoneLast = 'off'; return api('/phone', { on: false }).catch(() => {}); }
@@ -2389,13 +2410,15 @@ async function phoneSync() {
   if (Date.now() - phShopAt > 6e4) { phShopAt = Date.now(); phoneShop().then(h => (phShop = h)).catch(() => {}); }
   const g = liveGame(), d = g && live[g], el = document.createElement('div');
   el.innerHTML = '<div class="ph-live"></div>' + phoneLastMatch() + `<div class="ph-shop">${phShop}</div><div class="ph-stats">${phoneStats()}</div>` + `<i hidden id="pl" data-l="${esc(JSON.stringify(S.phoneLook))}"></i>`; const lv = el.firstChild;
-  if (d) { lv.innerHTML = `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}<div class="ph-side"><div class="charts bd ph-today" style="--g:1;margin-top:16px">${liveSession(g)}</div>${d.menu ? '' : `<div class="charts bd ph-map" style="--g:1;margin-top:12px">${liveRecord(g, d.title)}</div>`}</div>`; if (d.vplayers) {
+  const mg = g || Object.keys(GAMES).filter(x => hist(x)[0]).sort((a, b) => hist(b)[0].t - hist(a)[0].t)[0] || Object.keys(GAMES).find(ready); // idle: the game you played last
+  if (d) { lv.innerHTML = `<div class="ph-main${d.vplayers || d.cs || d.players ? ' on' : ''}${d.cs ? ' cs' : d.players ? ' pl' : ''}"><div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}</div><div class="ph-side"><div class="charts bd ph-today" style="--g:1;margin-top:16px">${liveSession(g)}</div>${d.menu ? '' : `<div class="charts bd ph-map" style="--g:1;margin-top:12px">${liveRecord(g, d.title)}</div>`}</div>`; if (d.vplayers) {
     // Ranks per lobby once: a new lobby (or new picks) re-asks, the score ticking doesn't.
     const k = JSON.stringify(d.vplayers), lob = lv.querySelector('.vlob');
     if (phoneLob.k === k) lob?.replaceWith(...Object.assign(document.createElement('div'), { innerHTML: phoneLob.h }).children);
     else { await valRanks(d.vreg, el); phoneTouch(el); phoneLob = { k, h: (el.querySelector('.vx')?.outerHTML || '') + (el.querySelector('.smurf-sum')?.outerHTML || '') + (el.querySelector('.vlob')?.outerHTML || '') }; }
   } }
-  (lv.querySelector('.ph-side') || lv).insertAdjacentHTML('beforeend', phoneMe(g || Object.keys(GAMES).filter(x => hist(x)[0]).sort((a, b) => hist(b)[0].t - hist(a)[0].t)[0]));
+  else if (mg) lv.innerHTML = `<div class="ph-side eo" hidden><div>${liveSession(mg)}</div>${phoneRecent(mg)}</div>`;
+  lv.insertAdjacentHTML('beforeend', phoneMe(mg)); lv.insertAdjacentHTML('afterbegin', edgeHero(mg, d));
   // Posted every tick (localhost, cheap): the answer also says whether a phone is still polling.
   const r = await api('/phone', { on: true, html: el.innerHTML, qr: !!$('#phoneBox') }).catch(e => (toast('Phone view: ' + e.message, { bad: true }), (S.phone = false), saveS(), null));
   phoneLast = r ? 'on' : 'off'; phoneUrl = r?.url || ''; phoneQr = r?.qr || phoneQr; phoneSeen = r?.seen ?? null;
@@ -2490,7 +2513,7 @@ function matchGoal(g, us, them) {
 const goalHtml = d => d.goal ? `<span class="mut ${d.goal[1]}">${esc(d.goal[0])}</span>` : '';
 const liveAge = d => { const t = d.since && Date.now() - d.since; return t >= 6e4 ? ' · ' + hm(t / 1e3) + ' in' : ''; };
 const liveHtml = d => `<div class="live-h">Live · ${esc(d.tag)}${liveAge(d)}</div><div class="live-b"><span class="big">${esc(d.title)}</span><span class="big">${esc(d.big)}</span><span class="mut">${esc(d.sub)}</span>${goalHtml(d)}${d.note ? `<span class="hint">${esc(d.note)}</span>` : ''}${(d.links || []).map(([t, u]) => `<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${icon('ext')} ${esc(t)}</a>`).join('')}
-    ${d.players ? `<span class="grow"></span><span class="row-flex">${d.players.map(p => `<a class="tag" href="#/p/deadlock/${p.id}" title="Look up">${esc(p.name)}</a>`).join('')}</span>` : ''}</div>${d.vplayers ? valLobby(d) : ''}`;
+    ${d.players ? `<span class="grow"></span><span class="row-flex">${d.players.map(p => `<a class="tag${p.name.includes(' · ally') ? ' al' : ''}" href="#/p/deadlock/${p.id}" title="Look up">${esc(p.name)}</a>`).join('')}</span>` : ''}</div>${d.vplayers ? valLobby(d) : ''}`;
 function paintLive() {
   const g = (location.hash.match(/^#\/(cs2|valorant|deadlock)$/) || [])[1], d = g && live[g], el = $('#live');
   el.hidden = !d;

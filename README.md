@@ -16,6 +16,7 @@ Restart CS2 once after the first start, so live tracking works.
 - **Live**: score and map while you play, and the full lobby with ranks in Valorant
 - **Players**: look up teammates and enemies, compare with yourself, follow friends
 - **Phone**: Valorant shop and stats in your phone's browser, no PC needed. Connect the PC app for the live match and all saved data: [setup](GUIDE.md#phone-website)
+- **Corsair Xeneon Edge**: live match, ranks and music on the Edge: [setup](GUIDE.md#corsair-xeneon-edge)
 - **Goals**: set a target and get a notification when you reach it
 - **Replays**: download, sort and launch Deadlock replays
 - **Tools**: crosshair studio with pro crosshairs, sensitivity converter

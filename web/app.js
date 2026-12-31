@@ -2301,7 +2301,8 @@ window.riotWeb = err => { toast(err || 'Signed in to Riot: the shop now works wi
 let phoneLast = null, phoneUrl = '', phoneLob = {}, phoneQr = '', phoneSeen = null;
 // Switch + QR card, shared by Settings and Tools. The switch's data-k="phone" is handled where it's shown.
 const phoneFields = () => `<label class="field"><span>Share live data, stats and shop on my network</span><input type="checkbox" class="switch" data-k="phone" ${S.phone ? 'checked' : ''} ${isApp ? '' : 'disabled'}></label>
-  ${S.phone ? `<div class="phone-box" id="phoneBox">${phoneBox()}</div>` : ''}`;
+  ${S.phone ? `<div class="phone-box" id="phoneBox">${phoneBox()}</div>
+  <div class="row-flex" style="padding:12px 0"><button class="btn" data-act="phone-edge">${icon('copy')} Copy iFrame code</button><span class="hint grow"><b>Corsair Xeneon Edge</b>: in iCUE add an iFrame widget to the Edge and paste this code. Shows the same live data in a wide layout.</span></div>` : ''}`;
 function phoneTool() {
   const html = `<div class="fields" style="max-width:none">${phoneFields()}</div>${S.phone ? phoneLookPanel() : ''}
     <div class="panel pad" style="margin-top:14px"><div class="label">How it works</div><ul class="hint" style="margin:8px 0 0;padding-left:18px;line-height:1.7">
@@ -2388,13 +2389,13 @@ async function phoneSync() {
   if (Date.now() - phShopAt > 6e4) { phShopAt = Date.now(); phoneShop().then(h => (phShop = h)).catch(() => {}); }
   const g = liveGame(), d = g && live[g], el = document.createElement('div');
   el.innerHTML = '<div class="ph-live"></div>' + phoneLastMatch() + `<div class="ph-shop">${phShop}</div><div class="ph-stats">${phoneStats()}</div>` + `<i hidden id="pl" data-l="${esc(JSON.stringify(S.phoneLook))}"></i>`; const lv = el.firstChild;
-  if (d) { lv.innerHTML = `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}<div class="charts bd ph-today" style="--g:1;margin-top:16px">${liveSession(g)}</div>${d.menu ? '' : `<div class="charts bd ph-map" style="--g:1;margin-top:12px">${liveRecord(g, d.title)}</div>`}`; if (d.vplayers) {
+  if (d) { lv.innerHTML = `<div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}<div class="ph-side"><div class="charts bd ph-today" style="--g:1;margin-top:16px">${liveSession(g)}</div>${d.menu ? '' : `<div class="charts bd ph-map" style="--g:1;margin-top:12px">${liveRecord(g, d.title)}</div>`}</div>`; if (d.vplayers) {
     // Ranks per lobby once: a new lobby (or new picks) re-asks, the score ticking doesn't.
     const k = JSON.stringify(d.vplayers), lob = lv.querySelector('.vlob');
     if (phoneLob.k === k) lob?.replaceWith(...Object.assign(document.createElement('div'), { innerHTML: phoneLob.h }).children);
     else { await valRanks(d.vreg, el); phoneTouch(el); phoneLob = { k, h: (el.querySelector('.vx')?.outerHTML || '') + (el.querySelector('.smurf-sum')?.outerHTML || '') + (el.querySelector('.vlob')?.outerHTML || '') }; }
   } }
-  lv.insertAdjacentHTML('beforeend', phoneMe(g || Object.keys(GAMES).filter(x => hist(x)[0]).sort((a, b) => hist(b)[0].t - hist(a)[0].t)[0]));
+  (lv.querySelector('.ph-side') || lv).insertAdjacentHTML('beforeend', phoneMe(g || Object.keys(GAMES).filter(x => hist(x)[0]).sort((a, b) => hist(b)[0].t - hist(a)[0].t)[0]));
   // Posted every tick (localhost, cheap): the answer also says whether a phone is still polling.
   const r = await api('/phone', { on: true, html: el.innerHTML, qr: !!$('#phoneBox') }).catch(e => (toast('Phone view: ' + e.message, { bad: true }), (S.phone = false), saveS(), null));
   phoneLast = r ? 'on' : 'off'; phoneUrl = r?.url || ''; phoneQr = r?.qr || phoneQr; phoneSeen = r?.seen ?? null;
@@ -3208,6 +3209,8 @@ document.addEventListener('click', async e => {
       case 'skin': return skinView(b.dataset.id);
       case 'riot-save': return api('/riot/save').then(id => { toast('Saved login of ' + id); riotLoad(); if (location.hash.startsWith('#/shop')) route(true); }).catch(e => toast(e.message, { bad: true }));
       case 'phone-copy': return navigator.clipboard.writeText(phoneUrl).then(() => toast('Link copied'));
+      // 127.0.0.1: the Edge is on this PC, so the code survives a new Wi-Fi address.
+      case 'phone-edge': return phoneUrl ? copy(`<iframe src="${phoneUrl.replace(/\/\/[^:/]+:/, '//127.0.0.1:')}&pv=1&edge=1" width="100%" height="100%" frameborder="0"></iframe>`, 'Code copied: paste it in the iFrame widget in iCUE') : toast('Not ready yet, try again in a moment', { bad: true });
       case 'discord-test': return S.discordId ? api('/discord', { id: S.discordId, activity: { details: 'All Tracker', state: 'Discord status works' } }).then(() => { toast('Check your Discord profile: status set for 15 s'); setTimeout(() => discordSync(true), 15e3); }).catch(e => toast('Discord: ' + e.message, { bad: true })) : toast('Enter the Application ID first', { bad: true });
       case 'lb-game': sessionStorage.setItem('atLb', b.dataset.g); return ($('#plb').innerHTML = leaderboard());
       case 'lb-sort': sessionStorage.setItem('atLbBy', b.dataset.k); return ($('#plb').innerHTML = leaderboard());

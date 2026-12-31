@@ -40,7 +40,14 @@ dialog label{display:flex;justify-content:space-between;align-items:center;paddi
 @media (orientation:landscape) and (max-height:600px){.mp{margin-top:0;position:sticky;top:8px}.mp{padding:12px}.mp-h img{width:52px;height:52px}.mp-b{gap:6px}.mp-b #mpg{width:52px;height:52px}}.ph-tabs{display:flex;gap:4px;padding:3px;margin-bottom:14px;border-radius:12px;background:var(--card)}.ph-tabs button{flex:1;padding:8px;border:0;border-radius:9px;background:none;color:var(--mut);font:600 13px var(--sans)}.ph-tabs button.on{background:var(--card2);color:var(--txt)}
 body:not(.t-live) .ph-live,body:not(.t-last) .ph-last,body:not(.t-shop) .ph-shop,body:not(.t-stats) .ph-stats,body:not(.t-music) .mp,.t-music #v{display:none}
 .ph-shop .shop{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}.ph-shop .skin b{white-space:normal}.ph-shop .sec:first-child,.ph-stats>.ph-me:first-child .sec{margin-top:0}.t-music .mp{margin-top:0}
-@media (orientation:landscape) and (max-height:600px){.ph-tabs{grid-column:1/-1;margin-bottom:10px}.ph-tabs [data-t=music]{display:none}body .mp{display:block!important}.t-music #v,.t-music .ph-live{display:block!important}.mp{margin-top:0}}</style></head>
+@media (orientation:landscape) and (max-height:600px){.ph-tabs{grid-column:1/-1;margin-bottom:10px}.ph-tabs [data-t=music]{display:none}body .mp{display:block!important}.t-music #v,.t-music .ph-live{display:block!important}.mp{margin-top:0}}
+/* Corsair Xeneon Edge (&edge=1): small, dense screen, so everything is bigger; wide slots get a side column. */
+.edge{zoom:1.5}.edge body{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;align-content:start;align-items:start;padding:8px}
+.edge .ph-top{grid-area:1/2;margin:0}.edge .ph-top b,.edge #wake{display:none}.edge .ph-tabs{grid-area:1/1;margin-bottom:8px}.edge .ph-tabs [data-t=music]{display:block}.edge .ph-tabs button{padding:6px}
+.edge #v,.edge .mp{grid-column:1/-1}.edge .ph-wait{min-height:110px}.edge .t-music #v,.edge body:not(.t-music) .mp{display:none!important}
+.edge .live-card{padding:10px 14px}.edge .vlob .tbl th,.edge .vlob .tbl td{padding-top:4px;padding-bottom:4px}.edge .ph-live .ph-me{margin-top:12px}.edge .live-b{gap:2px 24px}.edge .mp{margin-top:0}.edge .vlob :is(.rk,.rkn:not(.why)){display:inline-block;vertical-align:middle;margin:0 0 0 4px}.edge .vlob .pk{display:none}.edge .vlob td:not(.main){white-space:nowrap}
+@media (min-width:1600px){.edge .ph-live{position:relative;min-height:370px}.edge .ph-live:has(.ph-side){padding-right:calc(30% + 10px)}.edge .ph-side{position:absolute;top:0;right:0;width:30%}.edge .ph-side>:first-child{margin-top:0!important}.edge .ph-side .ph-me .board{grid-template-columns:1fr 1fr!important}.edge .vlob{grid-template-columns:1fr 1fr!important}}
+@media (min-width:2200px){.edge body{grid-template-columns:minmax(0,1fr) 270px}.edge .ph-tabs [data-t=music]{display:none}.edge #v{grid-column:1}.edge .mp{grid-column:2}.edge .t-music #v,.edge .t-music .ph-live,.edge body:not(.h-music) .mp{display:block!important}}</style></head>
 <body><div class="ph-top"><b>All Tracker</b><span><i></i><em id="st" style="font-style:normal">Connecting…</em><button class="ph-wake" id="cfg" aria-label="Customize">⚙</button><button class="ph-wake" id="wake">☀ Stay awake</button></span></div><div class="ph-tabs"><button data-t="live">Live</button><button data-t="shop">Shop</button><button data-t="stats">Stats</button><button data-t="music">Music</button><button data-t="last">Last</button></div><div id="v"></div>
 <dialog id="cd"><form method="dialog"><h3>Customize</h3>
 <h4>Look</h4><label>Pure black (OLED)<input type="checkbox" data-o="oled"></label><label>Bigger text<input type="checkbox" data-o="big"></label><label>Biggest text<input type="checkbox" data-o="big2x"></label>
@@ -66,6 +73,7 @@ if (localStorage.wake) document.addEventListener('click', () => wb.classList.con
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && wb.classList.contains('on') && wakeOn());
 // Customize (remembered on this phone): look, and which parts show. localStorage.hide = hidden part names.
 const html = document.documentElement, SIZES = [1, 1.15, 1.3], cd = document.getElementById('cd'), hidden = () => (localStorage.hide || '').split(' ').filter(Boolean);
+html.classList.toggle('edge', location.search.includes('edge=1')); // Xeneon Edge link from the PC app
 const look = () => { html.classList.toggle('oled', !!localStorage.oled); document.body.style.zoom = SIZES[+localStorage.size || 0]; html.classList.toggle('big2', +localStorage.size > 0);
   document.body.className = document.body.className.replace(/\bh-\S+/g, '').trim(); hidden().forEach(h => document.body.classList.add('h-' + h));
   cd.querySelectorAll('[data-h]').forEach(i => (i.checked = !hidden().includes(i.dataset.h)));
@@ -171,7 +179,7 @@ fn serve(s: &Server, k: &str) {
         let ok = q.split('&').any(|p| p == format!("k={k}"));
         let (body, ty, code) = match (ok, path) {
             (true, "/") => (PAGE.replace("KEY", k), "text/html", 200),
-            (true, "/live") => { if !q.contains("pv=1") { *SEEN.lock().unwrap() = Some(std::time::Instant::now()); } // pv=1: the PC app's preview, not a phone
+            (true, "/live") => { if !q.contains("pv=1") { *SEEN.lock().unwrap() = Some(std::time::Instant::now()); } // pv=1: the PC app's preview or a Xeneon Edge, not a phone
                 (HTML.lock().unwrap().clone(), "text/html", 200) }
             (true, "/media") => (crate::media::now().to_string(), "application/json", 200),
             (true, "/art") => {

@@ -41,6 +41,18 @@ Stats tracker for CS2, Valorant and Deadlock. Windows desktop app (Rust) with an
 Download `AllTracker-x.y.z-setup.exe` from Releases. Per-user install, no admin. The app checks for updates and installs them silently.
 On first start it finds every CS2 install through Steam and writes `gamestate_integration_alltracker.cfg`. Restart CS2 once.
 
+## Corsair Xeneon Edge
+
+Shows the live match, lobby ranks, today's record, shop, stats and music controls on the Edge. It uses the phone view with its own layout.
+
+1. In All Tracker open Settings, Phone live view (or Tools, Phone) and turn on sharing.
+2. Under Corsair Xeneon Edge press Copy iFrame code.
+3. In iCUE add an iFrame widget to the Edge, paste the code and pick the largest size you have room for.
+
+- All Tracker must be running (the tray is enough). The code stays the same after restarts.
+- Text too small or parts you don't need? Tap the gear on the Edge.
+- Not using iCUE widgets? The Edge is also a normal Windows monitor: open the link from the code in a browser window there.
+
 ## Phone website
 
 The web version in `web/` runs in any browser, so stats and the Valorant shop work with no PC. No login is stored.

@@ -50,7 +50,7 @@ Its own dashboard: big score over the map picture, both teams with ranks, today'
 3. In iCUE add an iFrame widget to the Edge, paste the code and pick the largest size you have room for.
 
 - All Tracker must be running (the tray is enough). The code stays the same after restarts and updates. If the widget looks wrong after an update, remove it and add it again.
-- Text too small or parts you don't need? Tap the gear on the Edge.
+- Want less on it? In Tools, Phone view, Look: set Device to Xeneon Edge and turn on Only live data. Score, players and round info stay; menu, picture, music, today and profile go, and the Edge stops loading them. You can also switch single parts and text size there, or tap the gear on the Edge.
 - Not using iCUE widgets? The Edge is also a normal Windows monitor: open the link from the code in a browser window there.
 
 ## Phone website

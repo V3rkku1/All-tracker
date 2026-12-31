@@ -50,7 +50,7 @@ export async function copy(text, msg = 'Copied') {
 }
 
 // ---------- settings
-const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, res: { on: false, games: [{ name: 'CS2', exe: 'cs2.exe', w: 1280, h: 960, hz: 0, stretch: true, on: true }, { name: 'Valorant', exe: 'VALORANT-Win64-Shipping.exe', w: 1280, h: 960, hz: 0, stretch: true, on: false }] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, luLive: true, vComp: true, vStrength: true, vDuo: true, vInstalock: true, vParty: true, valIds: {}, dlCounter: true, autostart: false, notify: true, accentHex: '#0a84ff', zoom: 1, glow: true, motion: true, home: '#/', hideNav: [], layouts: {}, hideTiles: {}, friends: [], goals: [] };
+const DEF = { cs2Id: '', leetifyKey: '', valName: '', valAccs: [], valRegion: 'eu', henrikKey: '', ownLeet: false, ownHen: false, dlId: '', trackCs2: 'leetify', trackVal: 'trackergg', trackDl: 'statlocker', refresh: 60, resetHour: 5, autoUpdate: true, autoLive: true, discord: false, discordId: '', musicDead: false, phone: false, phoneLook: { oled: false, size: 0, tab: 'live', hide: [] }, edgeLook: { oled: false, size: 0, tab: 'live', hide: [] }, res: { on: false, games: [{ name: 'CS2', exe: 'cs2.exe', w: 1280, h: 960, hz: 0, stretch: true, on: true }, { name: 'Valorant', exe: 'VALORANT-Win64-Shipping.exe', w: 1280, h: 960, hz: 0, stretch: true, on: false }] }, theme: 'dark', repKeepDays: 0, accent: 'blue', density: 'comfortable', corners: 'round', sideMini: false, luLive: true, vComp: true, vStrength: true, vDuo: true, vInstalock: true, vParty: true, valIds: {}, dlCounter: true, autostart: false, notify: true, accentHex: '#0a84ff', zoom: 1, glow: true, motion: true, home: '#/', hideNav: [], layouts: {}, hideTiles: {}, friends: [], goals: [] };
 export const S = { ...DEF, ...(JSON.parse(localStorage.getItem('at2') || 'null') ?? JSON.parse(localStorage.getItem('at') || '{}')) };
 const ACCENTS = { blue: 'Blue', purple: 'Purple', pink: 'Pink', orange: 'Orange', green: 'Green', teal: 'Teal', graphite: 'Graphite', custom: 'Custom…' };
 const ACCENT_HEX = { purple: '#a970ff', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', teal: '#40c8e0', graphite: '#8e8e93' };
@@ -2260,7 +2260,7 @@ function settingsPage(ctx) {
       <label class="field"><span>Start with Windows<br><small class="dim">hidden in the tray</small></span><input type="checkbox" class="switch" data-k="autostart" ${S.autostart ? 'checked' : ''}></label>
       <div id="upd" class="upd"></div></div></div>
     <div class="set" data-cat="share"><div><h3>Phone live view</h3><p>Shows the Live card on your phone, for when you have no second monitor. The phone must be on the same Wi-Fi. Windows may ask to allow All Tracker on private networks: allow it.</p></div><div class="fields">
-      ${phoneFields()}${S.phone && isApp ? `<div class="row-flex"><a class="btn" href="#/tools/phone">${icon('sliders')} Customize phone look</a></div>` : ''}</div></div>
+      ${phoneFields()}${S.phone && isApp ? `<div class="row-flex"><a class="btn" href="#/tools/phone">${icon('sliders')} Customize phone and Edge look</a></div>` : ''}</div></div>
     <div class="set" data-cat="share"><div><h3>Discord status</h3><p>Shows the game, map, score and your rank on your Discord profile while you play.</p></div><div class="fields">
       <label class="field"><span>Show on Discord</span><input type="checkbox" class="switch" data-k="discord" ${S.discord ? 'checked' : ''}></label>
       <label class="field"><span>Application ID</span>${inp('discordId', '123456789012345678')}</label>
@@ -2302,7 +2302,7 @@ let phoneLast = null, phoneUrl = '', phoneLob = {}, phoneQr = '', phoneSeen = nu
 // Switch + QR card, shared by Settings and Tools. The switch's data-k="phone" is handled where it's shown.
 const phoneFields = () => `<label class="field"><span>Share live data, stats and shop on my network</span><input type="checkbox" class="switch" data-k="phone" ${S.phone ? 'checked' : ''} ${isApp ? '' : 'disabled'}></label>
   ${S.phone ? `<div class="phone-box" id="phoneBox">${phoneBox()}</div>
-  <div class="row-flex" style="padding:12px 0"><button class="btn" data-act="phone-edge">${icon('copy')} Copy iFrame code</button><span class="hint grow"><b>Corsair Xeneon Edge</b>: in iCUE add an iFrame widget to the Edge and paste this code. Shows the same live data in a wide layout.</span></div>` : ''}`;
+  <div class="row-flex" style="padding:12px 0"><button class="btn" data-act="phone-edge">${icon('copy')} Copy iFrame code</button><span class="hint grow"><b>Corsair Xeneon Edge</b>: in iCUE add an iFrame widget to the Edge and paste this code. Pick what it shows under Look, Xeneon Edge.</span></div>` : ''}`;
 function phoneTool() {
   const html = `<div class="fields" style="max-width:none">${phoneFields()}</div>${S.phone ? phoneLookPanel() : ''}
     <div class="panel pad" style="margin-top:14px"><div class="label">How it works</div><ul class="hint" style="margin:8px 0 0;padding-left:18px;line-height:1.7">
@@ -2311,24 +2311,31 @@ function phoneTool() {
       <li>Only devices with the link see it: live card, stats, last match, Valorant shop and music controls. Off by default; the link stays the same after restarts.</li></ul>${isApp ? '' : '<div class="hint" style="margin-top:8px">Needs the All Tracker PC app.</div>'}</div>`;
   return { html, mount: () => { view().onchange = e => { if (e.target.dataset.pl) return phoneLookSet(e.target); if (e.target.dataset.k !== 'phone') return; S.phone = e.target.checked; saveS(); phoneLast = null; phoneSync().then(() => route(true)); }; phoneSync(); } };
 }
-// Phone look, set from the PC: sent with the live card, applied by the phone whenever it changes here (the phone's own ⚙ still works).
-const PL_PARTS = [['score', 'Match score'], ['timer', 'Round timer and enemy buy (CS2)'], ['cstats', 'Your stats (CS2)'], ['players', 'Players and ranks (Valorant)'], ['today', 'Today'], ['map', 'Your record on this map'], ['me', 'Your profile'], ['music', 'Music player'],
+// Phone and Xeneon Edge look, set from the PC: sent with the live card, applied by the phone whenever it changes here (the phone's own ⚙ still works).
+const PL_PARTS = [['score', 'Match score'], ['timer', 'Round timer and enemy buy (CS2)'], ['cstats', 'Your stats (CS2)'], ['players', 'Players and ranks'], ['today', 'Today'], ['map', 'Map record, last matches'], ['me', 'Your profile'], ['music', 'Music player'], ['tabs', 'Menu (Shop, Stats, Music, Last)'], ['pic', 'Map picture (Edge)'],
   ['cPeak', 'Table: peak rank'], ['cKD', 'Table: K/D'], ['rkn', 'Rank names and smurf reasons']];
+const PL_LITE = ['tabs', 'pic', 'today', 'map', 'me', 'music']; // off with "Only live data"; same list as LITE in phone.rs
+let plDev = 'phone';
 function phoneLookPanel() {
-  const L = S.phoneLook, sel = (k, opts) => `<select class="input" data-pl="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(L[k]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
-  const prev = phoneUrl && phoneUrl.replace(/\/\/[^:/]+:/, '//127.0.0.1:') + '&pv=1';
-  return `<div class="sec"><span class="label">Phone look</span><span class="dim">changes show on the phone within 2 s, no need to touch it</span></div>
-    <div class="pl-wrap"><div class="fields" style="max-width:none">
+  const L = { ...S[plDev + 'Look'], dev: plDev }, edge = plDev === 'edge', sel = (k, opts) => `<select class="input" data-pl="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(L[k]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const prev = phoneUrl && phoneUrl.replace(/\/\/[^:/]+:/, '//127.0.0.1:') + '&pv=1' + (edge ? '&edge=1' : '');
+  return `<div class="sec"><span class="label">Look</span><span class="dim">changes show within 2 s, no need to touch the phone or Edge</span></div>
+    <div class="pl-wrap${edge ? ' edge' : ''}"><div class="fields" style="max-width:none">
+      <label class="field"><span>Device</span>${sel('dev', [['phone', 'Phone'], ['edge', 'Xeneon Edge']])}</label>
+      <label class="field"><span>Only live data</span><input type="checkbox" class="switch" data-pl="lite" ${PL_LITE.every(h => L.hide.includes(h)) ? 'checked' : ''}></label>
       <label class="field"><span>Screen</span>${sel('tab', [['live', 'Live'], ['shop', 'Shop'], ['stats', 'Stats'], ['music', 'Music'], ['last', 'Last match']])}</label>
       <label class="field"><span>Text size</span>${sel('size', [[0, 'Normal'], [1, 'Bigger'], [2, 'Biggest']])}</label>
       <label class="field"><span>Pure black (OLED)</span><input type="checkbox" class="switch" data-pl="oled" ${L.oled ? 'checked' : ''}></label>
       ${PL_PARTS.map(([k, t]) => `<label class="field"><span>${t}</span><input type="checkbox" class="switch" data-pl="hide" value="${k}" ${L.hide.includes(k) ? '' : 'checked'}></label>`).join('')}</div>
-    ${prev ? `<div class="pl-prev"><iframe src="${esc(prev)}" title="Phone preview"></iframe><span class="hint">Preview</span></div>` : ''}</div>`;
+    ${prev ? `<div class="pl-prev"><iframe src="${esc(prev)}" title="Preview"></iframe><span class="hint">Preview</span></div>` : ''}</div>`;
 }
 function phoneLookSet(i) {
-  const L = S.phoneLook, k = i.dataset.pl;
+  const L = S[plDev + 'Look'], k = i.dataset.pl;
+  if (k === 'dev') { plDev = i.value; return route(true); }
   if (k === 'hide') L.hide = i.checked ? L.hide.filter(h => h !== i.value) : [...L.hide, i.value];
+  else if (k === 'lite') { L.hide = [...L.hide.filter(h => !PL_LITE.includes(h)), ...(i.checked ? PL_LITE : [])]; L.tab = 'live'; }
   else L[k] = i.type === 'checkbox' ? i.checked : k === 'size' ? +i.value : i.value;
+  view().querySelectorAll('[data-pl]').forEach(x => { const p = x.dataset.pl; if (p === 'hide') x.checked = !L.hide.includes(x.value); if (p === 'lite') x.checked = PL_LITE.every(h => L.hide.includes(h)); if (p === 'tab') x.value = L.tab; });
   saveS(); phoneSync();
 }
 // Settings card: QR to scan, the link, and whether a phone is watching (it polls every 2s).
@@ -2396,7 +2403,7 @@ function edgeHero(g, d) {
   }
   const p = ready(g) && cget(`prof:${g}:${myId(g)}`)?.data, m = hist(g)[0], art = EDGE_ART[g] || vMaps[d?.title] || vMaps[m?.title.split(' · ')[0]] || '';
   const td = (p?.matches || []).filter(x => x.t >= sessionStart()), n = r => td.filter(x => x.res === r).length, today = `<div class="eh-d"><span>Today</span>${td.length ? `<span><b class="w">${n('W')}</b> won</span><span><b class="l">${n('L')}</b> lost</span><span><b>${kd(sum(td, x => x.k), sum(td, x => x.d))}</b> K/D</span>` : '<span>no matches yet</span>'}</div>`;
-  const card = (tag, sub, body, idle = '') => `<div class="eh${idle}${p?.tiles || d?.vplayers || d?.cs || d?.players ? '' : ' solo'}" hidden data-g="${g}" data-art="${esc(art)}"><div class="eh-t"><b>${tag}</b><span>${esc(sub)}</span></div>${body}${today}</div>`;
+  const card = (tag, sub, body, idle = '') => `<div class="eh${idle}" hidden data-g="${g}" data-art="${esc(art)}"><div class="eh-t"><b>${tag}</b><span>${esc(sub)}</span></div>${body}${today}</div>`;
   if (!d) { const t = p?.tiles?.[0], rank = g === 'deadlock' ? p?.rank : t?.[1];
     return card(GAMES[g].name, 'waiting for a match', `<div class="eh-m">${(t?.[4] || '').replace('smallicon', 'largeicon')}${esc(p?.name || '')}</div><div class="eh-s one">${esc(rank && rank !== '—' ? rank : 'Ready')}</div>${g !== 'deadlock' && t?.[3] ? `<div class="eh-n">${esc(t[0])} · ${esc(t[3])}</div>` : ''}${m ? `<div class="eh-x">Last match: ${m.res === 'W' ? 'win' : m.res === 'L' ? 'loss' : 'draw'} ${esc(m.score || '')} · ${esc(m.title)} · ${ago(m.t)}</div>` : ''}`, ' idle'); }
   const [us, them] = d.big.split(' : ').map(Number), bar = v => `<span><i style="width:${Math.min(v / 13, 1) * 100}%"></i></span>`;
@@ -2409,7 +2416,7 @@ async function phoneSync() {
   // Once a minute and never awaited: a slow skin list must not hold up the live score.
   if (Date.now() - phShopAt > 6e4) { phShopAt = Date.now(); phoneShop().then(h => (phShop = h)).catch(() => {}); }
   const g = liveGame(), d = g && live[g], el = document.createElement('div');
-  el.innerHTML = '<div class="ph-live"></div>' + phoneLastMatch() + `<div class="ph-shop">${phShop}</div><div class="ph-stats">${phoneStats()}</div>` + `<i hidden id="pl" data-l="${esc(JSON.stringify(S.phoneLook))}"></i>`; const lv = el.firstChild;
+  el.innerHTML = `<div class="ph-live"></div><i hidden id="pl" data-l="${esc(JSON.stringify(S.phoneLook))}" data-e="${esc(JSON.stringify(S.edgeLook))}"></i><!--more-->` + phoneLastMatch() + `<div class="ph-shop">${phShop}</div><div class="ph-stats">${phoneStats()}</div>`; const lv = el.firstChild;
   const mg = g || Object.keys(GAMES).filter(x => hist(x)[0]).sort((a, b) => hist(b)[0].t - hist(a)[0].t)[0] || Object.keys(GAMES).find(ready); // idle: the game you played last
   if (d) { lv.innerHTML = `<div class="ph-main${d.vplayers || d.cs || d.players ? ' on' : ''}${d.cs ? ' cs' : d.players ? ' pl' : ''}"><div class="live-card" data-g="${g}">${liveHtml(d)}</div>${d.cs ? csLive(d.cs) : ''}</div><div class="ph-side"><div class="charts bd ph-today" style="--g:1;margin-top:16px">${liveSession(g)}</div>${d.menu ? '' : `<div class="charts bd ph-map" style="--g:1;margin-top:12px">${liveRecord(g, d.title)}</div>`}</div>`; if (d.vplayers) {
     // Ranks per lobby once: a new lobby (or new picks) re-asks, the score ticking doesn't.
@@ -2417,7 +2424,7 @@ async function phoneSync() {
     if (phoneLob.k === k) lob?.replaceWith(...Object.assign(document.createElement('div'), { innerHTML: phoneLob.h }).children);
     else { await valRanks(d.vreg, el); phoneTouch(el); phoneLob = { k, h: (el.querySelector('.vx')?.outerHTML || '') + (el.querySelector('.smurf-sum')?.outerHTML || '') + (el.querySelector('.vlob')?.outerHTML || '') }; }
   } }
-  else if (mg) lv.innerHTML = `<div class="ph-side eo" hidden><div>${liveSession(mg)}</div>${phoneRecent(mg)}</div>`;
+  else if (mg) lv.innerHTML = `<div class="ph-side eo" hidden><div class="ph-today">${liveSession(mg)}</div>${phoneRecent(mg)}</div>`;
   lv.insertAdjacentHTML('beforeend', phoneMe(mg)); lv.insertAdjacentHTML('afterbegin', edgeHero(mg, d));
   // Posted every tick (localhost, cheap): the answer also says whether a phone is still polling.
   const r = await api('/phone', { on: true, html: el.innerHTML, qr: !!$('#phoneBox') }).catch(e => (toast('Phone view: ' + e.message, { bad: true }), (S.phone = false), saveS(), null));

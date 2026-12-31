@@ -161,7 +161,7 @@ const tick = () => fetch('/live?k=' + encodeURIComponent(k) + (location.search.i
 const $m = id => document.getElementById(id), mp = $m('mp'), fmt = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 let m = null, mAt = 0, art = '';
 const draw = () => { if (!m) return; const p = Math.min(m.dur, m.pos + (m.playing ? (Date.now() - mAt) / 1000 : 0));
-  $m('mpb').style.width = (m.dur ? p / m.dur * 100 : 0) + '%'; $m('mpp').textContent = fmt(p); $m('mpd').textContent = fmt(m.dur);
+  $m('mpb').style.width = (m.dur ? p / m.dur * 100 : 0) + '%'; $m('mpp').textContent = m.dur ? fmt(p) : ''; $m('mpd').textContent = m.dur ? fmt(m.dur) : '';
   $m('mpi').setAttribute('d', m.playing ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4v16l13-8z'); };
 const music = () => document.body.classList.contains('h-music') ? 0 : fetch('/media?k=' + encodeURIComponent(k)).then(r => r.json()).then(d => {
   m = d && d.title ? d : null; mAt = Date.now(); mp.classList.toggle('none', !m);

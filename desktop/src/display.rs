@@ -105,10 +105,13 @@ fn ini_set(t: &str, kv: &[(&str, String)]) -> String {
 }
 
 #[cfg(windows)]
+pub use imp::exe_of;
+
+#[cfg(windows)]
 mod imp {
     use serde_json::{json, Value};
     use windows::core::{PCWSTR, PWSTR};
-    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::Foundation::{CloseHandle, HWND};
     use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
@@ -139,10 +142,11 @@ mod imp {
         }
     }
     pub fn reset() { unsafe { ChangeDisplaySettingsW(None, CDS_TYPE(0)) }; }
-    pub fn foreground_exe() -> Option<String> {
+    pub fn foreground_exe() -> Option<String> { exe_of(unsafe { GetForegroundWindow() }) }
+    pub fn exe_of(w: HWND) -> Option<String> {
         unsafe {
             let mut pid = 0;
-            GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+            GetWindowThreadProcessId(w, Some(&mut pid));
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
             let (mut buf, mut n) = ([0u16; 520], 520u32);
             let r = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut n);
